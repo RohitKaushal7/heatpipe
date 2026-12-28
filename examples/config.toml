@@ -1,6 +1,16 @@
-# ~/.config/heatpipe/config.toml: the machines, and whose work may go to each.
+# ~/.config/heatpipe/config.toml: where commands run, and whose work may go there. heatpipe init writes the first account.
 
 [accounts.work]
-host = "work-box"              # a name from ~/.ssh/config, or root@1.2.3.4
+cloud = "digitalocean"
 owners = ["acme"]              # GitHub owners whose repos run there
 folders = ["~/scratch/films"]  # other folders that may, and everything under them
+region = "blr1"
+size = "c-16"                  # 16 CPUs, $0.50 an hour
+monthly_limit = 50             # dollars. Then no new machine is made
+idle_minutes = 10              # without use for this long, the machine goes
+max_run_hours = 6              # at most 22
+
+# A machine you made yourself. heatpipe uses it and never deletes it.
+[accounts.mine]
+host = "work-box"              # a name from ~/.ssh/config, or root@1.2.3.4
+owners = ["my-own-name"]

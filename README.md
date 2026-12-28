@@ -1,6 +1,6 @@
 # heatpipe
 
-Runs heavy commands on cloud machines as if they were part of your laptop.
+Runs heavy commands on a cloud machine as if it were part of your laptop.
 
 ```sh
 heatpipe run -- pnpm test
@@ -10,28 +10,46 @@ heatpipe run --with ~/scratch/film --out film.mp4 -- node render.mjs
 The exact folder you're in, uncommitted edits included, is on the machine a fraction of a second later. The command runs
 there; its output, exit code and results come back. Any command works, from any folder, with or without git.
 
-## Status
-
-One machine, which you make yourself. Creating and deleting machines, and spreading work over several, come next.
+The machine is there when a command needs one and gone ten minutes after the last. You pay for the time in between.
 
 ## Setting it up
 
-1. A fresh Ubuntu 24.04 you can reach as root over SSH. Run `machine/setup.sh` on it.
-2. `bun install && bun run link` here puts `heatpipe` in `~/.local/bin`.
-3. Say whose work may go to that machine: copy [examples/config.toml](examples/config.toml) to `~/.config/heatpipe/`. Anything
-   not listed is refused.
-4. For a project with packages, describe its base as in [examples/pnpm-monorepo.toml](examples/pnpm-monorepo.toml) and run
-   `heatpipe base build` in it.
+You need [Bun](https://bun.sh), git, ssh and a DigitalOcean account.
 
-`heatpipe help` lists the options. Exit code 125 means heatpipe couldn't run the command; anything else is the command's own.
+```sh
+bun install && bun run link     # puts heatpipe in ~/.local/bin
+cd ~/code/your-project
+heatpipe init
+```
 
-A run's `/tmp` and home start empty every time. If a tool keeps a cache there (tsx uses `/tmp/tsx-<user id>`), name it under
-`kept`, or it is rebuilt on every run.
+`init` asks for a DigitalOcean token, suggests a machine, recognises your project (pnpm, npm, Bun, Cargo, Go or Python), and
+stays until one of the project's own commands has run on the first machine. That takes about four minutes. Run it again in
+the next project, and it only asks about that one. If it was interrupted, it goes on where it was.
+
+Only work of the GitHub owners you name may go to an account. For a single repo of someone else's there is `heatpipe allow`.
+
+## Every day
+
+|                                    |                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------- |
+| `heatpipe run -- <command>`        | the command, there                                                           |
+| `heatpipe run --keep -- <command>` | if it fails, its folder stays for an hour to look into                       |
+| `heatpipe shell`                   | a terminal in a copy of your folder                                          |
+| `heatpipe status`                  | the machine, what runs, what the month has cost, and anything that needs you |
+| `heatpipe down`                    | delete the machine now                                                       |
+
+`heatpipe help` lists the rest. Exit code 125 means heatpipe couldn't run the command; anything else is the command's own.
+
+Close the lid or lose the network during a run, and it goes on; the command picks it up again when you're back. What happens
+to a machine when you don't come back is in [docs/machines.md](docs/machines.md), with what it can cost.
+
+A run's `/tmp` and home start empty every time. If a tool keeps a cache there (tsx uses `/tmp/tsx-7700`), name it under
+`kept` in the project's configuration, or it is rebuilt on every run. [examples/](examples) shows what else can be set.
 
 ## What it never sends
 
-New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Nothing is ever
-written in your `.git`.
+New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Nothing is
+ever written in your `.git`. The cloud token stays in your system's keychain and never goes to a machine.
 
 Files arrive byte for byte, line endings included. Submodules, Git LFS and content filters aren't supported yet and are refused.
 
@@ -40,7 +58,13 @@ Files arrive byte for byte, line endings included. Submodules, Git LFS and conte
 With `--out`, whatever the command made or changed at that path. If you edited one of those files while the command ran, yours
 stays and the run's version is put beside it as `<name>.from-heatpipe`.
 
+## A machine of your own
+
+An account can also be a machine you made yourself, which heatpipe then only uses and never deletes: run `machine/setup.sh`
+on a fresh Ubuntu 24.04, and give the account a `host` instead of a `cloud`, as in
+[examples/config.toml](examples/config.toml).
+
 ## Working on it
 
-`bun run test` needs nothing else. `bun run test:machine` runs the machine's side in a local Docker container. Start with
+`bun run test` needs nothing else. `bun run test:machine` runs the machine's side in local Docker containers. Start with
 [PRODUCT.md](PRODUCT.md), [CONTEXT.md](CONTEXT.md) and [the decisions](docs/decisions/DECISIONS.md).

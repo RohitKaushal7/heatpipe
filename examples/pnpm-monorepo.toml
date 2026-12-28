@@ -1,12 +1,19 @@
-# ~/.config/heatpipe/projects/shop.toml, or heatpipe.toml in the repo itself.
+# ~/.config/heatpipe/projects/shop.toml, or heatpipe.toml in the repo itself (there without env and script: those are for your own file).
+# heatpipe init writes one like it.
 
 repo = "github.com/acme/shop"
+branch = "main"                # the branch others start from
 exclude = ["/dump.json"]       # new files not to send, as in .gitignore (secrets like .env never are)
 env = ["CI"]                   # environment variables to pass on
 
-[base]                         # what `heatpipe base build` packs, for runs to start from
+[base]                         # what every run starts with
 install = "pnpm install --frozen-lockfile"
-warm = "pnpm typecheck"        # fills the kept folders
-packages = ["node_modules", "*/*/node_modules"]
-kept = ["~/pnpm-store", "~/.cache/shop", "/tmp/tsx-7700"]  # caches runs may share; 7700 is the user commands run as
-deps = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "*/*/package.json"]
+warm = "pnpm typecheck || true"  # fills the caches
+packages = ["**/node_modules"]
+kept = ["~/pnpm-store", "~/.cache/shop", "/tmp/tsx-7700"]  # caches outside the project; 7700 is the user commands run as
+deps = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "**/package.json"]  # when one changes, the packages are installed again
+
+[tools]                        # beside what .node-version, package.json, mise.toml and the like say
+node = "22.23.2"               # also npm, pnpm, yarn, bun, deno, go, rust, python, uv
+apt = ["ffmpeg", "jq"]         # packages of Ubuntu's
+script = "shop.tools.sh"       # anything else, run once as root; the file lies beside this one
