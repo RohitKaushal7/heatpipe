@@ -1,8 +1,9 @@
-import { copyFile, mkdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { addAll, type GitCtx, git, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
+import { LargePackError, MAX_SEND } from "./pack.ts";
 
 export type Snapshot = {
   root: string;
@@ -56,7 +57,7 @@ async function userIgnores(dir: string, repo: Repo | null): Promise<string> {
 
 export async function takeSnapshot(
   dir: string,
-  o: { stateRoot: string; exclude?: string[]; mainRef?: string },
+  o: { stateRoot: string; exclude?: string[]; mainRef?: string; maxBytes?: number },
 ): Promise<Snapshot> {
   const here = (await run(["pwd", "-P"], { cwd: dir })).stdout;
   const real = Buffer.from(here).toString().trimEnd();
@@ -90,7 +91,15 @@ export async function takeSnapshot(
     if (repo) await startFromRepoIndex(ctx, path.join(repo.gitDir, "index"), kept, index);
     else await copyIndex(kept, index);
 
-    const leftOut = await addAll(ctx, (news) => matching(news, [...(o.exclude ?? []), ...NEVER_SENT], state));
+    const leftOut = await addAll(ctx, async (news) => {
+      const out = await matching(news, [...(o.exclude ?? []), ...NEVER_SENT], state);
+      await refuseLarge(
+        root,
+        news.filter((f) => !out.has(f)),
+        o.maxBytes ?? MAX_SEND,
+      );
+      return out;
+    });
     await refuseUnsupported(ctx, root, repo);
     const commitOf = (ref: string) => gitMaybe(ctx, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]);
     const [tree, head, branch, main] = await Promise.all([
@@ -171,6 +180,15 @@ async function matching(paths: string[], patterns: string[], state: string): Pro
       .filter(Boolean)
       .map((p) => p.slice(2)),
   );
+}
+
+/** By size on disk, before git reads them: hashing a long video takes minutes. */
+async function refuseLarge(root: string, news: string[], max: number): Promise<void> {
+  const files = await Promise.all(
+    news.map(async (f) => ({ path: f, bytes: (await lstat(path.join(root, f)).catch(() => null))?.size ?? 0 })),
+  );
+  const total = files.reduce((n, f) => n + f.bytes, 0);
+  if (total > max) throw new LargePackError(total, files);
 }
 
 async function refuseUnsupported(ctx: GitCtx, root: string, repo: Repo | null): Promise<void> {

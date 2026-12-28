@@ -1,0 +1,180 @@
+import { expect, test } from "bun:test";
+import { rm, truncate } from "node:fs/promises";
+import path from "node:path";
+import { LargePackError, makePack, packCommit } from "../src/laptop/pack.ts";
+import { takeSnapshot } from "../src/laptop/snapshot.ts";
+import { applyTree, fingerprint, makeRepoView, openStore, type Store } from "../src/machine/store.ts";
+import type { GitCtx } from "../src/shared/git.ts";
+import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
+
+/** A machine's side: a store and a folder it fills. */
+async function machine() {
+  const store = await openStore(path.join(await tempDir(), "store"));
+  const dir = await tempDir();
+  const ctx: GitCtx = { gitDir: store.gitDir, workTree: dir, index: `${await tempDir()}/index`, machine: true };
+  return { store, dir, ctx };
+}
+
+/** What a base build leaves behind: the main branch's newest commit, and nothing before it. */
+async function giveBase(store: Store, repo: string, ref: string) {
+  const commit = sh(repo, "git", "rev-parse", ref);
+  const ctx = { gitDir: path.join(repo, ".git") };
+  await store.add(await packCommit(ctx, commit, { cutAt: commit, have: { commits: [], shallow: [] } }), commit);
+  return commit;
+}
+
+const big = "a line of text that isn't tiny\n".repeat(2000);
+
+test("a one-line edit is a pack under 1 KB", async () => {
+  const dir = await tempRepo({ "big.txt": big, "b.txt": "b\n" });
+  const m = await machine();
+  const stateRoot = await tempDir();
+  const one = await takeSnapshot(dir, { stateRoot });
+  await m.store.add(await makePack(one, await m.store.have()), one.commit);
+  await write(dir, { "big.txt": `${big}one more\n` });
+  const two = await takeSnapshot(dir, { stateRoot });
+  const pack = await makePack(two, await m.store.have());
+  expect(pack.bytes.length).toBeGreaterThan(0);
+  expect(pack.bytes.length).toBeLessThan(1000);
+  await m.store.add(pack, two.commit);
+  await applyTree(m.ctx, null, two.tree);
+  expect(await Bun.file(path.join(m.dir, "big.txt")).text()).toBe(`${big}one more\n`);
+});
+
+test("sends nothing the second time", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const m = await machine();
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  expect((await makePack(s, await m.store.have())).bytes.length).toBe(0);
+});
+
+/** The laptop's folder and the machine's copy, asked the same questions. */
+async function expectSameAnswers(laptop: string, onMachine: string) {
+  for (const q of [
+    ["rev-parse", "HEAD"],
+    ["rev-parse", "--abbrev-ref", "HEAD"],
+    ["merge-base", "HEAD", "origin/main"],
+    ["status", "--porcelain"],
+    ["diff"],
+    ["diff", "--name-only", sh(laptop, "git", "merge-base", "HEAD", "origin/main")],
+  ])
+    expect(sh(onMachine, "git", ...q)).toBe(sh(laptop, "git", ...q));
+}
+
+test("a branch older than the base gives git's same answers", async () => {
+  const dir = await tempRepo({ "big.txt": big, "a.txt": "a\n", "gone.txt": "g\n", "history.txt": "never needed\n" });
+  await write(dir, { "history.txt": "changed\n" });
+  sh(dir, "git", "commit", "-qam", "fork point");
+  sh(dir, "git", "checkout", "-q", "-b", "feat");
+  await write(dir, { "a.txt": "feat\n" });
+  sh(dir, "git", "commit", "-qam", "mine");
+  sh(dir, "git", "checkout", "-q", "main");
+  await write(dir, { "big.txt": `${big}theirs\n`, "theirs.txt": "t\n" });
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-qm", "theirs");
+  sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+  sh(dir, "git", "checkout", "-q", "feat");
+
+  const m = await machine();
+  const base = await giveBase(m.store, dir, "main");
+  await applyTree(m.ctx, null, `${base}^{tree}`);
+  await write(dir, { "a.txt": "dirty\n", "new.txt": "n\n" });
+  await rm(path.join(dir, "gone.txt"));
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const pack = await makePack(s, await m.store.have());
+  await m.store.add(pack, s.commit);
+  await applyTree(m.ctx, `${base}^{tree}`, s.tree);
+  expect(await fingerprint(m.ctx)).toBe(s.tree);
+  await makeRepoView(m.store, m.ctx, s);
+  await expectSameAnswers(dir, m.dir);
+  const old = sh(dir, "git", "rev-parse", "HEAD~2:history.txt"); // from before the fork: nothing on the machine needs it
+  expect(() => sh(m.store.gitDir, "git", "cat-file", "-e", old)).toThrow();
+});
+
+test("a branch that merged main in gives git's same answers", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "b.txt": "b\n" });
+  sh(dir, "git", "checkout", "-q", "-b", "feat");
+  await write(dir, { "a.txt": "feat\n" });
+  sh(dir, "git", "commit", "-qam", "mine");
+  sh(dir, "git", "checkout", "-q", "main");
+  await write(dir, { "b.txt": "main\n" });
+  sh(dir, "git", "commit", "-qam", "theirs");
+  sh(dir, "git", "checkout", "-q", "feat");
+  sh(dir, "git", "merge", "-q", "--no-edit", "main");
+  await write(dir, { "a.txt": "after\n" });
+  sh(dir, "git", "commit", "-qam", "after the merge");
+  sh(dir, "git", "checkout", "-q", "main");
+  await write(dir, { "b.txt": "main again\n" });
+  sh(dir, "git", "commit", "-qam", "theirs again");
+  sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+  sh(dir, "git", "checkout", "-q", "feat");
+  const m = await machine();
+  const base = await giveBase(m.store, dir, "main");
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  await applyTree(m.ctx, null, `${base}^{tree}`);
+  await applyTree(m.ctx, `${base}^{tree}`, s.tree);
+  expect(await fingerprint(m.ctx)).toBe(s.tree);
+  await makeRepoView(m.store, m.ctx, s);
+  await expectSameAnswers(dir, m.dir);
+});
+
+test("a detached HEAD stays detached, and a repo with no remote works", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  sh(dir, "git", "checkout", "-q", "--detach");
+  const m = await machine();
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  await applyTree(m.ctx, null, s.tree);
+  await makeRepoView(m.store, m.ctx, s);
+  for (const q of [
+    ["rev-parse", "--abbrev-ref", "HEAD"],
+    ["rev-parse", "HEAD"],
+    ["status", "--porcelain"],
+  ])
+    expect(sh(m.dir, "git", ...q)).toBe(sh(dir, "git", ...q));
+});
+
+test("a base commit the laptop has never fetched is ignored, not fatal", async () => {
+  const other = await tempRepo({ "x.txt": "x\n" });
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const m = await machine();
+  await giveBase(m.store, other, "main");
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  await applyTree(m.ctx, null, s.tree);
+  expect(await fingerprint(m.ctx)).toBe(s.tree);
+});
+
+test("a pack that got cut short is refused and leaves nothing claimed", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const m = await machine();
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const pack = await makePack(s, await m.store.have());
+  expect(m.store.add({ ...pack, bytes: pack.bytes.slice(0, -10) }, s.commit)).rejects.toThrow();
+  expect((await m.store.have()).commits).toEqual([]);
+});
+
+test("a huge new file stops with its name and size, before any of it is read", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  await write(dir, { "clip.mov": "", "small.bin": "x".repeat(1000) });
+  await truncate(path.join(dir, "clip.mov"), 20_000_000_000); // (takes no disk; reading it would take a minute)
+  const e = await takeSnapshot(dir, { stateRoot: await tempDir() }).catch((e) => e);
+  expect(e).toBeInstanceOf(LargePackError);
+  expect(e.largest[0]).toEqual({ path: "clip.mov", bytes: 20_000_000_000 });
+  expect(e.message).toContain("clip.mov (20 GB)");
+  expect(e.message).toContain("--allow-large");
+});
+
+test("a large change to a tracked file stops too, and can be allowed", async () => {
+  const dir = await tempRepo({ "data.bin": "x" });
+  await write(dir, { "data.bin": Buffer.from(crypto.getRandomValues(new Uint8Array(60_000))).toString("base64") });
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const e = await makePack(s, { commits: [], shallow: [] }, { maxBytes: 50_000 }).catch((e) => e);
+  expect(e).toBeInstanceOf(LargePackError);
+  expect(e.largest[0].path).toBe("data.bin");
+  expect(
+    (await makePack(s, { commits: [], shallow: [] }, { maxBytes: Number.POSITIVE_INFINITY })).bytes.length,
+  ).toBeGreaterThan(50_000);
+});
