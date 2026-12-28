@@ -1,17 +1,15 @@
-import { afterAll } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const made: string[] = [];
-afterAll(async () => {
-  for (const d of made.splice(0)) await rm(d, { recursive: true, force: true });
-});
+/** Everything the tests make is in one folder, removed when they end. (An afterAll here would only run for the first file.) */
+const all = mkdtempSync(path.join(realpathSync(tmpdir()), "heatpipe-test-"));
+process.on("exit", () => rmSync(all, { recursive: true, force: true }));
 
-/** An empty folder, removed when the test file is done. */
+/** A folder of its own, with these files. */
 export async function tempDir(files: Record<string, string> = {}): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), "heatpipe-test-"));
-  made.push(dir);
+  const dir = await mkdtemp(path.join(all, "t-"));
   await write(dir, files);
   return dir;
 }

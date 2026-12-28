@@ -249,7 +249,7 @@ test("--with a project's folder honours that project's excludes", async () => {
 test("one Ctrl-C while results are coming back stops at once and leaves no half files", async () => {
   const dir = path.join(scratch, "stop");
   await write(dir, { "a.txt": "a\n" });
-  const make = "head -c 1500000000 /dev/zero > big.bin";
+  const make = "head -c 400000000 /dev/zero > big.bin";
   const proc = Bun.spawn(["bun", CLI, "run", "--out", "big.bin", "--", "sh", "-c", make], {
     cwd: dir,
     env: { ...process.env, ...env },
