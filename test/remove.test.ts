@@ -144,6 +144,12 @@ for (const [what, spoil] of spoiled)
     const e = await s.make();
     expect(await lookAt(e, s.d)).toBe("on");
     spoil(s);
+    if (what === "tags at all") {
+      // (so it looks for a few seconds while the cloud deletes it. Longer than that, it was somebody)
+      expect(await lookAt(s.db.machine(e.name)!, s.d)).toBe("fading");
+      expect(await removeMachine(e.name, s.d, { why: "idle" })).toBe("asked");
+      s.clock.pass(2 * MIN);
+    }
     expect(await lookAt(s.db.machine(e.name)!, s.d)).toBe("mismatch");
     expect(await removeMachine(e.name, s.d, { why: "idle" })).toBe("mismatch");
     expect(await removeMachine(e.name, s.d, { why: "sleep", trustRecentMatch: true })).toBe("unreachable");

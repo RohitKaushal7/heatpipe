@@ -12,7 +12,9 @@ const RECENT = 60_000;
 const matches = (e: MachineEntry, m: CloudMachine) =>
   m.name === e.name && m.tags.includes(e.tag) && (e.id === null || m.id === e.id);
 
-export type Look = Seen["cloud"] | "mismatch";
+/** fading: the cloud shows it with no tags at all. That is how DigitalOcean shows a machine that it is just deleting, for about 8
+ * seconds. It isn't a match, so nothing is done to it. */
+export type Look = Seen["cloud"] | "mismatch" | "fading";
 /** Asks the cloud about a machine and notes what it says. An entry without an id is looked for by its name and tag. */
 export async function lookAt(e: MachineEntry, d: Tools): Promise<Look> {
   let m: CloudMachine | null;
@@ -25,10 +27,14 @@ export async function lookAt(e: MachineEntry, d: Tools): Promise<Look> {
   }
   if (!m) return "absent";
   if (!matches(e, m)) {
-    d.db.changeMachine(e.name, { matchedAt: null });
-    return "mismatch";
+    const now = d.clock.now();
+    const isBare = m.name === e.name && m.id === e.id && m.tags.length === 0;
+    const bareAt = isBare ? (e.bareAt ?? now) : null;
+    d.db.changeMachine(e.name, { matchedAt: null, bareAt });
+    // (longer than that, and somebody has taken the tags away)
+    return bareAt !== null && Math.abs(now - bareAt) < times().unanswered ? "fading" : "mismatch";
   }
-  d.db.changeMachine(e.name, { id: m.id, address: m.address, matchedAt: d.clock.now() });
+  d.db.changeMachine(e.name, { id: m.id, address: m.address, matchedAt: d.clock.now(), bareAt: null });
   return m.status === "off" || m.status === "archive" ? "off" : "on";
 }
 
@@ -68,6 +74,10 @@ export async function removeMachine(
 
   const seen = await lookAt(e, d);
   if (seen === "mismatch" || seen === "unreachable" || seen === "denied") return seen;
+  if (seen === "fading") {
+    d.db.changeMachine(name, { state: "maybe" });
+    return "asked"; // (by whoever it was)
+  }
   if (seen === "absent") return o.answers ? "astray" : dropIfGone(e, d, o.why);
   const { id } = d.db.machine(name)!;
   // A machine in the middle of something is refused for a moment.

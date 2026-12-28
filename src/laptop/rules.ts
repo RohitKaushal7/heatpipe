@@ -25,6 +25,8 @@ export type MachineEntry = {
   image: string | null;
   /** When the cloud's name, id and tag last matched this entry. */
   matchedAt: number | null;
+  /** Since when it has no tags at all in the cloud. */
+  bareAt?: number | null;
   /** Why the cloud refused to delete it. */
   refused: string | null;
 };
@@ -54,6 +56,8 @@ export function verdict(
 
   if (seen.cloud === "unreachable" || seen.cloud === "denied") return "keep";
   if (seen.cloud === "absent") {
+    // Seen on its way out before, and gone now: then nothing is left to wait for.
+    if (e.bareAt && !seen.runner) return "forget";
     // One that answers is there, whatever the cloud says: the token must be another team's.
     if (seen.runner || (e.state === "up" && seen.silentFor < t.unknown)) return "keep";
     // A machine just made may not be in the cloud's lists yet.

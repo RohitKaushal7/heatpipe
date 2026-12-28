@@ -152,3 +152,8 @@ test("the clock jumps back and the runner is silent: the wait counts from the si
   expect(verdict(never, seen({ silentFor: 14 * MIN }), before, TIMES)).toBe("keep");
   expect(verdict(never, seen({ silentFor: 15 * MIN }), before, TIMES)).toBe("delete");
 });
+
+test("one that was seen without tags, as it is while the cloud deletes it, is forgotten as soon as it is gone", () => {
+  expect(says({ bareAt: ago(0.1), madeAt: ago(0.5) }, { cloud: "absent", silentFor: 0 })).toBe("forget");
+  expect(says({ bareAt: ago(0.1) }, { cloud: "absent", runner: { inUse: true, idleFor: 0 } })).toBe("keep");
+});

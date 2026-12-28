@@ -1176,3 +1176,42 @@ test("an image whose machine never answers isn't used again: the one before is",
   }
   expect(used).toEqual([newest!, older!, "ubuntu-24-04-x64"]);
 });
+
+/** Deleted by the watcher or the check, a moment before the daemon looks. */
+async function deletedByAnother() {
+  const s = await start();
+  s.fake.next.fades = 8000;
+  const m = await s.need();
+  await s.pass(MIN);
+  const [machine] = [...s.fake.machines.values()];
+  await s.cloud.remove(`${machine!.id}`);
+  s.boxes.get(m.name)!.silentFor = 5000;
+  return { ...s, m, machine: machine! };
+}
+
+test("a machine that the cloud is just deleting isn't taken for one that somebody changed", async () => {
+  const s = await deletedByAnother();
+  await s.keeper.tick();
+  expect([s.notes, s.db.machine(s.m.name)?.refused]).toEqual([[], null]);
+  expect((await s.need()).name).not.toBe(s.m.name); // (and nobody has to wait for it to be gone)
+  await s.pass(MIN);
+  expect([s.db.machine(s.m.name), s.notes]).toEqual([null, []]);
+});
+
+test("nor does down take it for that", async () => {
+  const s = await deletedByAnother();
+  expect(await s.keeper.down({ force: true })).toMatchObject({ ok: true, message: expect.stringContaining("deleted") });
+  await s.pass(MIN);
+  expect([s.db.machines(), s.notes]).toEqual([[], []]);
+});
+
+test("one that has no tags for longer than that was changed by somebody: it isn't touched, and the person hears of it", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.pass(MIN);
+  const [machine] = [...s.fake.machines.values()];
+  machine!.tags = [];
+  await s.pass(5 * MIN);
+  expect([s.names(), s.deletes(), s.notes.length]).toEqual([[m.name], 0, 1]);
+  expect(s.db.machine(m.name)?.refused).toContain("changed");
+});

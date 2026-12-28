@@ -289,3 +289,14 @@ test("the laptop sleeps in the middle of a check: the runner still gets its 2 mi
   await s.check({ reach });
   expect([asked, s.left()]).toEqual([6, [s.e.name]]);
 });
+
+test("a machine that the cloud is just deleting is nothing to tell", async () => {
+  const s = await start();
+  s.up({ inUse: false, ago: 20 * MIN });
+  s.fake.next.fades = 8000;
+  await s.cloud.remove(s.e.id!);
+  expect(await s.check()).toEqual([]);
+  s.clock.pass(MIN);
+  expect(await s.check()).toEqual([]);
+  expect(s.db.machines()).toEqual([]);
+});

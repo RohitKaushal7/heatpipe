@@ -32,6 +32,8 @@ export type FakeMachine = {
   createdAt: number;
   listedFrom: number;
   busyUntil: number;
+  /** It is being deleted, and gone from then on. */
+  goneAt?: number;
   /** Nothing runs behind it. */
   planted?: boolean;
   actions: { type: string; status: string; started_at: string; completed_at: string | null }[];
@@ -52,6 +54,9 @@ type Next = {
   /** This many calls get a 503 first. */
   busy?: number;
   saveTakes?: number;
+  /** For this long after its delete a machine is still shown, as active and with no tags at all, as DigitalOcean does it (seen on
+   * 29 Dec 2026: about 8 seconds). */
+  fades?: number;
   /** A size this account can't have. */
   refuseSize?: string;
   /** It makes no images. */
@@ -218,7 +223,8 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
       return Response.json({ droplet: { ...droplet(m), status: "new", networks: { v4: [] } } }, { status: 202 });
     }
     const m = machines.get(id);
-    if (!m || clock.now() < m.listedFrom) return missing();
+    if (m?.goneAt !== undefined && clock.now() >= m.goneAt) machines.delete(id);
+    if (!machines.has(id) || !m || clock.now() < m.listedFrom) return missing();
     if (sub === "actions") {
       if (req.method === "GET") return paged(url, "actions", [...m.actions].reverse());
       if (clock.now() < m.busyUntil) return said("unprocessable_entity", "Droplet already has a pending event.", 422);
@@ -242,6 +248,11 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
         completed_at: takes ? null : at,
       });
       return Response.json({ action: { id: ids++, status: "in-progress", type: body.type } }, { status: 201 });
+    }
+    if (req.method === "DELETE" && next.fades) {
+      m.goneAt ??= clock.now() + next.fades;
+      m.tags = [];
+      return new Response(null, { status: 204 });
     }
     if (req.method === "DELETE") {
       machines.delete(id);

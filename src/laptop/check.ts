@@ -69,7 +69,7 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
   try {
     // It gets the time to answer that the daemon gives it too: the laptop may have woken a moment ago.
     const patience = cloud === "absent" ? times().unknown : times().unanswered;
-    while (cloud !== "unreachable" && cloud !== "off" && cloud !== "mismatch" && hasRunner) {
+    while (cloud !== "unreachable" && cloud !== "off" && cloud !== "mismatch" && cloud !== "fading" && hasRunner) {
       const e = entry();
       if (!e) return null; // (the daemon is alive after all)
       asked = e.address ? await d.reach(e) : null;
@@ -81,7 +81,7 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
       await d.clock.sleep(times().unanswered / 12);
     }
     const e = entry();
-    if (!e || cloud === "unreachable") return null;
+    if (!e || cloud === "unreachable" || cloud === "fading") return null;
     if (cloud === "mismatch") return `${name} isn't touched: its name or tag was changed in the cloud`;
     if (asked && (await endLeftRuns(name, asked, d))) return null; // (it has been in use until now, then)
     const seen = {

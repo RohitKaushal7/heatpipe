@@ -301,8 +301,9 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       lookedAt.set(name, now());
       cloud = await lookAt(e, d);
       if (cloud === "unreachable") cutOffAt = d.clock.steady();
-      if (cloud !== "absent") absent.delete(name);
-      else if (e.matchedAt !== null) absent.add(name); // (one just made may not be listed yet)
+      if (cloud !== "absent" && cloud !== "fading") absent.delete(name);
+      else if (e.matchedAt !== null || cloud === "fading") absent.add(name); // (one just made may not be listed yet)
+      if (cloud === "fading") return; // (gone in a few seconds)
       const odd = await whatIsOdd(cloud, r);
       if (odd) return cantLookAfter(e, odd);
       if (cloud !== "unreachable" && cloud !== "absent") {
