@@ -191,8 +191,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       }
   }
   async function prepare(project: { key: string; name: string }): Promise<void> {
-    dropReady(project.key);
-    if (!up || outdated) return;
+    if (!up || outdated) return dropReady(project.key);
     const far = net.connect({ path: inner });
     far.on("error", () => {});
     far.write(encode({ t: "open", project }));
@@ -214,6 +213,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     if (waiting) {
       ready.delete(project.key);
       far = waiting.far;
+      void prepare(project); // (the next one may come before this one is done)
       near.write(waiting.hello);
       far.write(first.bytes.subarray(first.size));
     } else {

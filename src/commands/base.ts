@@ -7,14 +7,20 @@ import { configDir, stateRoot } from "../laptop/places.ts";
 import { raise, say } from "./common.ts";
 
 /** Builds a base and says so. A failure is remembered, so that it is told once and not tried again by every run. */
-async function build(link: ProjectLink, p: Resolved, want: MainBase, log: (line: string) => void): Promise<void> {
+async function build(
+  link: ProjectLink,
+  p: Resolved,
+  want: MainBase,
+  log: (line: string) => void,
+  quiet = false,
+): Promise<void> {
   const db = openDb(stateRoot());
   const start = performance.now();
   try {
     const info = await requestBase(link, { ...want, url: await archiveLink(p.origin, want.commit) }, log);
     db.baseWorked(p.key);
     const seconds = ((performance.now() - start) / 1000).toFixed(1);
-    say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
+    if (!quiet) say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
   } catch (e) {
     if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, (e as Error).message); // (that says nothing about it)
     throw e;
@@ -37,7 +43,7 @@ export async function ensureBase(
   if (openDb(stateRoot()).isBroken(p.key, want.id)) return false;
   if (!log) say(`heatpipe: ${about(p, want)}, which is needed once and takes a minute or so`);
   try {
-    await build(link, p, want, log ?? (() => {}));
+    await build(link, p, want, log ?? (() => {}), log !== undefined);
     return true;
   } catch (e) {
     if (e instanceof LinkLostError) throw e; // (to be asked for again on another connection)

@@ -73,7 +73,10 @@ export async function runRequest(
   };
 
   if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {
-    await send({ t: "log", line: "the packages differ from the base's, so they are installed first" });
+    const line = layer!.base
+      ? "the packages differ from the base's, so they are installed first"
+      : "there is no base of this project here, so its packages are installed first";
+    await send({ t: "log", line });
     let output = "";
     const install = startCommand({ ...enter, cwd: "", argv: ["bash", "-c", req.spec.install] }, async (_, bytes) => {
       output = (output + Buffer.from(bytes).toString()).slice(-20_000);
