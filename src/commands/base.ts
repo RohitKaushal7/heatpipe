@@ -1,33 +1,55 @@
 import { needMachine } from "../laptop/ask.ts";
-import { requestBase } from "../laptop/base.ts";
-import { resolveProject } from "../laptop/config.ts";
-import { configDir } from "../laptop/places.ts";
-import { git } from "../shared/git.ts";
-import { run } from "../shared/proc.ts";
+import { archiveLink, type MainBase, mainBase, requestBase } from "../laptop/base.ts";
+import { type Resolved, resolveProject } from "../laptop/config.ts";
+import { openDb } from "../laptop/db.ts";
+import type { ProjectLink } from "../laptop/link.ts";
+import { configDir, stateRoot } from "../laptop/places.ts";
 import { raise, say } from "./common.ts";
 
-/** GitHub's short-lived link to a commit's files. With it the machine needs no login, and the laptop sends nothing. */
-async function archiveLink(origin: string | null, commit: string): Promise<string | undefined> {
-  if (!origin?.startsWith("github.com/")) return undefined;
-  const token = await run(["gh", "auth", "token"], { allowFail: true }).catch(() => null);
-  if (token?.code !== 0) return undefined;
-  const r = await fetch(`https://api.github.com/repos/${origin.slice("github.com/".length)}/tarball/${commit}`, {
-    redirect: "manual",
-    headers: { Authorization: `Bearer ${Buffer.from(token.stdout).toString().trim()}` },
-  }).catch(() => null);
-  return r?.headers.get("location") ?? undefined;
+/** Builds a base and says so. A failure is remembered, so that it is told once and not tried again by every run. */
+async function build(link: ProjectLink, p: Resolved, want: MainBase, log: (line: string) => void): Promise<void> {
+  const db = openDb(stateRoot());
+  const start = performance.now();
+  try {
+    const info = await requestBase(link, { ...want, url: await archiveLink(p.origin, want.commit) }, log);
+    db.baseWorked(p.key);
+    const seconds = ((performance.now() - start) / 1000).toFixed(1);
+    say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
+  } catch (e) {
+    db.baseBroke(p.key, want.id, (e as Error).message);
+    throw e;
+  }
+}
+const about = (p: Resolved, want: MainBase) => `building a base of ${p.project.branch} at ${want.commit.slice(0, 9)}`;
+
+/** For a run in a project that should have a base and has none on this machine. True if one was built. If it can't be, that is
+ * said once, and the run installs its own packages. */
+export async function ensureBase(link: ProjectLink, dir: string, p: Resolved): Promise<boolean> {
+  if (!p.project.base || link.hello.base) return false;
+  const want = await mainBase(dir, p);
+  if (!want) return false;
+  if (
+    openDb(stateRoot())
+      .broken()
+      .some((b) => b.project === p.key && b.base === want.id)
+  )
+    return false;
+  say(`heatpipe: ${about(p, want)}, which is needed once and takes a minute or so`);
+  try {
+    await build(link, p, want, () => {});
+    return true;
+  } catch (e) {
+    say(`heatpipe: ${(e as Error).message}\nheatpipe: so this runs without a base`);
+    return false;
+  }
 }
 
 export async function buildBase(args: string[]): Promise<number> {
   if (args.length > 0 && args[0] !== "--host") raise(`${args[0]} isn't an option of heatpipe base build`);
   const p = await resolveProject(process.cwd(), configDir());
   if (!p.project.base) raise(`${p.project.name} has no [base] in its config, so there is nothing to build.`);
-  const common = await run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const gitDir = Buffer.from(common.stdout).toString().trim();
-  const ref = `refs/remotes/origin/${p.project.branch}`;
-  const commit = await git({ gitDir }, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(() =>
-    raise(`This repo has no ${ref}. Run git fetch first.`),
-  );
+  const want = await mainBase(process.cwd(), p);
+  if (!want) raise(`This repo has no origin/${p.project.branch}. Run git fetch first.`);
   const machine = needMachine({
     account: p.account.name,
     host: args[1],
@@ -38,12 +60,9 @@ export async function buildBase(args: string[]): Promise<number> {
     say: (line) => say(`heatpipe: ${line}`),
   });
   try {
-    const [c, url] = await Promise.all([machine.first(), archiveLink(p.origin, commit)]);
-    const start = performance.now();
-    say(`heatpipe: building a base of ${p.project.branch} at ${commit.slice(0, 9)}`);
-    const info = await requestBase(c, { gitDir, commit, spec: p.project.base!, url }, (line) => say(`  ${line}`));
-    const seconds = ((performance.now() - start) / 1000).toFixed(1);
-    say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
+    const link = await machine.first();
+    say(`heatpipe: ${about(p, want)}`);
+    await build(link, p, want, (line) => say(`  ${line}`));
     return 0;
   } finally {
     machine.close();

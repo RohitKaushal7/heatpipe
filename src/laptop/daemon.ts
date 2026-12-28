@@ -1,11 +1,13 @@
 import path from "node:path";
 import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
-import { type CloudAccount, type HandAccount, isCloud, readAccounts } from "./config.ts";
+import { archiveLink, type MainBase, mainBase, requestBase } from "./base.ts";
+import { type CloudAccount, type HandAccount, isCloud, type Resolved, readAccounts, resolveProject } from "./config.ts";
 import { type Contact, contact } from "./contact.ts";
 import { openDb } from "./db.ts";
 import { digitalOcean } from "./digitalocean.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
+import { openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon } from "./messages.ts";
 import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
@@ -195,7 +197,7 @@ export async function runDaemon(): Promise<void> {
       ),
     );
     const hands = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
-    return { accounts, hands, running: db.openRuns(), last: db.lastRuns(10) };
+    return { accounts, hands, broken: db.broken(), running: db.openRuns(), last: db.lastRuns(10) };
   }
   async function down(o: Extract<ToDaemon, { t: "down" }>): Promise<FromDaemon> {
     const accounts = await cloudAccounts();
@@ -217,6 +219,12 @@ export async function runDaemon(): Promise<void> {
   }
 
   async function give(command: Command, say: (line: string) => void): Promise<FromDaemon> {
+    const got = await giveMachine(command, say);
+    const projects = seen.get(command.machine!) ?? new Map<string, string>();
+    seen.set(command.machine!, projects.set(command.need.project.key, command.need.dir));
+    return got;
+  }
+  async function giveMachine(command: Command, say: (line: string) => void): Promise<FromDaemon> {
     const { need } = command;
     const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
     if (!account) throw new Error(`There is no account ${need.account} in the configuration any more.`);
@@ -260,6 +268,45 @@ export async function runDaemon(): Promise<void> {
     return `The machine ${how} during the run. It isn't started again by itself, since it may have changed something elsewhere.`;
   }
 
+  /** The folders whose projects had a command on a machine, by the machine's name and the project's key. */
+  const seen = new Map<string, Map<string, string>>();
+  const freshening = new Set<string>();
+  /** Has a machine that nobody uses at the moment build the bases that have changed: main moved, or the configuration did. */
+  async function freshen(c: Contact): Promise<void> {
+    const free = () => c.isUp && c.use && !c.use.inUse && !c.use.building && !isWaitedFor(c.name);
+    if (freshening.has(c.name) || !free() || c.use!.idleFor < times().quiet) return;
+    freshening.add(c.name);
+    try {
+      for (const [key, dir] of seen.get(c.name) ?? []) {
+        if (!free()) return;
+        const p = await resolveProject(dir, configDir()).catch(() => null); // (the folder may be gone)
+        const want = p && (await mainBase(dir, p));
+        if (!want || c.use!.holds.bases[key] === want.id) continue;
+        if (db.broken().some((b) => b.project === key && b.base === want.id)) continue;
+        await buildNow(c, p, want);
+      }
+    } finally {
+      freshening.delete(c.name);
+    }
+  }
+  async function buildNow(c: Contact, p: Resolved, want: MainBase): Promise<void> {
+    const url = await archiveLink(p.origin, want.commit);
+    const link = await openProject(c.socket, { key: p.key, name: p.project.name });
+    console.error(`${new Date().toISOString()} ${c.name}: building a new base for ${p.key}, ${want.id}`);
+    try {
+      await requestBase(link, { ...want, url, quiet: true }, () => {});
+      db.baseWorked(p.key);
+    } catch (e) {
+      const { message } = e as Error;
+      console.error(`${p.key}: ${message}`);
+      // If the connection went with it, that says nothing about the base.
+      if (c.isUp && !/went away|connection/.test(message)) db.baseBroke(p.key, want.id, message);
+    } finally {
+      link.close();
+      await c.ask(); // (what the machine holds has changed)
+    }
+  }
+
   /** Waits until this version's commands are done, so that another version's daemon can take over. */
   async function outlive(say: (line: string) => void): Promise<void> {
     let told = "";
@@ -288,7 +335,16 @@ export async function runDaemon(): Promise<void> {
   let sleeping: ReturnType<typeof watchSleep> | null = null;
   let tending = false;
   let complained = "";
+  const all = async (): Promise<Contact[]> => {
+    const theirs = await Promise.all([...keepers.values()].map((k) => k.catch(() => null)));
+    return [...contacts.values(), ...theirs.flatMap((k) => (k ? (k.everyReached() as Contact[]) : []))];
+  };
+  let freshenedAt = 0;
   const clock = setInterval(() => {
+    if (performance.now() - freshenedAt > Math.min(times().quiet, 15_000)) {
+      freshenedAt = performance.now();
+      void all().then((cs) => cs.map((c) => freshen(c).catch(console.error)));
+    }
     void reap().catch(console.error);
     if (!tending) {
       tending = true;

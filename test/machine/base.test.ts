@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import path from "node:path";
-import { requestBase } from "../../src/laptop/base.ts";
+import { requestBase, wantedBase } from "../../src/laptop/base.ts";
 import type { BaseSpec } from "../../src/shared/protocol.ts";
 import { sh, tempRepo, write } from "../fixtures.ts";
 import { link, type Machine, startMachine } from "./machine.ts";
@@ -27,12 +27,16 @@ const FILES = {
 };
 
 /** A project on the machine with a base; `ls` lists what is in the packed file. */
-async function build(repo: string, spec: Partial<BaseSpec> = {}, o: { url?: string; key?: string } = {}) {
+async function build(
+  repo: string,
+  spec: Partial<BaseSpec> = {},
+  o: { url?: string; key?: string; quiet?: boolean } = {},
+) {
   const project = { key: o.key ?? `t-${crypto.randomUUID().slice(0, 8)}`, name: "app" };
   const c = await link(m, project);
   const log: string[] = [];
   const commit = sh(repo, "git", "rev-parse", "HEAD");
-  const want = { gitDir: path.join(repo, ".git"), commit, spec: { ...SPEC, ...spec }, url: o.url };
+  const want = { gitDir: path.join(repo, ".git"), commit, spec: { ...SPEC, ...spec }, url: o.url, quiet: o.quiet };
   const info = await requestBase(c, want, (l) => log.push(l)).finally(() => c.close());
   const dir = `/var/lib/heatpipe/projects/${project.key}`;
   const at = `/run/heatpipe/bases/${project.key}/${info.id}`;
@@ -42,6 +46,12 @@ async function build(repo: string, spec: Partial<BaseSpec> = {}, o: { url?: stri
     log,
     dir,
     at,
+    /** What the warm-up left in the kept folders, from the packed file. */
+    async kept(...names: string[]) {
+      const to = `/tmp/kept-${info.id}`;
+      const unpack = `rm -rf ${to}; unsquashfs -q -n -d ${to} ${dir}/bases/${info.id}.kept.sqfs >/dev/null`;
+      return m.sh(`${unpack}; cat ${names.map((n) => `${to}/*/${n}`).join(" ")}; rm -rf ${to}`);
+    },
     files: async () => (await m.sh(`cd ${at} && find . -type f | sort`)).split("\n"),
   };
 }
@@ -65,13 +75,12 @@ test("a base from a pack holds the main branch and its packages, and nothing els
 
 test("install and warm run as hp at /w/<name>, in a repo that is clean", async () => {
   const b = await build(await tempRepo(FILES), { install: undefined });
-  const kept = `${b.dir}/kept/${b.info.id}`;
-  expect(await m.sh(`cat ${kept}/*/who ${kept}/*/where ${kept}/*/git`)).toBe("hp\n/w/app\n0");
+  expect(await b.kept("who", "where", "git")).toBe("hp\n/w/app\n0");
 });
 
 test("kept folders are filled by the warm-up: under /tmp, inside the project and in the home", async () => {
   const b = await build(await tempRepo(FILES));
-  expect(await m.sh(`cat ${b.dir}/kept/${b.info.id}/*/inside ${b.dir}/kept/${b.info.id}/*/home`)).toBe("i\nh");
+  expect(await b.kept("inside", "home")).toBe("i\nh");
   expect(await b.files()).not.toContain("./packages/a/node_modules/.cache/inside");
   expect(await m.sh("ls -A /home/hp/.cache 2>/dev/null | wc -l")).toBe("0"); // the machine's own home stays as it was
 });
@@ -129,7 +138,8 @@ test("the same base isn't built twice, and only the last three are kept", async 
     sh(repo, "git", "commit", "-qam", text);
     await build(repo, {}, { key: first.project.key });
   }
-  expect(await m.sh(`ls ${first.dir}/bases/*.sqfs | wc -l; ls ${first.dir}/kept | wc -l`)).toBe("3\n3");
+  const count = `ls ${first.dir}/bases/ | grep -vc kept.sqfs; ls ${first.dir}/bases/*.kept.sqfs | wc -l; ls ${first.dir}/kept | wc -l`;
+  expect(await m.sh(count)).toBe("10\n3\n0"); // (three files for each, and which one is current)
   expect(await m.sh(`test -e ${first.dir}/bases/${first.info.id}.sqfs; echo $?`)).toBe("1");
 });
 
@@ -137,4 +147,53 @@ test("packages that git doesn't ignore are refused, since every run would differ
   const e = await build(await tempRepo({ ...FILES, ".gitignore": "" })).catch((e) => e);
   expect(e.message).toContain("node_modules");
   expect(e.message).toContain("ignore");
+});
+
+test("two builds of one project at the same moment: one is built, and both get it", async () => {
+  const repo = await tempRepo(FILES);
+  const key = `t-${crypto.randomUUID().slice(0, 8)}`;
+  const spec = {
+    install: "echo x >> /tmp/fixture-cache/times; sleep 0.4; mkdir -p node_modules && date +%s%N > node_modules/stamp",
+  };
+  const [one, two] = await Promise.all([build(repo, spec, { key }), build(repo, spec, { key })]);
+  expect(one.info).toEqual(two.info);
+  expect(await one.kept("times")).toBe("x");
+  expect([...one.log, ...two.log].filter((l) => l.startsWith("install:")).length).toBe(1);
+  expect([...one.log, ...two.log].join("\n")).toContain("already being built");
+});
+
+test("the one that was first goes away: the other builds it itself", async () => {
+  const repo = await tempRepo(FILES);
+  const project = { key: `t-${crypto.randomUUID().slice(0, 8)}`, name: "app" };
+  const [first, second] = [await link(m, project), await link(m, project)];
+  const want = (sleep: string) => ({
+    gitDir: path.join(repo, ".git"),
+    commit: sh(repo, "git", "rev-parse", "HEAD"),
+    spec: { ...SPEC, install: `sleep ${sleep}; ${SPEC.install}` },
+  });
+  const lost = requestBase(first, want("0.6"), () => {}).catch((e) => e);
+  await Bun.sleep(200);
+  const got = requestBase(second, want("0.6"), () => {});
+  await Bun.sleep(100);
+  first.close();
+  expect((await got).tree).toBe(sh(repo, "git", "rev-parse", "HEAD^{tree}"));
+  expect(await lost).toBeInstanceOf(Error);
+  second.close();
+});
+
+test("a quiet build runs only when nothing else wants the machine", async () => {
+  const see = "chrt -p $$ > /tmp/fixture-cache/cpu; ionice -p $$ > /tmp/fixture-cache/disk";
+  const repo = await tempRepo(FILES);
+  const quiet = await build(repo, { warm: see }, { quiet: true });
+  expect(await quiet.kept("cpu", "disk")).toMatch(/SCHED_IDLE[\s\S]*idle/);
+  const loud = await build(repo, { warm: `${see} ` });
+  expect(await loud.kept("cpu", "disk")).not.toMatch(/SCHED_IDLE/);
+});
+
+test("the laptop knows beforehand which base it would get", async () => {
+  const repo = await tempRepo(FILES);
+  const b = await build(repo);
+  const commit = sh(repo, "git", "rev-parse", "HEAD");
+  expect(await wantedBase(path.join(repo, ".git"), commit, SPEC)).toBe(b.info.id);
+  expect(await wantedBase(path.join(repo, ".git"), commit, { ...SPEC, warm: "true" })).not.toBe(b.info.id);
 });

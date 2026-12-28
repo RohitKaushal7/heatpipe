@@ -1,11 +1,12 @@
 import { chown, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { baseId } from "../shared/base-id.ts";
 import { depsKey } from "../shared/deps.ts";
 import { type GitCtx, git, gitList } from "../shared/git.ts";
 import { ProcError, run } from "../shared/proc.ts";
 import type { BaseInfo, BaseRequest, BaseSpec } from "../shared/protocol.ts";
 import { HOME, type ProjectDirs } from "./dirs.ts";
-import { HP, makeScratch } from "./enter.ts";
+import { HP, makeScratch, QUIET } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
 
@@ -43,22 +44,63 @@ export async function mountBase(p: ProjectDirs, id: string): Promise<string> {
 
 export const savedIndex = (p: ProjectDirs, id: string) => path.join(p.dir, "bases", `${id}.index`);
 
-/** By its path, never by its place in the list: someone may add a folder at the top. */
+/** Its name there, by its path, never by its place in the list: someone may add a folder at the top. */
 const keptName = (to: string) => `${to.replace(/[^\w.-]+/g, "-").slice(-40)}-${Bun.hash(to).toString(16).slice(0, 8)}`;
 
-/** Kept folders as mounts: this base's copy on the machine, and where a run finds it. */
-export async function keptMounts(p: ProjectDirs, id: string, spec: BaseSpec): Promise<[string, string][]> {
+/** A base's kept folders, as the runs on this machine share them: what the warm-up left is packed beside the base and never
+ * changes, and what runs write lies over it in a folder of its own. So it is known what came from main, and only that is ever
+ * carried to another machine. */
+async function mountKept(p: ProjectDirs, id: string): Promise<string> {
+  const at = path.join("/run/heatpipe/kept", p.key, id);
+  const [packed, all] = [path.join(at, "packed"), path.join(at, "all")];
+  const own = path.join(p.dir, "kept-runs", id);
+  await mkdir(path.join(own, "upper"), { recursive: true });
+  for (const d of [path.join(own, "work"), packed, all, "/run/heatpipe/bases"]) await mkdir(d, { recursive: true });
+  const file = path.join(p.dir, "bases", `${id}.kept.sqfs`);
+  const mount =
+    'mountpoint -q "$2" && exit; { [ ! -f "$0" ] || mountpoint -q "$1" || mount -o loop,ro -t squashfs "$0" "$1"; } && ' +
+    'mount -t overlay overlay -o "lowerdir=$1,upperdir=$3/upper,workdir=$3/work" "$2"';
+  await run(["flock", "/run/heatpipe/bases", "sh", "-c", mount, file, packed, all, own]);
+  return all;
+}
+
+/** Kept folders as mounts, and where a run finds each. `building`: the plain folder that the warm-up fills. */
+export async function keptMounts(
+  p: ProjectDirs,
+  id: string,
+  spec: BaseSpec,
+  o: { building?: boolean } = {},
+): Promise<[string, string][]> {
+  if (spec.kept.length === 0) return [];
+  const from = o.building ? path.join(p.dir, "kept", id) : await mountKept(p, id);
   const mounts = spec.kept.map((to): [string, string] => [
-    path.join(p.dir, "kept", id, keptName(to)),
+    path.join(from, keptName(to)),
     to.startsWith("~/") ? path.join("/home/hp", to.slice(2)) : path.resolve("/w", p.name, to),
   ]);
-  for (const [from] of mounts) {
-    if (await mkdir(from, { recursive: true })) await chown(from, HP, HP);
+  for (const [folder] of mounts) {
+    if (await mkdir(folder, { recursive: true })) await chown(folder, HP, HP);
   }
   return mounts;
 }
 
-export async function buildBase(
+const turns = new Map<string, Promise<unknown>>();
+/** Builds one, unless it is there. Of a project one at a time: who asks while another is at it waits, and mostly finds that
+ * theirs is the same. */
+export async function buildBase(...args: Parameters<typeof build>): Promise<BaseInfo> {
+  const [p, , , , log] = args;
+  const before = turns.get(p.key);
+  if (before) log("a base of this project is already being built, so this waits for it");
+  const mine = (async () => {
+    await before?.catch(() => {});
+    return build(...args);
+  })();
+  turns.set(p.key, mine);
+  return mine.finally(() => {
+    if (turns.get(p.key) === mine) turns.delete(p.key);
+  });
+}
+
+async function build(
   p: ProjectDirs,
   store: Store,
   req: BaseRequest,
@@ -85,18 +127,21 @@ export async function buildBase(
     }
 
     const deps = await depsKey(ctx, req.tree, req.spec.deps);
-    const id = new Bun.CryptoHasher("sha256")
-      .update(JSON.stringify([req.commit, req.tree, deps, req.spec]))
-      .digest("hex")
-      .slice(0, 12);
+    const id = baseId(req.commit, req.tree, deps, req.spec);
     const bases = path.join(p.dir, "bases");
     const packed = path.join(bases, `${id}.sqfs`);
     if (!(await Bun.file(`${bases}/${id}.json`).exists())) {
       await prepare(p, store, ctx, req, id, work, log, onStart);
       await mkdir(bases, { recursive: true });
-      const quiet = ["-comp", "lz4", "-noappend", "-no-progress", "-quiet"];
-      await run(["mksquashfs", root, `${work}/base.sqfs`, ...quiet]);
-      await rename(`${work}/base.sqfs`, packed);
+      const pack = async (from: string, to: string) => {
+        const how = ["-comp", "lz4", "-noappend", "-no-progress", "-quiet"];
+        await run([...(req.quiet ? QUIET : []), "mksquashfs", from, `${work}/packed`, ...how]);
+        await rename(`${work}/packed`, to);
+      };
+      const kept = path.join(p.dir, "kept", id);
+      if (req.spec.kept.length > 0) await pack(kept, path.join(bases, `${id}.kept.sqfs`));
+      await rm(kept, { recursive: true, force: true });
+      await pack(root, packed);
       // Runs start from this index. Taken from the mounted files, so git finds nothing to read again.
       const at = await mountBase(p, id);
       await git({ ...ctx, workTree: at }, ["update-index", "-q", "--refresh"]);
@@ -112,6 +157,9 @@ export async function buildBase(
     await rename(`${work}/current.json`, path.join(bases, "current.json"));
     await dropOld(p, id);
     return info;
+  } catch (e) {
+    await rm(path.join(p.dir, "kept"), { recursive: true, force: true }); // (only what is being built is in there)
+    throw e;
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -141,7 +189,7 @@ async function prepare(
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });
-  const mounts = await keptMounts(p, id, req.spec);
+  const mounts = await keptMounts(p, id, req.spec, { building: true });
   for (const [what, command] of [["install", req.spec.install] as const, ["warm-up", req.spec.warm] as const]) {
     if (!command) continue;
     log(`${what}: ${command}`);
@@ -155,6 +203,7 @@ async function prepare(
         mounts,
         env: {},
         argv: ["bash", "-c", command],
+        quiet: req.quiet,
       },
       async (_, bytes) => lines.push(bytes),
     );
@@ -225,9 +274,12 @@ async function dropOld(p: ProjectDirs, current: string): Promise<void> {
   const old = aged.filter((b) => b.id !== current).sort((a, b) => b.at - a.at);
   for (const { id } of old.slice(KEEP - 1)) {
     const at = path.join("/run/heatpipe/bases", p.key, id);
-    await run(["umount", "-l", at], { allowFail: true });
-    await rm(at, { recursive: true, force: true });
-    for (const ext of ["json", "index", "sqfs"]) await rm(`${bases}/${id}.${ext}`, { force: true });
-    await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });
+    const kept = path.join("/run/heatpipe/kept", p.key, id);
+    for (const m of [path.join(kept, "all"), path.join(kept, "packed"), at])
+      await run(["umount", "-l", m], { allowFail: true });
+    // --one-file-system: should one of them still be mounted, what it shows isn't to be deleted.
+    await run(["rm", "-rf", "--one-file-system", at, kept]);
+    for (const ext of ["json", "index", "sqfs", "kept.sqfs"]) await rm(`${bases}/${id}.${ext}`, { force: true });
+    await run(["rm", "-rf", "--one-file-system", path.join(p.dir, "kept-runs", id)]);
   }
 }

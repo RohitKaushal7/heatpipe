@@ -276,6 +276,7 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
       }
     },
+    everyReached: (): Reached[] => [...reached.values()].filter((r) => !closing.has(r.name)),
     reachedOne: (name: string): Reached | null => reached.get(name) ?? null,
     /** Whether there is anything to look after. */
     isEmpty: () => entries().length === 0 && !making,

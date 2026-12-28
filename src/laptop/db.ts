@@ -59,6 +59,7 @@ export function openDb(stateRoot: string) {
   );
 
   db.run("create table if not exists said (what text primary key)");
+  db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
 
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
@@ -137,6 +138,19 @@ export function openDb(stateRoot: string) {
     /** True the first time for this text, whichever process asks. */
     sayOnce: (what: string): boolean =>
       db.query("insert or ignore into said (what) values ($what)").run({ what }).changes > 0,
+    /** Bases that couldn't be built. Each is tried once; when main or the configuration changes it is another base. */
+    broken: (): { project: string; base: string; error: string }[] =>
+      db
+        .query<{ project: string; base: string; error: string }, []>("select * from broken order by project")
+        .all()
+        .map((r) => ({ ...r })),
+    baseBroke: (project: string, base: string, error: string): void =>
+      void db
+        .query("insert or replace into broken (project, base, error) values ($project, $base, $error)")
+        .run({ project, base, error }),
+    baseWorked: (project: string): void =>
+      void db.query("delete from broken where project = $project").run({ project }),
+
     /** Why a machine of ours is no more, and when it was last heard. */
     gone(name: string): { why: string; heardAt: number | null } | null {
       const row = db

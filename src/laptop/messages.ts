@@ -42,6 +42,8 @@ export type Status = {
   accounts: (AccountStatus | { account: string; error: string })[];
   /** Machines someone made themselves. */
   hands: { name: string; up: boolean; use: Use | null }[];
+  /** Bases that couldn't be built. */
+  broken: { project: string; error: string }[];
   running: RunRow[];
   last: RunRow[];
 };

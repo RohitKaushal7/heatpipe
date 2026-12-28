@@ -8,7 +8,7 @@ import { tempDir } from "../fixtures.ts";
 import { addressOf, buildImages, docker, inside, machineArgs, READY, RUN, removeAll } from "./images.ts";
 
 /** Test files that run side by side each get a machine of their own. */
-const NAME = `heatpipe-test-${RUN}-hand${process.env.JEST_WORKER_ID ?? "1"}`;
+const SHARED = `heatpipe-test-${RUN}-hand${process.env.JEST_WORKER_ID ?? "1"}`;
 const HOME = path.join(homedir(), ".cache", "heatpipe-test");
 
 export type Machine = {
@@ -19,8 +19,9 @@ export type Machine = {
 };
 
 /** A machine as someone makes one by hand: Ubuntu with sshd, and machine/setup.sh run on it. Shared by the test files of one
- * process, and removed by `bun run test:machine` at the end. */
-export async function startMachine(): Promise<Machine> {
+ * process, unless a test asks for its own by a name, and removed by `bun run test:machine` at the end. */
+export async function startMachine(own?: string): Promise<Machine> {
+  const NAME = own ? `${SHARED}-${own}` : SHARED;
   const key = path.join(HOME, `id-${NAME}`);
   const sshConfig = path.join(HOME, `config-${NAME}`);
   await mkdir(HOME, { recursive: true, mode: 0o700 });

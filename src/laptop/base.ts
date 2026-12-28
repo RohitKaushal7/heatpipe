@@ -1,16 +1,56 @@
-import { type GitCtx, git, gitBytes } from "../shared/git.ts";
+import { baseId } from "../shared/base-id.ts";
+import { depsKey } from "../shared/deps.ts";
+import { type GitCtx, git, gitBytes, gitMaybe } from "../shared/git.ts";
+import { run } from "../shared/proc.ts";
 import type { BaseInfo, BaseSpec } from "../shared/protocol.ts";
+import type { Resolved } from "./config.ts";
 import type { ProjectLink } from "./link.ts";
 import { packCommit } from "./pack.ts";
+import { NO_GIT_ENV } from "./snapshot.ts";
+
+/** Which base a project should have on a machine: its name, or null if there is nothing to make one of. */
+export async function wantedBase(gitDir: string, commit: string, spec: BaseSpec): Promise<string> {
+  const ctx: GitCtx = { gitDir };
+  const tree = await git(ctx, ["rev-parse", `${commit}^{tree}`]);
+  return baseId(commit, tree, await depsKey(ctx, tree, spec.deps), spec);
+}
+
+export type MainBase = { gitDir: string; commit: string; id: string; spec: BaseSpec };
+/** The base that this folder's project should have: of origin's main branch, as last fetched. Null if the project has no
+ * [base] in its configuration, or was never fetched. */
+export async function mainBase(dir: string, p: Resolved): Promise<MainBase | null> {
+  const spec = p.project.base;
+  if (!spec) return null;
+  const common = ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const r = await run(common, { cwd: dir, allowFail: true, env: NO_GIT_ENV });
+  if (r.code !== 0) return null;
+  const gitDir = Buffer.from(r.stdout).toString().trim();
+  const ref = `refs/remotes/origin/${p.project.branch}^{commit}`;
+  const commit = await gitMaybe({ gitDir }, ["rev-parse", "-q", "--verify", ref]);
+  return commit ? { gitDir, commit, id: await wantedBase(gitDir, commit, spec), spec } : null;
+}
+
+/** GitHub's short-lived link to a commit's files. With it the machine needs no login, and the laptop sends nothing. */
+export async function archiveLink(origin: string | null, commit: string): Promise<string | undefined> {
+  if (!origin?.startsWith("github.com/")) return undefined;
+  const token = await run(["gh", "auth", "token"], { allowFail: true }).catch(() => null);
+  if (token?.code !== 0) return undefined;
+  const r = await fetch(`https://api.github.com/repos/${origin.slice("github.com/".length)}/tarball/${commit}`, {
+    redirect: "manual",
+    headers: { Authorization: `Bearer ${Buffer.from(token.stdout).toString().trim()}` },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  return r?.headers.get("location") ?? undefined;
+}
 
 /** Has the machine build a base of this commit. From `url` if it can, since that costs the laptop's uplink nothing. */
 export async function requestBase(
   c: ProjectLink,
-  want: { gitDir: string; commit: string; spec: BaseSpec; url?: string },
+  want: { gitDir: string; commit: string; spec: BaseSpec; url?: string; quiet?: boolean },
   log: (line: string) => void,
 ): Promise<BaseInfo> {
   const ctx: GitCtx = { gitDir: want.gitDir };
-  const { commit, spec } = want;
+  const { commit, spec, quiet } = want;
   const tree = await git(ctx, ["rev-parse", `${commit}^{tree}`]);
   const answer = async (): Promise<BaseInfo | string> => {
     for (;;) {
@@ -27,7 +67,7 @@ export async function requestBase(
   if (want.url && !c.hello.have.commits.includes(commit)) {
     const alone = await gitBytes(ctx, ["pack-objects", "--stdout", "-q"], `${commit}\n`);
     await c.wire.send(
-      { t: "buildBase", req: { commit, tree, spec, source: { kind: "archive", url: want.url } } },
+      { t: "buildBase", req: { commit, tree, spec, quiet, source: { kind: "archive", url: want.url } } },
       alone,
     );
     const got = await answer();
@@ -36,7 +76,7 @@ export async function requestBase(
   }
   const pack = await packCommit(ctx, commit, { cutAt: commit, have: c.hello.have });
   if (pack.bytes.length > 0) log(`sending ${Math.ceil(pack.bytes.length / 1e6)} MB`);
-  await c.wire.send({ t: "buildBase", req: { commit, tree, spec, source: { kind: "pack" } } }, pack.bytes);
+  await c.wire.send({ t: "buildBase", req: { commit, tree, spec, quiet, source: { kind: "pack" } } }, pack.bytes);
   const got = await answer();
   if (typeof got === "string") throw new Error(got);
   return got;

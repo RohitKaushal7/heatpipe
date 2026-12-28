@@ -19,7 +19,11 @@ export type Enter = {
   env: Record<string, string>;
   argv: string[];
   cpus?: number;
+  /** Runs only when nothing else wants the CPUs or the disk. */
+  quiet?: boolean;
 };
+/** Put before a program. */
+export const QUIET = ["chrt", "--idle", "0", "ionice", "-c", "3"];
 
 export async function makeScratch(dir: string): Promise<void> {
   for (const d of ["tmp", "var-tmp", "home", "home-work"]) await mkdir(path.join(dir, d), { recursive: true });
@@ -46,6 +50,7 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
       ...deaf,
       ...tied,
       ...plain,
+      ...(e.quiet ? QUIET : []),
       ...pin,
       ...spaces,
       "sh",

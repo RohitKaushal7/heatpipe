@@ -34,6 +34,11 @@ export async function statusCommand(args: string[]): Promise<number> {
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);
+  const last = (text: string) => text.trim().split("\n").at(-1)!;
+  for (const b of s.broken)
+    lines.push(
+      `! the base of ${b.project.replace(/-[0-9a-f]{8}$/, "")} can't be built, so an older one or none is used: ${last(b.error)}`,
+    );
   if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
   if (s.running.length > 0) lines.push("", "running");
   for (const r of s.running) lines.push(`  ${r.id}  ${r.command}  (${project(r)}, ${span(now - r.at)})`);

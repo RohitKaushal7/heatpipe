@@ -20,6 +20,8 @@ export type BaseRequest = {
   tree: string;
   source: { kind: "archive"; url: string } | { kind: "pack" };
   spec: BaseSpec;
+  /** Nobody waits for it: whatever else runs on the machine goes first. */
+  quiet?: boolean;
 };
 
 /** What a machine or an image has ready, by project key: the base's id, and which system packages and script were set up. */

@@ -191,6 +191,15 @@ test("a kept folder's files are there for the next run", async () => {
   );
 });
 
+test("what a run leaves in a kept folder lies beside what the warm-up packed, and can be taken away", async () => {
+  const p = await projectWithBase();
+  const o = { spec: SPEC, depsKey: p.info.depsKey };
+  await go(p.project, p.dir, lines("echo mine > /tmp/kept/w", "rm -f /tmp/kept/nothing", "echo new > /tmp/kept/n"), o);
+  expect((await go(p.project, p.dir, lines("cat /tmp/kept/w /tmp/kept/n"), o)).stdout).toBe("mine\nnew\n");
+  const dir = `/var/lib/heatpipe/projects/${p.project.key}`;
+  expect(await m.sh(`grep -rl mine ${dir}/kept-runs | wc -l; ls ${dir}/kept | wc -l`)).toBe("1\n0");
+});
+
 test("stdout and stderr stay apart, bytes and all, and the exit code is the command's", async () => {
   const dir = await tempDir();
   const r = await go(

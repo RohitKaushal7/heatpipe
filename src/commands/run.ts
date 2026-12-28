@@ -2,6 +2,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
+import type { ProjectLink } from "../laptop/link.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -9,6 +10,7 @@ import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
 import { depsKey } from "../shared/deps.ts";
 import { times } from "../shared/times.ts";
+import { ensureBase } from "./base.ts";
 import { raise, say, write } from "./common.ts";
 
 type RunOptions = {
@@ -88,7 +90,14 @@ export async function runCommand(args: string[]): Promise<number> {
     command: o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
   });
-  const opening = timed("connect", machine.first());
+  // A project's first run on a machine has its base built, and then a connection that knows of it.
+  const connect = async (): Promise<ProjectLink> => {
+    const link = await machine.first();
+    if (!(await ensureBase(link, cwd, p))) return link;
+    link.close();
+    return machine.first();
+  };
+  const opening = timed("connect", connect());
   opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
   const snapshots = await timed(
     "snapshot",
@@ -129,7 +138,7 @@ export async function runCommand(args: string[]): Promise<number> {
     let told = false;
     let telling: Timer | undefined;
     const job = runOn(
-      { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
+      { ...machine, first: () => (first++ === 0 ? opening : connect()) },
       {
         maxMs,
         snapshot: snapshot!,
