@@ -38,11 +38,14 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
   const tied = ["setpriv", "--pdeathsig", "KILL"];
   // Ctrl-C is for the command alone (enter.sh turns it back on): unshare would end by it too, and hide the command's exit code.
   const deaf = ["sh", "-c", 'trap "" INT TERM; exec "$@"', "sh"];
+  // The runner is the last thing the kernel should end when memory runs out; what it runs is as any other program.
+  const plain = ["choom", "-n", "0", "--"];
   const spaces = ["unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc"];
   return {
     cmd: [
       ...deaf,
       ...tied,
+      ...plain,
       ...pin,
       ...spaces,
       "sh",

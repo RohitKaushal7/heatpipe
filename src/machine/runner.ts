@@ -1,94 +1,94 @@
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { parseArgs } from "node:util";
-import { encode, FrameReader, type ToLaptop, type ToMachine } from "../shared/protocol.ts";
+import { RUNNER_SOCKET, type ToLaptop, type ToMachine } from "../shared/protocol.ts";
+import { serveWires, type Wire } from "../shared/wire.ts";
 import { ArchiveError, buildBase, currentBase } from "./base.ts";
 import { projectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
-import { MismatchError, sweepRuns } from "./layer.ts";
-import { InstallError, runRequest } from "./run.ts";
+import { sweepRuns } from "./layer.ts";
+import { type Place, type Run, Runs, reasonFor } from "./runs.ts";
 import { openStore } from "./store.ts";
 
-let gone = false;
-process.stdout.on("error", () => {
-  gone = true;
-});
-/** Sends a frame, and waits while the laptop is behind. */
-async function send(msg: ToLaptop, body?: Uint8Array): Promise<void> {
-  if (gone || process.stdout.write(encode(msg, body))) return;
-  await new Promise<void>((done) => {
-    process.stdout.once("drain", done);
-    process.stdout.once("error", () => done());
-  });
-}
+// The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
 
-async function serve(args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { project: { type: "string" }, name: { type: "string" } } });
-  const project = projectDirs(values.project ?? "", values.name ?? "");
+const runs = new Runs();
+
+async function open(msg: Extract<ToMachine, { t: "open" }>): Promise<Place & { hello: ToLaptop }> {
+  const project = projectDirs(msg.project.key, msg.project.name);
   const store = await openStore(path.join(project.dir, "store.git"));
-  const base = await currentBase(project);
-  await send({ t: "hello", have: await store.have(), base });
-  void sweepRuns();
+  const [base, have] = await Promise.all([currentBase(project), store.have()]);
+  return { project, store, base, hello: { t: "hello", have, base } };
+}
 
-  // What the laptop asked for runs beside this loop, which stays free to hear about stdin, Ctrl-C and the laptop leaving.
-  let job: Promise<void> = Promise.resolve();
-  let running: Running | null = null;
-  const started: Running[] = []; // (the install, if there was one, then the command)
-  const early: ((r: Running) => void)[] = []; // (stdin that came before the command had started)
-  const tell = (what: (r: Running) => void) => (running ? what(running) : early.push(what));
-  const onStart = (r: Running, command: boolean) => {
-    started.push(r);
-    if (gone) r.signal("SIGKILL");
-    if (!command) return;
-    running = r;
-    for (const what of early.splice(0)) what(r);
-  };
-
-  const reader = new FrameReader<ToMachine>();
-  let parts: Uint8Array[] = [];
-  for await (const chunk of Bun.stdin.stream()) {
-    for (const { msg, body } of reader.push(chunk)) {
-      if (msg.t === "part") {
-        parts.push(body);
-        continue;
+/** One connection, until it ends. */
+async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
+  let place: Place | null = null;
+  let run: Run | null = null;
+  const building: Running[] = [];
+  let gone = false;
+  const here = () => place ?? raise("say which project it is about first");
+  const mine = () => (run?.isFollowedBy(w) ? run : null); // (a later connection may have taken the run over)
+  try {
+    for await (const { msg, body } of w.frames()) {
+      try {
+        if (msg.t === "open") {
+          const { hello, ...rest } = await open(msg);
+          place = rest;
+          await w.send(hello);
+        } else if (msg.t === "run") {
+          run = await runs.start(msg.id, here(), msg.req, body);
+          run.follow(w, 0);
+        } else if (msg.t === "attach") {
+          run = runs.get(msg.id);
+          if (!run) await w.send({ t: "unknown", id: msg.id });
+          else {
+            run.leave(w);
+            await w.send({ t: "attached", stdin: run.stdinGot });
+            run.follow(w, msg.from);
+          }
+        } else if (msg.t === "got") mine()?.got(msg.to);
+        else if (msg.t === "stdin") mine()?.stdin(body);
+        else if (msg.t === "stdinEnd") mine()?.stdinEnd();
+        else if (msg.t === "signal") {
+          if (run) mine()?.signal(msg.name);
+          else for (const r of building) r.signal(msg.name);
+        } else if (msg.t === "fetch") {
+          await mine()?.sendFiles(msg.skip, w);
+          await w.send({ t: "sent" });
+        } else if (msg.t === "done") {
+          if (mine()) void runs.drop(run!.id).catch(console.error);
+          run = null;
+        } else if (msg.t === "cancel") void runs.drop(msg.id).catch(console.error);
+        else if (msg.t === "buildBase") {
+          const { project, store } = here();
+          const onStart = (r: Running) => {
+            building.push(r);
+            if (gone) r.signal("SIGKILL");
+          };
+          void buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart).then(
+            (info) => w.send({ t: "base", info }),
+            (e) => w.send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
+          );
+        }
+      } catch (e) {
+        await w.send({ t: "error", ...reasonFor(e as Error) });
       }
-      const whole = parts.length > 0 ? Buffer.concat([...parts, body]) : body;
-      parts = [];
-      if (msg.t === "stdin") tell((r) => void r.stdin(body).then(() => send({ t: "stdinOk", bytes: body.length })));
-      else if (msg.t === "stdinEnd") tell((r) => r.stdinEnd());
-      else if (msg.t === "signal") {
-        if (started.length > 0) started.at(-1)!.signal(msg.name);
-        else early.push((r) => r.signal(msg.name));
-      } else if (msg.t === "run")
-        job = runRequest(project, store, base, msg.req, whole, send, onStart).catch((e) =>
-          send({
-            t: "error",
-            code: e instanceof MismatchError ? "mismatch" : e instanceof InstallError ? "install" : "internal",
-            message: e.message,
-          }),
-        );
-      else if (msg.t === "buildBase")
-        job = buildBase(
-          project,
-          store,
-          msg.req,
-          whole,
-          (line) => void send({ t: "log", line }),
-          (r) => onStart(r, false),
-        ).then(
-          (info) => send({ t: "base", info }),
-          (e) => send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
-        );
     }
+  } finally {
+    gone = true;
+    run?.leave(w);
+    for (const r of building) r.signal("SIGKILL");
+    w.close();
   }
-  gone = true;
-  for (const r of started) r.signal("SIGKILL");
-  await job;
+}
+function raise(message: string): never {
+  throw new Error(message);
 }
 
-const [command, ...args] = process.argv.slice(2);
-if (command === "serve") {
-  await serve(args);
-  process.exit(0);
+if (process.argv[2] !== "serve") {
+  console.error("heatpipe's runner is started by heatpipe");
+  process.exit(2);
 }
-console.error("heatpipe's runner is started by heatpipe");
-process.exit(2);
+await mkdir(path.dirname(RUNNER_SOCKET), { recursive: true });
+await sweepRuns(); // (whatever an earlier runner had going ended with it)
+serveWires<ToMachine, ToLaptop>(RUNNER_SOCKET, (w) => void session(w).catch(console.error));

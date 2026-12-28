@@ -94,6 +94,21 @@ test("a wire closed while nobody reads is noticed", async () => {
   server.stop();
 });
 
+test("closing doesn't wait for what the other side sent and nobody read, and what was sent before still arrives", async () => {
+  const { near, far, server } = await pair();
+  void far.send({ t: "n", n: 1 }, new Uint8Array(3_000_000));
+  await Bun.sleep(20);
+  await near.send({ t: "n", n: 2 });
+  near.close();
+  const start = Date.now();
+  await near.closed;
+  expect(Date.now() - start).toBeLessThan(500);
+  const { value } = await far.frames().next();
+  expect(value!.msg).toEqual({ t: "n", n: 2 });
+  await far.closed;
+  server.stop();
+});
+
 test("a stale socket file is replaced, only this user can use the new one, and nobody there is an error", async () => {
   const at = await socket();
   await expect(connectWire(at)).rejects.toThrow();

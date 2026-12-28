@@ -1,7 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { LinkLostError, openProject, type ProjectLink } from "../../src/laptop/link.ts";
+import { installRunner, openTunnel, type Tunnel } from "../../src/laptop/tunnel.ts";
 import { run } from "../../src/shared/proc.ts";
+import { tempDir } from "../fixtures.ts";
 import { addressOf, buildImages, docker, inside, machineArgs, READY, RUN, removeAll } from "./images.ts";
 
 /** Test files that run side by side each get a machine of their own. */
@@ -47,3 +50,27 @@ export async function startMachine(): Promise<Machine> {
   }
   return { host: "test-machine", sshConfig, sh };
 }
+
+const tunnels = new Map<string, Promise<Tunnel>>();
+/** The one tunnel to this machine that the tests of a process share, with the runner installed. */
+export function tunnel(m: Machine): Promise<Tunnel> {
+  const open = async () => {
+    await installRunner(m);
+    return openTunnel(m, path.join(await tempDir(), "s"));
+  };
+  if (!tunnels.has(m.host)) tunnels.set(m.host, open());
+  return tunnels.get(m.host)!;
+}
+/** Talks to the runner about a project. A runner that is just starting again is waited for. */
+export async function link(m: Machine, project: { key: string; name: string }): Promise<ProjectLink> {
+  const { socket } = await tunnel(m);
+  for (let i = 0; ; i++) {
+    try {
+      return await openProject(socket, project);
+    } catch (e) {
+      if (!(e instanceof LinkLostError) || i > 50) throw e;
+      await Bun.sleep(100);
+    }
+  }
+}
+export const newProject = () => ({ key: `t-${crypto.randomUUID().slice(0, 8)}`, name: "app" });

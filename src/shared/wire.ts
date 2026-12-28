@@ -75,7 +75,8 @@ function wire<In, Out>(socket: net.Socket): Wire<In, Out> {
         if (!gone && !socket.destroyed) throw e; // (a frame that makes no sense; a line that broke is only an end)
       }
     },
-    close: () => void socket.end(),
+    // Once ours is on its way. What the other side still had to say is not waited for.
+    close: () => void socket.end(() => socket.destroy()),
     closed: closed.promise,
   };
 }

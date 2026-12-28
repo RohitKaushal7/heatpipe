@@ -8,7 +8,8 @@ import { HOME, type ProjectDirs } from "./dirs.ts";
 import { HP } from "./enter.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
 
-const RUNS = path.join(HOME, "runs");
+/** Each run has a folder here, by its name. */
+export const RUNS = path.join(HOME, "runs");
 
 export class MismatchError extends Error {}
 
@@ -19,13 +20,6 @@ export type Layer = {
   base: BaseInfo | null;
   ms: { apply: number; verify: number };
 };
-
-/** A folder for one run and everything in it. Named by this process, so that the next one can tell what a killed one left. */
-export async function makeRunDir(): Promise<string> {
-  const dir = path.join(RUNS, `${process.pid}-${crypto.randomUUID().slice(0, 8)}`);
-  await mkdir(dir, { recursive: true });
-  return dir;
-}
 
 /** Lets go of a run's folder. Unmounting is quick; deleting is left to a process of its own. */
 export async function dropRunDir(dir: string): Promise<void> {
@@ -38,14 +32,9 @@ export async function dropRunDir(dir: string): Promise<void> {
   await run(["setsid", "-f", "rm", "-rf", "--one-file-system", dir], { allowFail: true });
 }
 
-/** Clears up after runners that were killed. */
+/** Clears up after a runner that ended, and its commands with it. Only for one that has just started. */
 export async function sweepRuns(): Promise<void> {
-  for (const name of await readdir(RUNS).catch(() => [])) {
-    const alive = await Bun.file(`/proc/${name.split("-")[0]}/cmdline`)
-      .text()
-      .catch(() => "");
-    if (!alive.includes("runner-")) await dropRunDir(path.join(RUNS, name));
-  }
+  for (const name of await readdir(RUNS).catch(() => [])) await dropRunDir(path.join(RUNS, name));
 }
 
 /** The laptop's folder in a layer of its own, checked. If it doesn't come out right on the base (a branch may ignore other

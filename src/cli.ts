@@ -3,15 +3,17 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { requestBase } from "./laptop/base.ts";
 import { allowedOn, type Resolved, resolveProject } from "./laptop/config.ts";
-import { type Connection, connect } from "./laptop/connect.ts";
+import { openProject, type ProjectLink } from "./laptop/link.ts";
 import { pathRewriter } from "./laptop/paths.ts";
-import { configDir, stateRoot } from "./laptop/places.ts";
+import { configDir, socketDir, stateRoot } from "./laptop/places.ts";
 import { receiver } from "./laptop/receive.ts";
 import { runOn } from "./laptop/run.ts";
 import { takeSnapshot } from "./laptop/snapshot.ts";
+import { installRunner, openTunnel } from "./laptop/tunnel.ts";
 import { depsKey } from "./shared/deps.ts";
 import { git } from "./shared/git.ts";
 import { run } from "./shared/proc.ts";
+import { times } from "./shared/times.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
 
@@ -81,8 +83,19 @@ async function write(to: NodeJS.WriteStream, bytes: Uint8Array): Promise<void> {
   if (bytes.length > 0 && !to.write(bytes)) await new Promise<void>((done) => to.once("drain", done));
 }
 
-const open = (p: Resolved, host?: string): Promise<Connection> =>
-  connect(host ?? p.account.host, { key: p.key, name: p.project.name }, { sshConfig: p.account.sshConfig });
+async function open(p: Resolved, host?: string): Promise<ProjectLink> {
+  const to = { host: host ?? p.account.host, sshConfig: p.account.sshConfig };
+  await installRunner(to);
+  const tunnel = await openTunnel(to, path.join(socketDir(), `t-${process.pid}`));
+  const link = await openProject(tunnel.socket, { key: p.key, name: p.project.name });
+  return {
+    ...link,
+    close() {
+      link.close();
+      void Bun.sleep(100).then(tunnel.close);
+    },
+  };
+}
 
 async function runCommand(args: string[]): Promise<number> {
   const o = parseRun(args);
@@ -139,8 +152,9 @@ async function runCommand(args: string[]): Promise<number> {
     if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
     let returning = false;
     const job = runOn(
-      c,
+      async () => c,
       {
+        maxMs: times().maxRun,
         snapshot: snapshot!,
         withs: others,
         argv: o.command,
@@ -200,7 +214,7 @@ async function runCommand(args: string[]): Promise<number> {
     }
     return code;
   } finally {
-    await c.close();
+    c.close();
   }
 }
 
@@ -246,7 +260,7 @@ async function buildBase(args: string[]): Promise<number> {
     say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
     return 0;
   } finally {
-    await c.close();
+    c.close();
   }
 }
 

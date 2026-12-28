@@ -127,6 +127,39 @@ test("the last word is there although the disk is full", async () => {
   const [got] = new FrameReader<ToLaptop>().push(await collect(j, 0));
   expect(got!.msg).toEqual({ t: "error", code: "internal", message: "the disk is full" });
 });
+test("a disk that fills up in the middle of a write: what was whole before stays readable, and the last word follows", async () => {
+  const real = await tempDir();
+  let room = 2500;
+  const { open: openFile } = await import("node:fs/promises");
+  const j = openJournal(real, {
+    async open(at, flags) {
+      const f = await openFile(at, flags);
+      return {
+        // As the system does it: takes what fits and says how much, and only the next one fails.
+        async write(b, offset, length, position) {
+          if (room === 0) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+          const n = Math.min(room, length);
+          room -= n;
+          return f.write(b, offset, n, position);
+        },
+        read: (b, offset, length, position) => f.read(b, offset, length, position),
+        close: () => f.close(),
+      };
+    },
+  });
+  await j.add({ t: "out", stream: 1 }, new Uint8Array(1000).fill(1));
+  await j.add({ t: "out", stream: 1 }, new Uint8Array(1000).fill(2));
+  await expect(j.add({ t: "out", stream: 1 }, new Uint8Array(1000).fill(3))).rejects.toThrow("ENOSPC");
+  await j.add({ t: "error", code: "disk", message: "full" }, undefined, { last: true });
+  j.end();
+  const got = new FrameReader<ToLaptop>().push(await collect(j, 0));
+  expect(got.map((f) => [f.msg.t, f.body[0]])).toEqual([
+    ["out", 1],
+    ["out", 2],
+    ["error", undefined],
+  ]);
+});
+
 /** A file on a full disk. */
 const fullDisk = {
   write: () => Promise.reject(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" })),

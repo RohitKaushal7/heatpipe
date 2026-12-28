@@ -2,12 +2,12 @@ import { beforeAll, expect, test } from "bun:test";
 import { mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { requestBase } from "../../src/laptop/base.ts";
-import { type Connection, connect } from "../../src/laptop/connect.ts";
+import type { ProjectLink } from "../../src/laptop/link.ts";
 import { type RunOn, runOn } from "../../src/laptop/run.ts";
 import { takeSnapshot } from "../../src/laptop/snapshot.ts";
 import type { BaseSpec } from "../../src/shared/protocol.ts";
 import { sh, tempDir, tempRepo, write } from "../fixtures.ts";
-import { type Machine, startMachine } from "./machine.ts";
+import { link, type Machine, newProject, startMachine } from "./machine.ts";
 
 let m: Machine;
 let stateRoot: string;
@@ -16,24 +16,24 @@ beforeAll(async () => {
   stateRoot = await tempDir();
 }, 300_000);
 
-const newProject = () => ({ key: `t-${crypto.randomUUID().slice(0, 8)}`, name: "app" });
 type Project = ReturnType<typeof newProject>;
 
 type Extra = Partial<Omit<RunOn, "snapshot" | "withs">> & {
   withs?: string[];
   stdin?: string | null;
   stream?: ReadableStream<Uint8Array>;
-  during?: (c: Connection, signal: (n: "SIGINT" | "SIGTERM") => void) => void;
+  during?: (c: ProjectLink, signal: (n: "SIGINT" | "SIGTERM") => void) => void;
 };
 async function go(project: Project, dir: string, argv: string[], o: Extra = {}) {
-  const c = await connect(m.host, project, m);
+  const c = await link(m, project);
   const got = { stdout: "", stderr: "", log: [] as string[], files: {} as Record<string, string> };
   try {
     const { withs, stdin, stream, during, ...rest } = o;
     const snapshot = await takeSnapshot(dir, { stateRoot });
     const run = runOn(
-      c,
+      async () => c,
       {
+        maxMs: 3_600_000,
         env: {},
         out: [],
         spec: null,
@@ -59,7 +59,7 @@ async function go(project: Project, dir: string, argv: string[], o: Extra = {}) 
     const result = await run.done;
     return { ...got, ...result };
   } finally {
-    await c.close();
+    c.close();
   }
 }
 const lines = (...cmd: string[]) => ["sh", "-c", cmd.join("\n")];
@@ -81,10 +81,10 @@ async function projectWithBase() {
   });
   sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
   const project = newProject();
-  const c = await connect(m.host, project, m);
+  const c = await link(m, project);
   const gitDir = path.join(dir, ".git");
   const info = await requestBase(c, { gitDir, commit: sh(dir, "git", "rev-parse", "main"), spec: SPEC }, () => {});
-  await c.close();
+  c.close();
   sh(dir, "git", "checkout", "-q", "-b", "feat");
   await write(dir, { "a.txt": "feat\n" });
   sh(dir, "git", "commit", "-qam", "mine");
@@ -225,31 +225,6 @@ test("Ctrl-C stops the command and its children", async () => {
   expect(await until("0", 3011)).toBe("0");
 });
 
-test("the laptop going away stops the command, and the machine is tidy", async () => {
-  const dir = await tempDir();
-  const project = newProject();
-  await go(project, dir, ["sleep", "3022"], { during: (c) => void until("1", 3022).then(() => c.close()) }).catch(
-    () => {},
-  );
-  expect(await until("0", 3022)).toBe("0");
-  for (let i = 0; i < 30 && (await m.sh("pgrep -xc bun || true")) !== "0"; i++) await Bun.sleep(100);
-  expect(await m.sh("grep -c /var/lib/heatpipe/runs /proc/mounts || true; ls /var/lib/heatpipe/runs | wc -l")).toBe(
-    "0\n0",
-  );
-});
-
-test("what a killed runner left is cleaned up by the next one", async () => {
-  const dir = await tempDir();
-  const project = newProject();
-  await go(project, dir, ["sleep", "3033"], {
-    during: () => void until("1", 3033).then(() => m.sh("pkill -9 -x bun")),
-  }).catch(() => {});
-  expect(await until("0", 3033)).toBe("0");
-  await go(project, dir, ["true"]);
-  await Bun.sleep(500);
-  expect(await m.sh("ls /var/lib/heatpipe/runs | wc -l")).toBe("0");
-});
-
 test("other folders appear at their own path", async () => {
   const p = await projectWithBase();
   const other = await tempDir({ "render.mjs": "console.log('rendered')\n", "lib/x.txt": "lib\n" });
@@ -354,7 +329,7 @@ test("kept folders stay themselves when the list changes", async () => {
 
 test("a base build ends when the laptop goes away", async () => {
   const dir = await tempRepo({ "a.txt": "a\n" });
-  const c = await connect(m.host, newProject(), m);
+  const c = await link(m, newProject());
   const spec = { ...SPEC, install: "sleep 3055" };
   const building = requestBase(
     c,
@@ -363,7 +338,7 @@ test("a base build ends when the laptop goes away", async () => {
   );
   building.catch(() => {});
   expect(await until("1", 3055)).toBe("1");
-  await c.close();
+  c.close();
   expect(await until("0", 3055)).toBe("0");
 });
 
@@ -402,12 +377,13 @@ test("a run that can't be set up is heatpipe's failure, not the command's", asyn
   const dir = await tempDir({ "a.txt": "a\n", "deep/b.txt": "b\n" });
   await rm(path.join(dir, "deep"), { recursive: true });
   await write(dir, { deep: "a file now\n" });
-  const c = await connect(m.host, newProject(), m);
+  const c = await link(m, newProject());
   const snapshot = { ...(await takeSnapshot(dir, { stateRoot })), cwd: "deep" }; // as if the folder went away meanwhile
   const io = { out() {}, log() {}, file() {}, stdin: null };
-  const run = runOn(c, { snapshot, withs: [], argv: ["true"], env: {}, out: [], spec: null, depsKey: null }, io);
+  const r = { snapshot, withs: [], argv: ["true"], env: {}, out: [], spec: null, depsKey: null, maxMs: 60_000 };
+  const run = runOn(async () => c, r, io);
   await expect(run.done).rejects.toThrow("couldn't prepare");
-  await c.close();
+  c.close();
 });
 
 test("the main branch keeps its name", async () => {

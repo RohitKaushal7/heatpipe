@@ -1,8 +1,14 @@
 import type { Have } from "../laptop/pack.ts";
 import type { Snapshot } from "../laptop/snapshot.ts";
 
-// What the laptop and a machine's runner say to each other, over one SSH session's stdin and stdout. A frame is two lengths,
-// a JSON header and raw bytes: [u32 header][u32 body][header][body], big-endian.
+// What the laptop and a machine's runner say to each other, over the runner's socket, which SSH forwards to the laptop. A frame
+// is two lengths, a JSON header and raw bytes: [u32 header][u32 body][header][body], big-endian.
+//
+// A run goes like this. The laptop says `open`, gets `hello`, and sends `run` with a name it picked. What follows comes from the
+// run's journal, up to `exit` or `error`, and the laptop confirms with `got` how far it has it. Then it asks for the files with
+// `fetch`, gets them up to `sent`, and says `done`: only then does the machine forget the run. If the connection breaks, the
+// next one says `attach` instead of `run`, and goes on from where the last one got to. A broken connection stops nothing;
+// `cancel` does.
 
 /** How a project's base is made. `packages` and `deps` are globs from its root. `kept` are folders: absolute, under ~, or from
  * the root. */
@@ -38,33 +44,51 @@ export type RunRequest = {
   cpus?: number;
   /** Laptop paths to bring back afterwards, under any of the folders or /tmp. */
   out: string[];
+  /** The longest it may take. */
+  maxMs: number;
   /** The laptop's deps key, and how to install when the base's differs. */
   depsKey: string | null;
   spec: BaseSpec | null;
   withs: SentFolder[];
 };
 
-export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "internal";
+export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "internal";
+export type Hello = { t: "hello"; have: Have; base: BaseInfo | null };
 export type ToLaptop =
-  | { t: "hello"; have: Have; base: BaseInfo | null }
+  | Hello
   | { t: "log"; line: string }
   | { t: "base"; info: BaseInfo }
   | { t: "started"; ms: { apply: number; verify: number } }
   | { t: "out"; stream: 1 | 2 }
+  | { t: "exit"; code: number; signal: string | null; ms: number }
+  | { t: "error"; code: ErrorCode; message: string }
+  /** To `attach`: how much of stdin has arrived here. The laptop goes on from there. */
+  | { t: "attached"; stdin: number }
+  /** To `attach`: there is no such run here. */
+  | { t: "unknown"; id: string }
+  /** How much of its stdin the command has taken so far. The laptop stays only a little ahead of it. */
+  | { t: "stdinOk"; taken: number }
   /** Something to bring back. A file's body may come in several frames, the last without `more`. */
   | { t: "file"; path: string; kind: "file" | "link" | "missing"; mode: number; more?: boolean }
-  /** The command took this much more of its stdin. The laptop stays only a little ahead of it. */
-  | { t: "stdinOk"; bytes: number }
-  | { t: "exit"; code: number; signal: string | null; ms: number }
-  | { t: "error"; code: ErrorCode; message: string };
+  /** That was the last file. */
+  | { t: "sent" };
 export type ToMachine =
-  /** A piece of the next request's body, for bodies too large for one frame. */
-  | { t: "part" }
-  | { t: "run"; req: RunRequest }
+  | { t: "open"; project: { key: string; name: string } }
+  | { t: "run"; id: string; req: RunRequest }
+  /** `from`: how many bytes of the journal the laptop has. */
+  | { t: "attach"; id: string; from: number }
+  | { t: "got"; to: number }
+  /** Sends what the run was asked to bring back, but for the files that have arrived already. */
+  | { t: "fetch"; skip: string[] }
+  | { t: "done" }
+  | { t: "cancel"; id: string }
   | { t: "buildBase"; req: BaseRequest }
   | { t: "stdin" }
   | { t: "stdinEnd" }
   | { t: "signal"; name: "SIGINT" | "SIGTERM" };
+
+/** Where the runner listens, on the machine. */
+export const RUNNER_SOCKET = "/run/heatpipe/runner.sock";
 
 export const MAX_BODY = 64 * 1024 * 1024;
 const MAX_HEADER = 4 * 1024 * 1024;

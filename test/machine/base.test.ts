@@ -1,10 +1,9 @@
 import { beforeAll, expect, test } from "bun:test";
 import path from "node:path";
 import { requestBase } from "../../src/laptop/base.ts";
-import { connect } from "../../src/laptop/connect.ts";
 import type { BaseSpec } from "../../src/shared/protocol.ts";
 import { sh, tempRepo, write } from "../fixtures.ts";
-import { type Machine, startMachine } from "./machine.ts";
+import { link, type Machine, startMachine } from "./machine.ts";
 
 let m: Machine;
 beforeAll(async () => {
@@ -30,7 +29,7 @@ const FILES = {
 /** A project on the machine with a base; `ls` lists what is in the packed file. */
 async function build(repo: string, spec: Partial<BaseSpec> = {}, o: { url?: string; key?: string } = {}) {
   const project = { key: o.key ?? `t-${crypto.randomUUID().slice(0, 8)}`, name: "app" };
-  const c = await connect(m.host, project, m);
+  const c = await link(m, project);
   const log: string[] = [];
   const commit = sh(repo, "git", "rev-parse", "HEAD");
   const want = { gitDir: path.join(repo, ".git"), commit, spec: { ...SPEC, ...spec }, url: o.url };
@@ -112,9 +111,9 @@ test("a failing install says why and leaves the old base in place", async () => 
     (e) => e,
   );
   expect(e.message).toContain("no such package");
-  const c = await connect(m.host, b.project, m);
+  const c = await link(m, b.project);
   expect(c.hello.base).toEqual(b.info);
-  await c.close();
+  c.close();
   expect(await m.sh(`ls ${b.dir} | grep -c building || true`)).toBe("0");
 });
 

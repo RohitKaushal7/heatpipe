@@ -5,16 +5,23 @@ import { keptMounts } from "./base.ts";
 import type { ProjectDirs } from "./dirs.ts";
 import { type Enter, makeScratch } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
-import { dropRunDir, type Layer, makeRunDir, openLayer, untouched } from "./layer.ts";
+import { type Layer, openLayer, untouched } from "./layer.ts";
 import type { Store } from "./store.ts";
 
 type Send = (msg: ToLaptop, body?: Uint8Array) => Promise<void>;
+/** A command that has ended. Its folder is still there, for what is to come back. */
+export type Ran = {
+  ended: { code: number; signal: string | null; ms: number };
+  sendFiles(skip: Set<string>, send: Send): Promise<void>;
+};
 export class InstallError extends Error {}
 
 const FILE_PART = 8 * 1024 * 1024;
 
-/** One run from start to end. `onStart` hands over each process as it starts, so the caller can pass on stdin and signals. */
+/** One run in its folder `dir`, up to the command's end. `onStart` hands over each process as it starts, so the caller can pass
+ * on stdin and signals. */
 export async function runRequest(
+  dir: string,
   p: ProjectDirs,
   store: Store,
   base: BaseInfo | null,
@@ -22,80 +29,79 @@ export async function runRequest(
   body: Uint8Array,
   send: Send,
   onStart: (r: Running, isCommand: boolean) => void,
-): Promise<void> {
-  const dir = await makeRunDir();
-  try {
-    const folders = [req.folder, ...req.withs];
-    let from = 0;
-    for (const f of folders) {
-      await store.add({ bytes: body.subarray(from, from + f.packBytes), shallow: f.shallow }, f.commit);
-      from += f.packBytes;
-    }
-    const [layer, ...others] = await Promise.all(
-      folders.map((f, i) => openLayer(p, store, f, i === 0 ? base : null, path.join(dir, `folder-${i}`))),
-    );
-    const scratch = path.join(dir, "scratch");
-    await makeScratch(scratch);
-    const home = `/w/${p.name}`;
-    // A folder sent along from inside the project belongs inside it, wherever the project is seen. The outer ones first.
-    const placed = others.map((o, i) => ({ from: o.root, laptop: req.withs[i]!.laptopPath }));
-    placed.sort((a, b) => a.laptop.length - b.laptop.length);
-    const inProject = `${req.folder.laptopPath}/`;
-    const at = (laptop: string) =>
-      laptop.startsWith(inProject) ? path.join(home, laptop.slice(inProject.length)) : laptop;
-    const enter: Omit<Enter, "argv"> = {
-      root: layer!.root,
-      name: p.name,
-      cwd: req.cwd,
-      scratch,
-      mounts: [
-        ...(base && req.spec ? await keptMounts(p, base.id, req.spec) : []),
-        ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
-        ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
-      ],
-      env: req.env,
-    };
-
-    if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {
-      await send({ t: "log", line: "the packages differ from the base's, so they are installed first" });
-      let output = "";
-      const install = startCommand({ ...enter, cwd: "", argv: ["bash", "-c", req.spec.install] }, async (_, bytes) => {
-        output = (output + Buffer.from(bytes).toString()).slice(-20_000);
-      });
-      install.stdinEnd();
-      onStart(install, false);
-      const { code } = await install.done;
-      if (code !== 0)
-        throw new InstallError(
-          `the install failed (exit ${code}):\n${output.trimEnd().split("\n").slice(-40).join("\n")}`,
-        );
-    }
-
-    await send({ t: "started", ms: layer!.ms });
-    const start = performance.now();
-    const command = startCommand({ ...enter, cpus: req.cpus, argv: req.argv }, (stream, b) =>
-      send({ t: "out", stream }, b),
-    );
-    onStart(command, true);
-    const { code, signal } = await command.done;
-    const ms = performance.now() - start;
-    if (!(await Bun.file(path.join(scratch, "entered")).exists()))
-      throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
-    const sent = [layer!, ...others].map(
-      (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
-    );
-    // The innermost folder that holds a path is the one it is about.
-    const places = [
-      ...sent.sort((a, b) => b.laptop.length - a.laptop.length),
-      { laptop: "/tmp", here: path.join(scratch, "tmp") },
-    ];
-    const same = new Map<Place, Promise<Set<string>>>();
-    const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
-    for (const file of req.out) await sendBack(file, places, same, packages, send);
-    await send({ t: "exit", code, signal, ms });
-  } finally {
-    await dropRunDir(dir);
+): Promise<Ran> {
+  const folders = [req.folder, ...req.withs];
+  let from = 0;
+  for (const f of folders) {
+    await store.add({ bytes: body.subarray(from, from + f.packBytes), shallow: f.shallow }, f.commit);
+    from += f.packBytes;
   }
+  const [layer, ...others] = await Promise.all(
+    folders.map((f, i) => openLayer(p, store, f, i === 0 ? base : null, path.join(dir, `folder-${i}`))),
+  );
+  const scratch = path.join(dir, "scratch");
+  await makeScratch(scratch);
+  const home = `/w/${p.name}`;
+  // A folder sent along from inside the project belongs inside it, wherever the project is seen. The outer ones first.
+  const placed = others.map((o, i) => ({ from: o.root, laptop: req.withs[i]!.laptopPath }));
+  placed.sort((a, b) => a.laptop.length - b.laptop.length);
+  const inProject = `${req.folder.laptopPath}/`;
+  const at = (laptop: string) =>
+    laptop.startsWith(inProject) ? path.join(home, laptop.slice(inProject.length)) : laptop;
+  const enter: Omit<Enter, "argv"> = {
+    root: layer!.root,
+    name: p.name,
+    cwd: req.cwd,
+    scratch,
+    mounts: [
+      ...(base && req.spec ? await keptMounts(p, base.id, req.spec) : []),
+      ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
+      ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
+    ],
+    env: req.env,
+  };
+
+  if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {
+    await send({ t: "log", line: "the packages differ from the base's, so they are installed first" });
+    let output = "";
+    const install = startCommand({ ...enter, cwd: "", argv: ["bash", "-c", req.spec.install] }, async (_, bytes) => {
+      output = (output + Buffer.from(bytes).toString()).slice(-20_000);
+    });
+    install.stdinEnd();
+    onStart(install, false);
+    const { code } = await install.done;
+    if (code !== 0)
+      throw new InstallError(
+        `the install failed (exit ${code}):\n${output.trimEnd().split("\n").slice(-40).join("\n")}`,
+      );
+  }
+
+  await send({ t: "started", ms: layer!.ms });
+  const start = performance.now();
+  const command = startCommand({ ...enter, cpus: req.cpus, argv: req.argv }, (stream, b) =>
+    send({ t: "out", stream }, b),
+  );
+  onStart(command, true);
+  const { code, signal } = await command.done;
+  const ms = performance.now() - start;
+  if (!(await Bun.file(path.join(scratch, "entered")).exists()))
+    throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
+  const sent = [layer!, ...others].map(
+    (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
+  );
+  // The innermost folder that holds a path is the one it is about.
+  const places = [
+    ...sent.sort((a, b) => b.laptop.length - a.laptop.length),
+    { laptop: "/tmp", here: path.join(scratch, "tmp") },
+  ];
+  const same = new Map<Place, Promise<Set<string>>>();
+  const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
+  return {
+    ended: { code, signal, ms },
+    async sendFiles(skip, send) {
+      for (const file of req.out) await sendBack(file, places, same, packages, skip, send);
+    },
+  };
 }
 
 type Place = { laptop: string; here: string; layer?: Layer & { isProject: boolean } };
@@ -107,8 +113,11 @@ async function sendBack(
   same: Map<Place, Promise<Set<string>>>,
   /** Skipped inside a folder: the base or an install put them there, not the command. Asked for by name they do come. */
   packages: Bun.Glob[],
+  /** What the laptop has already. */
+  skip: Set<string>,
   send: Send,
 ): Promise<void> {
+  if (skip.has(file)) return;
   const place = places.find((p) => file === p.laptop || file.startsWith(`${p.laptop}/`));
   const missing = () => send({ t: "file", path: file, kind: "missing", mode: 0 });
   if (!place) return missing();
@@ -124,7 +133,7 @@ async function sendBack(
   if (s.isDirectory()) {
     for (const name of (await readdir(here)).sort()) {
       if (place.layer?.isProject && packages.some((g) => g.match(path.join(rel, name)))) continue;
-      await sendBack(path.join(file, name), places, same, packages, send);
+      await sendBack(path.join(file, name), places, same, packages, skip, send);
     }
   } else if (s.isSymbolicLink()) {
     await send({ t: "file", path: file, kind: "link", mode: 0 }, Buffer.from(await readlink(here)));

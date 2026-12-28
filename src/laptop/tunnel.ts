@@ -1,0 +1,127 @@
+import { mkdirSync, rmSync } from "node:fs";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import runnerFile from "../../dist/runner.js" with { type: "file" };
+import { run } from "../shared/proc.ts";
+import { RUNNER_SOCKET } from "../shared/protocol.ts";
+import { socketDir } from "./places.ts";
+
+/** A machine someone made and named in their SSH configuration, or one heatpipe made, whose host key it knows beforehand. */
+export type SshTarget =
+  { host: string; sshConfig?: string } | { name: string; address: string; hostKey: string; keyFile: string };
+export type Tunnel = {
+  /** Where the machine's runner can be reached on this laptop. */
+  socket: string;
+  /** Ends when the connection does, with what ssh said. */
+  closed: Promise<string>;
+  close(): void;
+};
+
+/** A socket's path may take 108 bytes, the last one a zero. */
+const LONGEST = 107;
+const NOT_SET_UP = 98;
+const nameOf = (to: SshTarget) => ("host" in to ? to.host : to.name);
+
+async function sshArgs(to: SshTarget): Promise<string[]> {
+  const options = [
+    "BatchMode=yes",
+    "ConnectTimeout=8",
+    "ForwardAgent=no",
+    "ForwardX11=no",
+    "ServerAliveInterval=5",
+    "ServerAliveCountMax=3",
+  ];
+  const all = (more: string[] = []) => [...options, ...more].flatMap((o) => ["-o", o]);
+  if ("host" in to) return ["ssh", "-T", ...(to.sshConfig ? ["-F", to.sshConfig] : []), ...all(), to.host];
+  const known = path.join(socketDir(), `known-${to.name}`);
+  await writeFile(known, `${to.address} ${to.hostKey}\n`, { mode: 0o600 });
+  const strict = [
+    "StrictHostKeyChecking=yes",
+    `UserKnownHostsFile=${known}`,
+    "GlobalKnownHostsFile=/dev/null",
+    "IdentitiesOnly=yes",
+    "IdentityAgent=none",
+    "ControlPath=none",
+    "LogLevel=ERROR",
+  ];
+  // -F none: nothing in the user's own SSH configuration is about this machine.
+  return ["ssh", "-T", "-F", "none", "-i", to.keyFile, ...all(strict), `root@${to.address}`];
+}
+
+/** One command on the machine as root, over a connection of its own. */
+export async function onMachine(to: SshTarget, command: string, input?: Uint8Array | string) {
+  return run([...(await sshArgs(to)), command], { input, allowFail: true });
+}
+
+const unreachable = (to: SshTarget, stderr: string, code: number) =>
+  new Error(`Couldn't reach ${nameOf(to)}: ${stderr.trim().split("\n").at(-1) || `ssh exited ${code}`}`);
+
+/** Puts this version's runner on the machine and starts it, unless it is there already. A runner of another version is replaced,
+ * and what it was running ends with it. */
+export async function installRunner(to: SshTarget): Promise<"same" | "installed"> {
+  const runner = await Bun.file(runnerFile).bytes();
+  const name = `runner-${runnerHash(runner)}.js`;
+  const look =
+    `[ -x /usr/local/bin/bun ] && [ -f /etc/systemd/system/heatpipe-runner.service ] || exit ${NOT_SET_UP}; ` +
+    `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -f /var/lib/heatpipe/${name} ] && ` +
+    "systemctl is-active -q heatpipe-runner && echo same || echo other";
+  const seen = await onMachine(to, look);
+  if (seen.code === NOT_SET_UP)
+    throw new Error(`${nameOf(to)} isn't set up for heatpipe. Copy machine/ there and run machine/setup.sh as root.`);
+  if (seen.code !== 0) throw unreachable(to, seen.stderr, seen.code);
+  if (Buffer.from(seen.stdout).toString().trim() === "same") return "same";
+  const part = `${name}.part.${crypto.randomUUID().slice(0, 8)}`; // (moved into place whole)
+  const put =
+    `set -e; cd /var/lib/heatpipe; cat > ${part}; mv ${part} ${name}; ln -sfn ${name} runner.js; ` +
+    `find . -maxdepth 1 -name 'runner-*.js' ! -name ${name} -delete; systemctl restart heatpipe-runner; ` +
+    `for i in $(seq 100); do [ -S ${RUNNER_SOCKET} ] && exit 0; sleep 0.05; done; ` +
+    "journalctl -u heatpipe-runner -n 5 -o cat >&2; exit 1";
+  const r = await onMachine(to, put, runner);
+  if (r.code !== 0) throw new Error(`The runner on ${nameOf(to)} didn't start: ${r.stderr.trim()}`);
+  return "installed";
+}
+export const runnerHash = (runner: Uint8Array) =>
+  new Bun.CryptoHasher("sha256").update(runner).digest("hex").slice(0, 16);
+
+/** Opens the one connection that all talk with a machine goes over. It makes the runner's socket appear at `socket`. */
+export async function openTunnel(to: SshTarget, socket: string): Promise<Tunnel> {
+  if (Buffer.byteLength(socket) > LONGEST)
+    throw new Error(`${socket} is too long for a socket: at most ${LONGEST} bytes`);
+  mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+  rmSync(socket, { force: true }); // (so that its being there means that ssh made it)
+  const args = await sshArgs(to);
+  const forward = [
+    "-N",
+    "-o",
+    "ExitOnForwardFailure=yes",
+    "-o",
+    "ControlPath=none",
+    "-L",
+    `${socket}:${RUNNER_SOCKET}`,
+  ];
+  // In a session of its own: Ctrl-C in a terminal goes to every process there, and would cut the line.
+  const proc = Bun.spawn([args[0]!, ...forward, ...args.slice(1)], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+    detached: true,
+  });
+  const said = new Response(proc.stderr).text();
+  const closed = proc.exited.then(async () => (await said).trim());
+  for (let waited = 1; ; waited = Math.min(waited * 2, 20)) {
+    if (proc.exitCode !== null || proc.signalCode !== null) throw unreachable(to, await said, proc.exitCode ?? 255);
+    if (await stat(socket).catch(() => null)) break;
+    await Bun.sleep(waited);
+  }
+  return { socket, closed, close: () => proc.kill() };
+}
+
+/** Copies files to the machine, as root. */
+export async function putFiles(to: SshTarget, dir: string, files: Record<string, string>): Promise<void> {
+  await mkdir(socketDir(), { recursive: true });
+  const script = Object.entries(files)
+    .map(([name, text]) => `base64 -d > '${dir}/${name}' <<'EOF'\n${Buffer.from(text).toString("base64")}\nEOF`)
+    .join("\n");
+  const r = await onMachine(to, `mkdir -p '${dir}' && sh -s`, `set -e\n${script}\n`);
+  if (r.code !== 0) throw unreachable(to, r.stderr, r.code);
+}

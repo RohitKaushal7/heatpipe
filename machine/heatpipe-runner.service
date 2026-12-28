@@ -10,6 +10,7 @@ Restart=always
 RestartSec=1
 # A command that takes all the memory is killed alone; the runner and the other runs go on.
 OOMPolicy=continue
+OOMScoreAdjust=-900
 TasksMax=infinity
 LimitNOFILE=1048576
 

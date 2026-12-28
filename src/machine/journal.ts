@@ -7,7 +7,7 @@ import { encode, type ToLaptop } from "../shared/protocol.ts";
 export type Journal = ReturnType<typeof openJournal>;
 
 type File = {
-  write(b: Uint8Array, offset: number, length: number, position: number): Promise<unknown>;
+  write(b: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesWritten: number }>;
   read(b: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
   close(): Promise<void>;
 };
@@ -46,7 +46,10 @@ export function openJournal(
       pieces.push(piece);
     }
     try {
-      await (await piece.file!).write(frame, 0, frame.length, piece.size);
+      const file = await piece.file!;
+      // A disk that is almost full takes a part and says nothing: only asking for the rest shows it.
+      for (let at = 0; at < frame.length; )
+        at += (await file.write(frame, at, frame.length - at, piece.size + at)).bytesWritten;
       piece.size += frame.length;
     } catch (e) {
       if (!last) throw e;
@@ -107,6 +110,7 @@ export function openJournal(
         else {
           chunk = Buffer.allocUnsafe(Math.min(CHUNK, left));
           const { bytesRead } = await (await piece.file!).read(chunk, 0, chunk.length, at - piece.start);
+          if (bytesRead === 0) throw new Error("part of the output can't be read from the machine's disk");
           chunk = chunk.subarray(0, bytesRead);
         }
         at += chunk.length;
