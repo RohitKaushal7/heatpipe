@@ -33,6 +33,7 @@ export type Contact = {
   prepareSave(): Promise<void>;
   /** Has Ubuntu updated; `use` says "building" until it is done. */
   update(): Promise<void>;
+  /** Has the machine switch itself off. Resolves when it does, or after 5 seconds. */
   off(): Promise<void>;
   stop(): void;
 };
@@ -288,7 +289,12 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     },
     update: async () => void (await control?.wire.send({ t: "update" })),
     reopen: async () => void (await control?.wire.send({ t: "reopen" })),
-    off: async () => void (await control?.wire.send({ t: "off" })),
+    // Waits until the machine is going, which ends the connection. One closed right after the word would take the word with it.
+    async off() {
+      const l = control;
+      if (!l || !(await l.wire.send({ t: "off" }))) return;
+      await Promise.race([l.wire.closed, Bun.sleep(5000)]);
+    },
     stop() {
       stopped = true;
       dropReady();

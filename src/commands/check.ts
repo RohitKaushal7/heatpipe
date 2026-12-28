@@ -59,9 +59,20 @@ async function reach(e: MachineEntry, keyFile: string): Promise<Asked | null> {
     return {
       use: answer.use,
       close: async () => (await ask({ t: "close", check: true }, "closed"))?.ok ?? false,
-      reopen: () => say({ t: "reopen" }),
-      cancel: (id) => say({ t: "cancel", id }),
-      off: () => say({ t: "off" }),
+      // Each with a question after it, whose answer says that the word has arrived.
+      async reopen() {
+        await say({ t: "reopen" });
+        await ask({ t: "how" }, "use");
+      },
+      async cancel(id) {
+        await say({ t: "cancel", id });
+        const now = await ask({ t: "how" }, "use");
+        return now !== null && !now.use.runs.some((r) => r.id === id);
+      },
+      async off() {
+        await say({ t: "off" });
+        await Promise.race([link?.wire.closed, Bun.sleep(5000)]); // (closed at once, it would take the word with it)
+      },
       stop,
     };
   stop();

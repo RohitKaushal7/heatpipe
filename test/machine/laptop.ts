@@ -26,6 +26,7 @@ export async function laptop(o: { config: string; times?: Record<string, number>
     HEATPIPE_SOCKETS: sockets,
     HEATPIPE_KEYCHAIN: "off",
     HEATPIPE_NOTIFY: notes,
+    HEATPIPE_WRANGLER: "/no/wrangler/in/tests", // (the real one is logged in to somebody's Cloudflare)
     HEATPIPE_TIMES: JSON.stringify(o.times ?? {}),
     ...o.env,
   };

@@ -10,7 +10,7 @@ import {
   resolveProject,
 } from "../src/laptop/config.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
-import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
+import { executable, sh, tempDir, tempRepo, write } from "./fixtures.ts";
 import { terminal } from "./terminal.ts";
 
 const fakes: FakeCloud[] = [];
@@ -49,6 +49,22 @@ test("a person allows one repo by typing its name: that one runs there, another 
   expect((await resolveProject(tool, s.configDir)).account.name).toBe("work");
   await expect(resolveProject(other, s.configDir)).rejects.toThrow(NoAccountError);
   expect(await readAllowed(s.configDir)).toEqual([{ repo: "github.com/someone/tool", account: "work" }]);
+});
+
+test("what is asked for in secret isn't shown, however soon it is typed", async () => {
+  const s = await start("");
+  const dir = await repo("acme/tool");
+  // A slow stty, so that whoever turns the echo off after asking is caught.
+  const bin = await tempDir({
+    stty: `#!/bin/sh\ncase "$*" in -echo) sleep 0.5;; esac\nexec ${Bun.which("stty")} "$@"\n`,
+  });
+  await executable(`${bin}/stty`);
+  const t = terminal({ ...s.env, PATH: `${bin}:${process.env.PATH}` }, dir, ["init"]);
+  await t.answer("Token (it isn't shown):", "a-secret-that-nobody-sees");
+  await t.until("no longer accepts");
+  expect(t.seen()).not.toContain("nobody-sees");
+  t.type("\x03");
+  expect(await t.end()).toEqual({ code: 130, sameTerminal: true });
 });
 
 test("another name, or an agent without a terminal, changes nothing", async () => {

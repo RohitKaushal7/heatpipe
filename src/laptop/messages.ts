@@ -1,5 +1,5 @@
 import type { Use } from "../shared/protocol.ts";
-import type { RunRow } from "./db.ts";
+import type { RunRow, WatcherRow } from "./db.ts";
 import type { AccountStatus, Down } from "./keeper.ts";
 
 // What a command and the daemon say to each other, on this laptop. The command keeps its connection for as long as it lives: that
@@ -42,7 +42,7 @@ export type FromDaemon =
   | { t: "status"; status: Status }
   | ({ t: "down" } & Down);
 export type Status = {
-  accounts: (AccountStatus | { account: string; error: string })[];
+  accounts: ((AccountStatus & { watcher: WatcherRow | null }) | { account: string; error: string })[];
   /** Machines someone made themselves. */
   hands: { name: string; up: boolean; use: Use | null }[];
   /** Bases that couldn't be built. */

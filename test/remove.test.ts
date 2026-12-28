@@ -295,6 +295,10 @@ test("nothing else in heatpipe can delete", async () => {
   for await (const file of new Bun.Glob("src/**/*.ts").scan(`${import.meta.dir}/..`)) {
     if (/\/(remove|digitalocean|cloud)\.ts$/.test(file)) continue;
     const text = await Bun.file(`${import.meta.dir}/../${file}`).text();
+    // The watcher runs at Cloudflare, by rules of its own (test/watcher.test.ts). Here it is only ever a text to send there.
+    if (file.endsWith("watcher/worker.ts")) continue;
+    for (const m of text.matchAll(/watcher\/worker\.ts"(.*)/g))
+      if (!m[1]!.includes('type: "text"')) found.push(`${file} runs the watcher`);
     for (const m of text.matchAll(/\.(remove|removeImage)\(|["'`]DELETE["'`]/g)) found.push(`${file}: ${m[0]}`);
   }
   expect(found).toEqual([]);

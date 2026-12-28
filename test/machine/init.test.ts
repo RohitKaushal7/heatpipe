@@ -44,6 +44,7 @@ async function agree(t: ReturnType<typeof terminal>, s: Cloudy, proof = "cat not
   await t.answer("How many CPUs?", "");
   await t.answer("Dollars a month", "", 30_000);
   await t.answer("The first command to run?", proof);
+  await t.answer("Add it?", "n");
 }
 
 test.concurrent("from nothing to a first command that ran there", async () => {
@@ -149,6 +150,7 @@ test.concurrent("a token that isn't accepted any more: only that is asked for", 
   await t.until("no longer accepts this token");
   await t.answer("Token (it isn't shown):", s.fake.token);
   await t.answer("The first command to run?", "cat notes.txt");
+  await t.answer("Add it?", "n");
   expect((await t.end()).code).toBe(0);
   expect(t.seen()).not.toMatch(/How many CPUs|Whose/);
   expect(await config(s)).toBe(before);
@@ -177,6 +179,7 @@ test.concurrent("a token piped in, with the questions asked at the terminal", as
   await t.answer("How many CPUs?", "4");
   await t.answer("Dollars a month", "20", 30_000);
   await t.answer("The first command to run?", "cat notes.txt");
+  await t.answer("Add it?", "n");
   expect((await t.end()).code).toBe(0);
   expect(await config(s)).toMatch(/\[accounts\.mine\][\s\S]*size = "c-4"[\s\S]*monthly_limit = 20/);
 }, 100_000);

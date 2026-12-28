@@ -58,7 +58,7 @@ test.concurrent("an edit made while the machine starts isn't in that run", async
 }, 60_000);
 
 test.concurrent("someone deletes the machine during a run: 125, said, and not run again", async () => {
-  const s = await start({ times: { unanswered: 1000 } });
+  const s = await start({ times: { unanswered: 1000, unknown: 1000 } });
   const r = await s.l.start(s.dir, "echo up; sleep 30");
   await r.until("up");
   const [m] = [...s.fake.machines.values()];
@@ -81,7 +81,7 @@ test.concurrent("the daemon is killed while a machine starts: the command gets t
 }, 60_000);
 
 test.concurrent("down: with a run going it refuses without a terminal, and does it with --force", async () => {
-  const s = await start({ times: { unanswered: 1000 } });
+  const s = await start({ times: { unanswered: 1000, unknown: 1000 } });
   const r = await s.l.start(s.dir, "echo up; sleep 30");
   await r.until("up");
   const no = await s.l.heatpipe(s.dir, ["down"]);

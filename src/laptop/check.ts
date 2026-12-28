@@ -11,7 +11,8 @@ export type Asked = {
   use: Use;
   close(): Promise<boolean>;
   reopen(): Promise<void>;
-  cancel(run: string): Promise<void>;
+  /** True once the machine says that it has no such run. */
+  cancel(run: string): Promise<boolean>;
   off(): Promise<void>;
   stop(): void;
 };
@@ -47,7 +48,7 @@ async function endLeftRuns(machine: string, asked: Asked, d: CheckTools): Promis
     return now === "gone" || (now === "elsewhere" && !d.hasDaemon());
   });
   for (const { id } of left) {
-    await asked.cancel(id);
+    if (!(await asked.cancel(id))) continue; // (the next check tries again)
     d.db.endRun(id, { code: null, at: d.clock.now() });
     console.error(`${machine}: ended run ${id}, whose command is gone`);
   }

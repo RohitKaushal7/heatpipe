@@ -30,6 +30,7 @@ import { ensureBase } from "./base.ts";
 import { say, UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 import { inFolder, parseRun } from "./run.ts";
+import { setUpWatcher } from "./watcher.ts";
 
 const SCOPES = [
   "droplet      create, read, update, delete",
@@ -66,6 +67,7 @@ export async function initCommand(args: string[]): Promise<number> {
   if (!account) await newAccount(place, asker, { ...o, piped });
   else if (isCloud(account)) await tokenFor(account.name, asker, piped);
   const p = await project(cwd, place, asker);
+  if (isCloud(p.resolved.account)) await offerWatcher(p.resolved.account, asker);
   asker.close();
   await install();
   return firstRun(cwd, p.resolved, p.proof);
@@ -268,6 +270,26 @@ async function project(cwd: string, place: Place, asker: Asker): Promise<{ resol
       line((e as Error).message);
     }
   }
+}
+
+/** Asked once for each account; heatpipe watcher on does it later. */
+async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> {
+  const db = openDb(stateRoot());
+  if (db.watcher(account.name) || !db.sayOnce(`watcher ${account.name}`)) return;
+  step(4, "If your laptop stays off");
+  const hours = (await digitalOcean((await readToken(account.name))!).sizes()).find((s) => s.slug === account.size);
+  const night = hours ? `, which can cost ${dollars(Math.round(hours.price * 14))} for a night` : "";
+  line(`A lid closed during a run leaves the machine on until you are back${night}.`);
+  line(
+    "A watcher on your own Cloudflare, which costs nothing, deletes it within about an hour. It needs a second token,",
+  );
+  line("one that can delete any droplet of this team.");
+  try {
+    if ((await asker.yes("   Add it?")) && (await setUpWatcher(account, asker))) return;
+  } catch (e) {
+    line((e as Error).message);
+  }
+  line("Without one for now. heatpipe watcher on adds it later.");
 }
 
 /** The daemon's service and the check's timer, for the program as it is installed. */

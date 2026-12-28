@@ -33,6 +33,14 @@ export async function statusCommand(args: string[]): Promise<number> {
       lines.push(`  ${m.name}  ${m.size}, for ${span(now - m.madeAt)}, ${m.why}${goes}`);
     }
     if (saved) lines.push(`  ${saved}`);
+    const w = a.watcher;
+    if (w?.ok === false) lines.push(`  ! the watcher doesn't work: ${w.message}`);
+    else
+      lines.push(
+        w
+          ? "  watcher: on"
+          : "  no watcher: a machine that a closed laptop leaves goes when it is back (heatpipe watcher on)",
+      );
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);

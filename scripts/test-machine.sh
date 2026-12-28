@@ -16,6 +16,11 @@ for run in $( (docker ps -a --format '{{.Names}}'; docker volume ls -q; docker i
   sed -nE 's/^heatpipe-test-([0-9]+)-.*/\1/p' | sort -u); do
   kill -0 "$run" 2>/dev/null || remove "heatpipe-test-$run-"
 done
+# And its daemons, whose folders are gone with it. (Only ones that were told to keep their things in a test's folder.)
+for pid in $(pgrep -f 'src/cli.ts daemon'); do
+  state=$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | sed -n 's/^HEATPIPE_STATE=//p')
+  case $state in */heatpipe-test-*) [ -d "$state" ] || kill -9 "$pid" ;; esac
+done
 bun run build:runner >/dev/null || exit 1
 [ $# -gt 0 ] || set -- ./test/machine/*.test.ts
 # (each file's concurrent tests may each have a machine: more at once than this only makes all of them late)

@@ -45,6 +45,7 @@ async function start() {
       cancel: async (id) => {
         runner.cancelled.push(id);
         runner.says = { idleFor: 0 };
+        return true;
       },
       off: async () => void runner.off++,
       stop() {},

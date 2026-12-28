@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { contact } from "../../src/laptop/contact.ts";
 import { run } from "../../src/shared/proc.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
@@ -38,6 +39,22 @@ test.concurrent("a machine is ours by the cloud's word: its name and its laptop'
   expect(await m.code(`${OFF} ours`)).toBe(0);
   await m.sh(`${OFF} now`).catch(() => {}); // (the container goes from under the command)
   expect(await m.isOff()).toBe(true);
+}, 60_000);
+
+test("told to go off by a daemon that is done with it, it goes, though the connection is closed right after", async () => {
+  process.env.HEATPIPE_SOCKETS = path.join(await tempDir(), "s");
+  const went = await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      const m = await droplet();
+      const here = () => ({ busy: false, closing: false, idle: 600_000, lost: 3_600_000, watcher: false });
+      const c = contact(m.target, { name: m.name, here });
+      await c.up();
+      await c.off();
+      c.stop();
+      return m.isOff(8000);
+    }),
+  );
+  expect(went).toEqual([true, true, true, true, true]);
 }, 60_000);
 
 test("a machine made by hand never switches off", async () => {

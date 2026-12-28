@@ -39,11 +39,11 @@ export function openAsker(o: { past?: boolean } = {}): Asker | null {
   const showAgain = () => void echo(true);
   const self: Asker = {
     async ask(question, { usual, hidden } = {}) {
-      process.stderr.write(`${question}${usual ? ` [${usual}]` : ""} `);
       if (hidden) {
         process.on("exit", showAgain);
-        echo(false);
+        echo(false); // (before the question: it may be answered by a paste)
       }
+      process.stderr.write(`${question}${usual ? ` [${usual}]` : ""} `);
       const line = await next();
       if (hidden) {
         showAgain();

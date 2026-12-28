@@ -21,6 +21,7 @@ import { watchSleep } from "./sleep.ts";
 import { readToken } from "./token.ts";
 import { fresh } from "./userdata.ts";
 import { version } from "./version.ts";
+import { askWatcher, keyName } from "./watcher.ts";
 
 /** Where the daemon listens. */
 export const daemonSocket = () => path.join(socketDir(), "daemon.sock");
@@ -110,7 +111,12 @@ export async function runDaemon(): Promise<void> {
     await settle(to, giveUp);
     const c = contact(to, {
       name,
-      here: () => ({ busy: isWaitedFor(name), ...about(), lost: times().lost, watcher: false }),
+      here: () => ({
+        busy: isWaitedFor(name),
+        ...about(),
+        lost: times().lost,
+        watcher: db.watcher(e.account)?.ok === true,
+      }),
     });
     giveUp.addEventListener("abort", () => c.stop(), { once: true });
     await c.up();
@@ -254,7 +260,7 @@ export async function runDaemon(): Promise<void> {
     const accounts: Status["accounts"] = await Promise.all(
       every.map((a) =>
         keeperFor(a, true)
-          .then((k) => k.status())
+          .then(async (k) => ({ ...(await k.status()), watcher: db.watcher(a.name) }))
           .catch((e) => ({ account: a.name, error: (e as Error).message })),
       ),
     );
@@ -313,6 +319,9 @@ export async function runDaemon(): Promise<void> {
     if (!account) throw new Error(`There is no account ${need.account} in the configuration any more.`);
     if (isCloud(account) && !need.host) {
       const keeper = await keeperFor(account, true);
+      const w = db.watcher(account.name);
+      if (w?.ok === false && db.sayOnce(`watcher ${account.name} ${new Date().toDateString()}`))
+        say(`the watcher of "${account.name}" doesn't work: ${w.message}`);
       for (;;) {
         const m = (await keeper.need({ maxMs: need.maxMs, say })) as Contact;
         command.machine = m.name;
@@ -427,6 +436,30 @@ export async function runDaemon(): Promise<void> {
     // Side by side: what one waits for, or lacks, is nothing to the others.
     await Promise.all(accounts.filter((a) => names.has(a.name)).map(tendOne));
   };
+  /** Asks the watchers of accounts with a machine once a day, since one could stop working without a sound. */
+  const asking = new Set<string>();
+  async function askWatchers(): Promise<void> {
+    for (const account of new Set(db.machines().map((m) => m.account))) {
+      const w = db.watcher(account);
+      if (!w || asking.has(account) || Math.abs(Date.now() - w.askedAt) < times().askWatcher) continue;
+      asking.add(account);
+      try {
+        const key = await readToken(keyName(account));
+        const now = await askWatcher(w.url, key ?? "");
+        // (when it couldn't be asked, what it said last stands, and the next try is in an hour)
+        const askedAt = now.ok === null ? Date.now() - times().askWatcher + times().askWatcher / 24 : Date.now();
+        db.setWatcher(account, {
+          url: w.url,
+          ok: now.ok ?? w.ok,
+          message: now.ok === null ? w.message : now.message,
+          askedAt,
+        });
+        if (now.ok === false) notify(`heatpipe's watcher of "${account}" doesn't work`, `${now.message}`);
+      } finally {
+        asking.delete(account);
+      }
+    }
+  }
   const failedAt = new Map<string, number>();
   async function tendOne(a: CloudAccount): Promise<void> {
     if (performance.now() - (failedAt.get(a.name) ?? Number.NEGATIVE_INFINITY) < 10_000) return;
@@ -466,6 +499,7 @@ export async function runDaemon(): Promise<void> {
       void all().then((cs) => cs.map((c) => freshen(c).catch(console.error)));
     }
     void reap().catch(console.error);
+    void askWatchers().catch(console.error);
     if (!tending) {
       tending = true;
       // (a delete can take a minute: the other accounts aren't held up by it for longer than one round)

@@ -43,6 +43,8 @@ const TIMES = {
   alone: HOUR,
   /** A daemon that doesn't say anything for this long hangs, and is replaced. */
   answer: 3 * SECOND,
+  /** A watcher is asked this often whether it still works. */
+  askWatcher: 24 * HOUR,
   /** Ubuntu's updates run on a machine that had its last ones this long ago. */
   updates: 30 * 24 * HOUR,
   /** Without a run for this long, a new base may be built. */

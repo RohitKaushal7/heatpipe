@@ -9,6 +9,7 @@ import { initCommand } from "./commands/init.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
+import { watcherCommand } from "./commands/watcher.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
@@ -41,6 +42,9 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
   heatpipe allow [ACCOUNT]
       let this one repo, whose owner no account lists, run in an account you have
 
+  heatpipe watcher on|off [ACCOUNT]
+      a small program on your own Cloudflare that deletes a machine this laptop left behind, also while it stays off
+
   heatpipe base build [--host HOST]
       pack the project's main branch, packages and caches on the machine
 
@@ -58,6 +62,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "image") return imageCommand(args.slice(1));
   if (first === "init") return initCommand(args.slice(1));
   if (first === "allow") return allowCommand(args.slice(1));
+  if (first === "watcher") return watcherCommand(args.slice(1));
   if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);

@@ -17,6 +17,7 @@ export type ImageEntry = {
   region: string;
   holds: Holds;
 };
+export type WatcherRow = { url: string; ok: boolean | null; message: string | null; askedAt: number };
 export type RunRow = {
   id: string;
   machine: string;
@@ -58,6 +59,8 @@ export function openDb(stateRoot: string) {
   );
 
   db.run("create table if not exists accounts (name text primary key, settings text not null)");
+  db.run(`create table if not exists watchers (
+    account text primary key, url text not null, ok integer, message text, askedAt integer not null)`);
   db.run("create table if not exists said (what text primary key)");
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
 
@@ -158,6 +161,23 @@ export function openDb(stateRoot: string) {
       db.query("insert or replace into accounts (name, settings) values ($name, $settings)").run({
         ...{ name: a.name, settings: JSON.stringify(a) },
       });
+    },
+
+    /** An account's watcher: where it is, and how it was when it was last asked. `ok` is null until it could be. */
+    watcher(account: string): WatcherRow | null {
+      const row = db
+        .query<{ url: string; ok: number | null; message: string | null; askedAt: number }, { account: string }>(
+          "select url, ok, message, askedAt from watchers where account = $account",
+        )
+        .get({ account });
+      return row && { ...row, ok: row.ok === null ? null : row.ok === 1 };
+    },
+    setWatcher(account: string, w: WatcherRow | null): void {
+      db.query("delete from watchers where account = $account").run({ account });
+      if (w)
+        db.query(
+          "insert into watchers (account, url, ok, message, askedAt) values ($account, $url, $ok, $message, $askedAt)",
+        ).run({ account, ...w, ok: w.ok === null ? null : Number(w.ok) });
     },
 
     /** True the first time for this text, whichever process asks. */
