@@ -1,0 +1,62 @@
+import { times } from "../shared/times.ts";
+
+/** A machine heatpipe made or is about to make, as the laptop remembers it. */
+export type MachineEntry = {
+  name: string;
+  account: string;
+  /** This laptop's own tag, which the cloud's machine has to have. */
+  tag: string;
+  /** The cloud's, once it has answered. */
+  id: string | null;
+  address: string | null;
+  hostKey: string;
+  size: string;
+  /** Dollars an hour. */
+  price: number;
+  region: string;
+  madeAt: number;
+  /** maybe: the answer to "create" was lost, and the machine wasn't found. It may still turn up. */
+  state: "starting" | "up" | "saving" | "maybe";
+  /** What its runner said last. */
+  heard: { at: number; inUse: boolean; usedAt: number } | null;
+  savingAt: number | null;
+  /** The image it is being saved as. */
+  image: string | null;
+  /** When the cloud's name, id and tag last matched this entry. */
+  matchedAt: number | null;
+  /** Why the cloud refused to delete it. */
+  refused: string | null;
+};
+
+/** What is known about a machine at this moment. */
+export type Seen = {
+  cloud: "on" | "off" | "absent" | "unreachable";
+  /** Its runner's answer, if it gave one. It counts the idle time itself, so the laptop's clock doesn't matter. */
+  runner: { inUse: boolean; idleFor: number } | null;
+  /** How long the runner has been asked in vain. */
+  silentFor: number;
+  imageReady: boolean;
+};
+
+/** When a machine may be deleted. The daemon and the separate check both go by this and by nothing else. */
+export function verdict(
+  e: MachineEntry,
+  seen: Seen,
+  now: number,
+  o: { idle: number; grace: number },
+): "keep" | "delete" | "forget" {
+  const t = times();
+  // A time that lies ahead means the clock was set back: then only the silence says how long it has been.
+  const since = (at: number) => (now >= at ? now - at : seen.silentFor);
+  const over = (at: number, limit: number) => (since(at) >= limit + o.grace ? "delete" : "keep");
+
+  if (seen.cloud === "unreachable") return "keep";
+  if (seen.cloud === "absent") return e.state === "maybe" && since(e.madeAt) < t.maybe ? "keep" : "forget";
+  if (e.state === "maybe") return "delete";
+  if (e.state === "saving") return seen.imageReady ? "delete" : over(e.savingAt ?? e.madeAt, t.saving);
+  if (seen.cloud === "off") return "delete";
+  if (seen.runner) return !seen.runner.inUse && seen.runner.idleFor >= o.idle + o.grace ? "delete" : "keep";
+  if (seen.silentFor < t.unanswered) return "keep";
+  if (!e.heard) return over(e.madeAt, t.starting);
+  return e.heard.inUse ? over(e.heard.at, t.lost) : over(e.heard.usedAt, o.idle);
+}

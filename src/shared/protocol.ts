@@ -16,6 +16,9 @@ export type BaseRequest = {
   spec: BaseSpec;
 };
 
+/** What a machine or an image has ready, by project key: the base's id, and which system packages and script were set up. */
+export type Holds = { bases: Record<string, string>; setup: Record<string, string> };
+
 /** A folder as the laptop sees it. `packBytes` is its share of the request's body. */
 export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | "mergeBase" | "ignoreText"> & {
   isRepo: boolean;

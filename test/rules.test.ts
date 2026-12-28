@@ -1,0 +1,134 @@
+import { expect, test } from "bun:test";
+import { type MachineEntry, type Seen, verdict } from "../src/laptop/rules.ts";
+
+const MIN = 60_000;
+const NOW = Date.parse("2027-01-15T12:00:00Z");
+const TIMES = { idle: 10 * MIN, grace: 0 };
+const ago = (minutes: number) => NOW - minutes * MIN;
+
+const entry = (e: Partial<MachineEntry> = {}): MachineEntry => ({
+  name: "heatpipe-abcdef",
+  account: "work",
+  tag: "heatpipe-12345678",
+  id: "1",
+  address: "192.0.2.1",
+  hostKey: "ssh-ed25519 AAAA",
+  size: "c-16",
+  price: 0.5,
+  region: "blr1",
+  madeAt: ago(120),
+  state: "up",
+  heard: { at: ago(0), inUse: false, usedAt: ago(0) },
+  savingAt: null,
+  image: null,
+  matchedAt: ago(0),
+  refused: null,
+  ...e,
+});
+const seen = (s: Partial<Seen> = {}): Seen => ({ cloud: "on", runner: null, silentFor: 0, imageReady: false, ...s });
+const says = (e: Partial<MachineEntry>, s: Partial<Seen>, o = TIMES) => verdict(entry(e), seen(s), NOW, o);
+const silent = 3 * MIN;
+
+test("an unreachable cloud never deletes or forgets", () => {
+  for (const state of ["starting", "up", "saving", "maybe"] as const)
+    expect(
+      says(
+        { state, madeAt: ago(9999), savingAt: ago(9999), heard: { at: ago(9999), inUse: false, usedAt: ago(9999) } },
+        { cloud: "unreachable", silentFor: 9999 * MIN, imageReady: true },
+      ),
+    ).toBe("keep");
+});
+
+test("a machine the cloud no longer has is forgotten", () => {
+  for (const state of ["starting", "up", "saving"] as const)
+    expect(says({ state }, { cloud: "absent" })).toBe("forget");
+});
+
+test("one that may still turn up is remembered for an hour, and deleted if it does", () => {
+  expect(says({ state: "maybe", madeAt: ago(59.9) }, { cloud: "absent" })).toBe("keep");
+  expect(says({ state: "maybe", madeAt: ago(60) }, { cloud: "absent" })).toBe("forget");
+  expect(says({ state: "maybe", madeAt: ago(1) }, { cloud: "on" })).toBe("delete");
+  expect(says({ state: "maybe", madeAt: ago(1) }, { cloud: "off" })).toBe("delete");
+});
+
+test("one being saved stays until its image is there, or for 15 minutes, switched off or not", () => {
+  for (const cloud of ["on", "off"] as const) {
+    expect(says({ state: "saving", savingAt: ago(14.9) }, { cloud })).toBe("keep");
+    expect(says({ state: "saving", savingAt: ago(15) }, { cloud })).toBe("delete");
+    expect(says({ state: "saving", savingAt: ago(1) }, { cloud, imageReady: true })).toBe("delete");
+  }
+});
+
+test("a switched-off machine goes at once", () => {
+  expect(says({}, { cloud: "off" })).toBe("delete");
+  expect(says({ state: "starting", madeAt: ago(1), heard: null }, { cloud: "off" })).toBe("delete");
+});
+
+test("a runner that answers decides: 10 minutes after the last use, never in use", () => {
+  expect(says({}, { runner: { inUse: false, idleFor: 9.9 * MIN } })).toBe("keep");
+  expect(says({}, { runner: { inUse: false, idleFor: 10 * MIN } })).toBe("delete");
+  expect(says({}, { runner: { inUse: true, idleFor: 600 * MIN } })).toBe("keep");
+});
+
+test("a runner that says it is in use is kept, however old everything else looks", () => {
+  const old = { at: ago(540), inUse: false, usedAt: ago(600) };
+  expect(says({ madeAt: ago(2000), heard: old }, { runner: { inUse: true, idleFor: 0 }, silentFor: 0 })).toBe("keep");
+});
+
+test("a runner that has been silent for less than 2 minutes is asked again first", () => {
+  const e = { heard: { at: ago(500), inUse: false, usedAt: ago(500) } };
+  expect(says(e, { silentFor: 1.9 * MIN })).toBe("keep");
+  expect(says(e, { silentFor: 2 * MIN })).toBe("delete");
+});
+
+test("one that never answered goes 15 minutes after it was made", () => {
+  expect(says({ state: "starting", heard: null, madeAt: ago(14.9) }, { silentFor: silent })).toBe("keep");
+  expect(says({ state: "starting", heard: null, madeAt: ago(15) }, { silentFor: silent })).toBe("delete");
+});
+
+test("silent and idle when last heard: 10 minutes after the last use", () => {
+  expect(says({ heard: { at: ago(3), inUse: false, usedAt: ago(9.9) } }, { silentFor: silent })).toBe("keep");
+  expect(says({ heard: { at: ago(3), inUse: false, usedAt: ago(10) } }, { silentFor: silent })).toBe("delete");
+});
+
+test("a Wi-Fi outage during a run costs nothing: silent and in use when last heard is kept for an hour", () => {
+  const heard = (m: number) => ({ heard: { at: ago(m), inUse: true, usedAt: ago(m) } });
+  expect(says(heard(25), { silentFor: 25 * MIN })).toBe("keep");
+  expect(says(heard(59.9), { silentFor: 59.9 * MIN })).toBe("keep");
+  expect(says(heard(60), { silentFor: 60 * MIN })).toBe("delete");
+});
+
+test("the check waits 2 minutes longer than the daemon, everywhere", () => {
+  const o = { idle: 10 * MIN, grace: 2 * MIN };
+  const late: [number, Partial<MachineEntry>, Partial<Seen>][] = [
+    [10, {}, { runner: { inUse: false, idleFor: 11.9 * MIN } }],
+    [10, { heard: { at: ago(3), inUse: false, usedAt: ago(11.9) } }, { silentFor: silent }],
+    [15, { heard: null, madeAt: ago(16.9) }, { silentFor: silent }],
+    [15, { state: "saving", savingAt: ago(16.9) }, {}],
+    [60, { heard: { at: ago(61.9), inUse: true, usedAt: ago(61.9) } }, { silentFor: 61 * MIN }],
+  ];
+  for (const [, e, s] of late) {
+    expect(says(e, s)).toBe("delete");
+    expect(says(e, s, o)).toBe("keep");
+  }
+});
+
+test("the clock jumps 3 h ahead: a machine whose runner says in use is kept", () => {
+  const e = entry({ heard: { at: NOW, inUse: true, usedAt: NOW } });
+  expect(verdict(e, seen({ runner: { inUse: true, idleFor: 0 } }), NOW + 180 * MIN, TIMES)).toBe("keep");
+});
+
+test("the clock jumps 3 h back: an idle machine still goes, by the runner's own count", () => {
+  const e = entry({ madeAt: NOW, heard: { at: NOW, inUse: false, usedAt: NOW } });
+  expect(verdict(e, seen({ runner: { inUse: false, idleFor: 10 * MIN } }), NOW - 180 * MIN, TIMES)).toBe("delete");
+});
+
+test("the clock jumps back and the runner is silent: the wait counts from the silence, so it isn't for ever", () => {
+  const before = NOW - 180 * MIN;
+  const used = entry({ madeAt: NOW, heard: { at: NOW, inUse: true, usedAt: NOW } });
+  expect(verdict(used, seen({ silentFor: 59 * MIN }), before, TIMES)).toBe("keep");
+  expect(verdict(used, seen({ silentFor: 60 * MIN }), before, TIMES)).toBe("delete");
+  const never = entry({ madeAt: NOW, heard: null, state: "starting" });
+  expect(verdict(never, seen({ silentFor: 14 * MIN }), before, TIMES)).toBe("keep");
+  expect(verdict(never, seen({ silentFor: 15 * MIN }), before, TIMES)).toBe("delete");
+});

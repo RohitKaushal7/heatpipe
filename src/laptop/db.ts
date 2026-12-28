@@ -1,0 +1,150 @@
+import { Database } from "bun:sqlite";
+import { chmodSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import type { Holds } from "../shared/protocol.ts";
+import type { MachineEntry } from "./rules.ts";
+
+export type ImageEntry = {
+  name: string;
+  account: string;
+  id: string | null;
+  state: "saving" | "ready";
+  madeAt: number;
+  bytes: number;
+  /** In GB: a machine with a smaller disk can't start from it. */
+  minDisk: number;
+  region: string;
+  holds: Holds;
+  /** When Ubuntu's own updates last ran on what it was made of. */
+  updatedAt: number;
+};
+export type RunRow = {
+  id: string;
+  machine: string;
+  project: string;
+  command: string;
+  /** The command on the laptop that waits for it. A process id is used again, so its start time goes with it. */
+  pid: number;
+  pidStart: string;
+  at: number;
+  endedAt: number | null;
+  code: number | null;
+};
+
+const IMAGE_PRICE = 0.06; // dollars per GB and month
+const LEAST = 60_000; // the cloud bills at least a minute
+
+/** What heatpipe remembers: every machine and image it made, the runs, and what they cost. Each change is one transaction, seen
+ * at once by other processes and kept through a crash, so no process ever holds it for longer than a change takes. */
+export type Db = ReturnType<typeof openDb>;
+
+export function openDb(stateRoot: string) {
+  mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
+  chmodSync(stateRoot, 0o700);
+  const db = new Database(path.join(stateRoot, "heatpipe.db"), { create: true, strict: true });
+  db.run("pragma busy_timeout = 5000");
+  db.run("pragma journal_mode = wal");
+  db.run("pragma synchronous = full");
+  // A machine's row stays when it is gone, for its cost and so that its name is never used again.
+  db.run(`create table if not exists machines (
+    name text primary key, account text not null, price real not null, made_at integer not null,
+    entry text not null, gone_at integer, why text)`);
+  db.run("create table if not exists images (name text primary key, account text not null, entry text not null)");
+  db.run(`create table if not exists runs (
+    id text primary key, machine text not null, project text not null, command text not null,
+    pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
+
+  type Row = { entry: string };
+  const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
+  /** Reads, changes and writes back an entry with nobody in between. */
+  const change = <T extends object>(table: "machines" | "images", name: string, c: Partial<T>) =>
+    db
+      .transaction(() => {
+        const where = table === "machines" ? "name = $name and gone_at is null" : "name = $name";
+        const row = db.query<Row, { name: string }>(`select entry from ${table} where ${where}`).get({ name });
+        if (!row) throw new Error(`${name} isn't in heatpipe's record`);
+        const entry = JSON.stringify({ ...JSON.parse(row.entry), ...c });
+        db.query(`update ${table} set entry = $entry where name = $name`).run({ entry, name });
+      })
+      .immediate();
+
+  return {
+    machines(account?: string): MachineEntry[] {
+      const all = entries<MachineEntry>(
+        db.query<Row, []>("select entry from machines where gone_at is null order by made_at, name").all(),
+      );
+      return account === undefined ? all : all.filter((m) => m.account === account);
+    },
+    machine(name: string): MachineEntry | null {
+      const row = db
+        .query<Row, { name: string }>("select entry from machines where name = $name and gone_at is null")
+        .get({ name });
+      return row ? JSON.parse(row.entry) : null;
+    },
+    addMachine(e: MachineEntry): void {
+      db.query(
+        "insert into machines (name, account, price, made_at, entry) values ($name, $account, $price, $madeAt, $entry)",
+      ).run({ name: e.name, account: e.account, price: e.price, madeAt: e.madeAt, entry: JSON.stringify(e) });
+    },
+    changeMachine: (name: string, c: Partial<MachineEntry>): void => change<MachineEntry>("machines", name, c),
+    dropMachine(name: string, why: string, at = Date.now()): void {
+      db.query("update machines set gone_at = $at, why = $why where name = $name and gone_at is null").run({
+        at,
+        why,
+        name,
+      });
+    },
+
+    images(account?: string): ImageEntry[] {
+      const all = entries<ImageEntry>(db.query<Row, []>("select entry from images order by name").all());
+      return account === undefined ? all : all.filter((i) => i.account === account);
+    },
+    addImage(e: ImageEntry): void {
+      db.query("insert into images (name, account, entry) values ($name, $account, $entry)").run({
+        name: e.name,
+        account: e.account,
+        entry: JSON.stringify(e),
+      });
+    },
+    changeImage: (name: string, c: Partial<ImageEntry>): void => change<ImageEntry>("images", name, c),
+    dropImage: (name: string): void => void db.query("delete from images where name = $name").run({ name }),
+
+    startRun(r: Omit<RunRow, "endedAt" | "code">): void {
+      db.query(
+        `insert into runs (id, machine, project, command, pid, pidStart, at)
+         values ($id, $machine, $project, $command, $pid, $pidStart, $at)`,
+      ).run(r);
+    },
+    endRun(id: string, r: { code: number | null; at: number }): void {
+      db.query("update runs set code = $code, endedAt = $at where id = $id and endedAt is null").run({ id, ...r });
+    },
+    openRuns(machine?: string): RunRow[] {
+      const all = db.query<RunRow, []>("select * from runs where endedAt is null order by at, id").all();
+      return (machine === undefined ? all : all.filter((r) => r.machine === machine)).map((r) => ({ ...r }));
+    },
+    lastRuns(n: number): RunRow[] {
+      const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
+      return rows.map((r) => ({ ...r }));
+    },
+
+    /** Dollars in the calendar month of `now`, by the laptop's own time zone. */
+    spent(account: string, now: number): number {
+      const day = new Date(now);
+      const from = new Date(day.getFullYear(), day.getMonth(), 1).getTime();
+      const until = Math.min(now, new Date(day.getFullYear(), day.getMonth() + 1, 1).getTime());
+      const rows = db
+        .query<{ price: number; made_at: number; gone_at: number | null }, { account: string; from: number }>(
+          "select price, made_at, gone_at from machines where account = $account and (gone_at is null or gone_at > $from)",
+        )
+        .all({ account, from });
+      let dollars = 0;
+      for (const r of rows) {
+        const end = Math.max(r.gone_at ?? now, r.made_at + LEAST);
+        const time = Math.min(end, Math.max(until, r.made_at + LEAST)) - Math.max(r.made_at, from);
+        if (r.made_at <= now) dollars += (Math.max(time, 0) / 3_600_000) * r.price;
+      }
+      for (const i of this.images(account)) if (i.state === "ready") dollars += (i.bytes / 1e9) * IMAGE_PRICE;
+      return dollars;
+    },
+  };
+}
