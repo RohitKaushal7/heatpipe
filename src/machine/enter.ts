@@ -22,30 +22,23 @@ export type Enter = {
 };
 
 export async function makeScratch(dir: string): Promise<void> {
-  for (const d of ["tmp", "home", "home-work"]) await mkdir(path.join(dir, d), { recursive: true });
+  for (const d of ["tmp", "var-tmp", "home", "home-work"]) await mkdir(path.join(dir, d), { recursive: true });
   await chmod(path.join(dir, "tmp"), 0o1777);
+  await chmod(path.join(dir, "var-tmp"), 0o1777);
   await chown(path.join(dir, "home"), HP, HP);
 }
 
-/** A process group of its own, so a signal can reach all of it as Ctrl-C does in a terminal. */
+/** To be started `detached`: in a session of its own, a signal can reach all of it as Ctrl-C does in a terminal. */
 export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, string> } {
   const cores = availableParallelism();
   const from = e.cpus && e.cpus < cores ? Math.floor(Math.random() * (cores - e.cpus + 1)) : 0;
   const pin = e.cpus && e.cpus < cores ? ["taskset", "-c", `${from}-${from + e.cpus - 1}`] : [];
+  // Killed when the runner dies, however it dies, and everything inside with it. Otherwise a runner that ran out of memory
+  // would leave a command running for good.
+  const tied = ["setpriv", "--pdeathsig", "KILL"];
   const spaces = ["unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc"];
   return {
-    cmd: [
-      "setsid",
-      ...pin,
-      ...spaces,
-      "sh",
-      "-c",
-      script,
-      "enter",
-      `${e.mounts.length}`,
-      ...e.mounts.flat(),
-      ...e.argv,
-    ],
+    cmd: [...tied, ...pin, ...spaces, "sh", "-c", script, "enter", `${e.mounts.length}`, ...e.mounts.flat(), ...e.argv],
     env: {
       PATH,
       HOME: "/home/hp",

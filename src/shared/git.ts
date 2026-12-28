@@ -11,6 +11,8 @@ export type GitCtx = {
   ignoreFile?: string;
   /** On a machine, files come out of a packed base: only their size and time say anything. */
   machine?: boolean;
+  /** On a machine: git runs as this user, so what it writes is theirs. */
+  user?: string;
   /** check-ignore refuses to run with literal paths on. */
   globs?: boolean;
 };
@@ -35,7 +37,8 @@ function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "al
     ...(ctx.ignoreFile ? [`core.excludesFile=${ctx.ignoreFile}`] : []),
     ...(ctx.machine ? ["core.trustctime=false", "core.checkStat=minimal"] : []),
   ];
-  return run(["git", ...settings.flatMap((s) => ["-c", s]), ...args], {
+  const as = ctx.user ? ["setpriv", "--reuid", ctx.user, "--regid", ctx.user, "--init-groups", "--"] : [];
+  return run([...as, "git", ...settings.flatMap((s) => ["-c", s]), ...args], {
     ...o,
     cwd: ctx.workTree,
     env: {

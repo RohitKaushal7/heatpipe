@@ -16,6 +16,7 @@ export type Snapshot = {
   head: string | null;
   branch: string | null;
   mergeBase: string | null;
+  isRepo: boolean;
   /** New files that aren't sent: likely secrets, the project's excludes, nested repos. */
   leftOut: string[];
   ctx: GitCtx;
@@ -57,16 +58,19 @@ async function userIgnores(dir: string, repo: Repo | null): Promise<string> {
 
 export async function takeSnapshot(
   dir: string,
-  o: { stateRoot: string; exclude?: string[]; mainRef?: string; maxBytes?: number },
+  o: { stateRoot: string; exclude?: string[]; mainRef?: string; maxBytes?: number; plain?: boolean },
 ): Promise<Snapshot> {
   const here = (await run(["pwd", "-P"], { cwd: dir })).stdout;
   const real = Buffer.from(here).toString().trimEnd();
-  const repo = await findRepo(real);
+  const repo = o.plain ? null : await findRepo(real);
   const root = repo?.root ?? real;
   const state = path.join(
     o.stateRoot,
     "folders",
-    new Bun.CryptoHasher("sha256").update(root).digest("hex").slice(0, 16),
+    new Bun.CryptoHasher("sha256")
+      .update(repo ? root : `${root}\0plain`)
+      .digest("hex")
+      .slice(0, 16),
   );
   const objects = path.join(state, "objects");
   await mkdir(path.join(objects, "info"), { recursive: true });
@@ -123,6 +127,7 @@ export async function takeSnapshot(
       head,
       branch,
       mergeBase,
+      isRepo: repo !== null,
       leftOut,
       ctx: { ...ctx, index: kept },
       ignoreText,

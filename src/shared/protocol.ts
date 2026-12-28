@@ -18,6 +18,7 @@ export type BaseRequest = {
 
 /** A folder as the laptop sees it. `packBytes` is its share of the request's body. */
 export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | "mergeBase" | "ignoreText"> & {
+  isRepo: boolean;
   /** Its path on the laptop, where the command can also find it. */
   laptopPath: string;
   shallow: string[];
@@ -30,7 +31,7 @@ export type RunRequest = {
   argv: string[];
   env: Record<string, string>;
   cpus?: number;
-  /** Paths to bring back afterwards, from the folder's root. */
+  /** Laptop paths to bring back afterwards, under any of the folders or /tmp. */
   out: string[];
   /** The laptop's deps key, and how to install when the base's differs. */
   depsKey: string | null;
@@ -45,8 +46,8 @@ export type ToLaptop =
   | { t: "base"; info: BaseInfo }
   | { t: "started"; ms: { apply: number; verify: number } }
   | { t: "out"; stream: 1 | 2 }
-  | { t: "file"; path: string; mode: number }
-  | { t: "missing"; path: string }
+  /** Something to bring back. A file's body may come in several frames, the last without `more`. */
+  | { t: "file"; path: string; kind: "file" | "link" | "missing"; mode: number; more?: boolean }
   | { t: "exit"; code: number; signal: string | null; ms: number }
   | { t: "error"; code: ErrorCode; message: string };
 export type ToMachine =

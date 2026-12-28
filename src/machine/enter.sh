@@ -4,6 +4,8 @@ set -e
 as_hp() { setpriv --reuid hp --regid hp --init-groups --no-new-privs -- "$@"; }
 
 mount --bind "$HP_SCRATCH/tmp" /tmp # (first: the laptop's paths below may be under /tmp)
+mount --bind "$HP_SCRATCH/var-tmp" /var/tmp
+mount -t tmpfs -o mode=1777 tmpfs /dev/shm
 mount -t overlay overlay -o "lowerdir=/home/hp,upperdir=$HP_SCRATCH/home,workdir=$HP_SCRATCH/home-work" /home/hp
 mkdir -p "/w/$HP_NAME"
 mount --bind "$HP_ROOT" "/w/$HP_NAME"
