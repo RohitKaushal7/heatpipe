@@ -72,3 +72,20 @@ a few dollars over.
 
 Everyone who may open the cloud account can get at its machines and images. That is why an account names whose projects may
 run in it, and why `heatpipe allow` asks a person to type the repo's name.
+
+## Measured
+
+On 29 Dec 2026, with a private pnpm monorepo of 7,300 files, a 16-CPU machine 78 ms away, and a laptop on Wi-Fi:
+
+| | |
+|---|---|
+| `heatpipe init` with the token at hand, until the project's type check had run there | 4 min 51 s |
+| From asking until a command has started, after an edit, machine up (median of 10) | 0.28 s |
+| Change a line, run a small test (median of 6; 2.94 s in the first stage) | 2.52 s |
+| No machine there, an image to start from: until a command has run (median of 3) | 45 s |
+| The first start from an image that was just made | 54 s |
+| Saving a machine as an image, 8.6 GB | 80 s |
+| Everything of heatpipe's on the laptop stopped, machine idle: until it is off, then deleted | its idle time and 5 s; the watcher's next look |
+| Only the daemon dead, machine idle: until the check has deleted it | the check's next look, within 15 min |
+
+What a closed lid does to the delete that is sent at that moment hasn't been measured.
