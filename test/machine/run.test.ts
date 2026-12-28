@@ -252,7 +252,8 @@ test("changed packages are installed first, for this run only", async () => {
   const p = await projectWithBase();
   await write(p.dir, { "lock.yaml": "2\n" });
   const r = await go(p.project, p.dir, ["cat", "node_modules/installed"], { spec: SPEC, depsKey: "another" });
-  expect([r.stdout, r.log.includes("installing")]).toEqual(["2\n", true]);
+  expect(r.stdout).toBe("2\n");
+  expect(r.log).toEqual(["the packages differ from the base's, so they are installed first"]); // (not the install's own chatter)
   const e = await go(p.project, p.dir, ["echo", "ran"], {
     spec: { ...SPEC, install: "echo broken; exit 4" },
     depsKey: "another",

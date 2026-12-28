@@ -51,17 +51,18 @@ export async function runRequest(
     };
 
     if (req.spec?.install && base?.depsKey !== req.depsKey) {
-      const last: string[] = [];
+      await send({ t: "log", line: "the packages differ from the base's, so they are installed first" });
+      let output = "";
       const install = startCommand({ ...enter, cwd: "", argv: ["bash", "-c", req.spec.install] }, async (_, bytes) => {
-        for (const line of Buffer.from(bytes).toString().trimEnd().split("\n")) {
-          last.push(line);
-          await send({ t: "log", line });
-        }
+        output = (output + Buffer.from(bytes).toString()).slice(-20_000);
       });
       install.stdinEnd();
       onStart(install, false);
       const { code } = await install.done;
-      if (code !== 0) throw new InstallError(`the install failed (exit ${code}):\n${last.slice(-40).join("\n")}`);
+      if (code !== 0)
+        throw new InstallError(
+          `the install failed (exit ${code}):\n${output.trimEnd().split("\n").slice(-40).join("\n")}`,
+        );
     }
 
     await send({ t: "started", ms: layer!.ms });
