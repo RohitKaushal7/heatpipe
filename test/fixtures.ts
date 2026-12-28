@@ -1,15 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-
-/** Everything the tests make is in one folder, removed when they end. (An afterAll here would only run for the first file.) */
-const all = mkdtempSync(path.join(realpathSync(tmpdir()), "heatpipe-test-"));
-process.on("exit", () => rmSync(all, { recursive: true, force: true }));
 
 /** A folder of its own, with these files. */
 export async function tempDir(files: Record<string, string> = {}): Promise<string> {
-  const dir = await mkdtemp(path.join(all, "t-"));
+  const dir = await mkdtemp(path.join(process.env.HEATPIPE_TEST_DIR!, "t-"));
   await write(dir, files);
   return dir;
 }
