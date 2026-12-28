@@ -2,8 +2,9 @@ import { readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
-import type { BaseSpec } from "../shared/protocol.ts";
+import type { BaseSpec, ToolVersions } from "../shared/protocol.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
+import { isVersion, TOOLS } from "./versions.ts";
 
 /** Whose work may go where. */
 type Allowed = { name: string; owners: string[]; folders: string[] };
@@ -30,6 +31,18 @@ export type ProjectConfig = {
   /** The branch a base is made of. */
   branch: string;
   base: BaseSpec | null;
+  tools: ToolsConfig | null;
+  /** Where all this is written, if anywhere. */
+  file: string | null;
+};
+/** What is installed for a project beside what every machine has. */
+export type ToolsConfig = {
+  /** Each version in a folder of its own. What the project's own files state goes before these. */
+  versions: ToolVersions;
+  /** Ubuntu's packages, shared by all projects of a machine. */
+  apt: string[];
+  /** The text of a script for anything else. It runs as root. */
+  script: string | null;
 };
 export type Resolved = { key: string; account: Account; project: ProjectConfig; origin: string | null };
 
@@ -171,8 +184,38 @@ function accountFor(place: Place, accounts: Account[], configDir: string): Accou
   );
 }
 
-function readProject(t: Table, where: string, name: string): ProjectConfig {
-  const r = reader(t, where, ["repo", "name", "exclude", "env", "branch", "base"]);
+async function readTools(t: Table, where: string): Promise<ToolsConfig> {
+  const r = reader(t, `${where}, tools`, [...TOOLS, "apt", "script"]);
+  const versions: ToolVersions = {};
+  for (const tool of TOOLS) {
+    const version = r.text(tool);
+    if (version === undefined) continue;
+    if (!isVersion(version)) throw new Error(`${where}, tools: ${tool} = "${version}" isn't a version`);
+    versions[tool] = version;
+  }
+  const apt = r.list("apt");
+  const odd = apt.find((p) => !/^[a-z0-9][a-z0-9+.:-]*$/.test(p));
+  if (odd) throw new Error(`${where}, tools: "${odd}" can't be a package of Ubuntu's`);
+  const name = r.text("script");
+  const file = name && path.resolve(path.dirname(where), expand(name));
+  if (file && !(await Bun.file(file).exists())) throw new Error(`${where}, tools: there is no script ${file}`);
+  return { versions, apt, script: file ? await Bun.file(file).text() : null };
+}
+
+/** A repo's own file can ask for less than yours: it comes with the code, whoever wrote that. */
+function refuseCarried(t: Table, file: string, mine: string): void {
+  const script = (t.tools as Table | undefined)?.script !== undefined;
+  const what =
+    t.env !== undefined
+      ? "env, which names what is passed on of your environment,"
+      : script
+        ? "a script, which runs as root,"
+        : null;
+  if (what) throw new Error(`${file} sets ${what} and only your own configuration may. Put it in ${mine}.`);
+}
+
+async function readProject(t: Table, where: string, name: string): Promise<ProjectConfig> {
+  const r = reader(t, where, ["repo", "name", "exclude", "env", "branch", "base", "tools"]);
   let base: BaseSpec | null = null;
   if (t.base) {
     const b = reader(t.base as Table, `${where}, base`, ["install", "warm", "packages", "kept", "deps"]);
@@ -190,6 +233,8 @@ function readProject(t: Table, where: string, name: string): ProjectConfig {
     env: r.list("env"),
     branch: r.text("branch") ?? "main",
     base,
+    tools: t.tools ? await readTools(t.tools as Table, where) : null,
+    file: where || null,
   };
 }
 
@@ -199,16 +244,19 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
   const place = await placeOf(dir);
   const account = accountFor(place, await readAccounts(configDir), configDir);
   const plainName = safeName(path.basename(place.origin ?? place.root));
-  let project = readProject({}, "", plainName);
+  let project = await readProject({}, "", plainName);
   const carried = path.join(place.root, "heatpipe.toml");
   const own = await readToml(carried);
-  if (own) project = readProject(own, carried, plainName);
   const dirOfProjects = path.join(configDir, "projects");
+  if (own) {
+    refuseCarried(own, carried, path.join(dirOfProjects, `${plainName}.toml`));
+    project = await readProject(own, carried, plainName);
+  }
   for (const f of (await readdir(dirOfProjects).catch(() => [])).filter((f) => f.endsWith(".toml"))) {
     const file = path.join(dirOfProjects, f);
     const t = await readToml(file);
     if (t && place.origin && normalizeOrigin(`${t.repo ?? ""}`) === place.origin)
-      project = readProject(t, file, path.basename(f, ".toml"));
+      project = await readProject(t, file, path.basename(f, ".toml"));
   }
   project.name = safeName(project.name);
   const id = new Bun.CryptoHasher("sha256")

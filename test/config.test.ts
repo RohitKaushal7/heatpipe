@@ -59,6 +59,8 @@ test("a project's own settings are found by its repo", async () => {
     exclude: ["/dump.json"],
     env: ["CI"],
     branch: "main",
+    tools: null,
+    file: path.join(configDir, "projects/shop.toml"),
     base: { install: "pnpm install", warm: undefined, packages: ["node_modules"], kept: [], deps: [] },
   });
 });
@@ -170,3 +172,53 @@ for (const [what, toml, names] of mistakes)
     const dir = await tempDir({ "config.toml": `[accounts.work]\n${toml}\n` });
     await expect(readAccounts(dir)).rejects.toThrow(names);
   });
+
+test("[tools]: versions, system packages, and a script beside the configuration", async () => {
+  const dir = await tempDir({
+    "config.toml": '[accounts.work]\nhost = "x"\nowners = ["acme"]\n',
+    "projects/shop.toml": `repo = "github.com/acme/shop"
+[tools]
+node = "22.23.2"
+pnpm = "11.1.2"
+apt = ["ffmpeg", "jq"]
+script = "shop.tools.sh"
+`,
+    "projects/shop.tools.sh": "echo hello\n",
+  });
+  const { project } = await resolveProject(await repoOf("git@github.com:acme/shop.git"), dir);
+  expect(project.tools).toEqual({
+    versions: { node: "22.23.2", pnpm: "11.1.2" },
+    apt: ["ffmpeg", "jq"],
+    script: "echo hello\n",
+  });
+  const mistakes: [string, string][] = [
+    ['ndoe = "22"', "ndoe"],
+    ['script = "nowhere.sh"', "nowhere.sh"],
+    ['apt = ["ffmpeg; rm -rf /"]', "ffmpeg; rm"],
+    ['node = "--help"', "--help"],
+    ["node = 22", "node"],
+  ];
+  for (const [line, names] of mistakes) {
+    await write(dir, { "projects/shop.toml": `repo = "github.com/acme/shop"\n[tools]\n${line}\n` });
+    await expect(resolveProject(await repoOf("git@github.com:acme/shop.git"), dir)).rejects.toThrow(names);
+  }
+});
+
+test("a repo's own heatpipe.toml can't ask for your environment, nor for a script that runs as root", async () => {
+  for (const [toml, names] of [
+    ['env = ["AWS_SECRET"]', "env"],
+    ['[tools]\nscript = "setup.sh"', "script"],
+  ] as const) {
+    const dir = await repoOf("git@github.com:acme/other.git", { "heatpipe.toml": `${toml}\n` });
+    const e = await resolveProject(dir, configDir).catch((e) => e);
+    expect(e.message).toContain(names);
+    expect(e.message).toContain("projects/other.toml"); // (where it belongs)
+  }
+  const fine = await repoOf("git@github.com:acme/other.git", {
+    "heatpipe.toml": '[tools]\nnode = "22"\napt = ["jq"]\n',
+  });
+  expect((await resolveProject(fine, configDir)).project.tools).toMatchObject({
+    versions: { node: "22" },
+    apt: ["jq"],
+  });
+});

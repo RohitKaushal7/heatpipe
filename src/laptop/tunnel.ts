@@ -76,9 +76,14 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
   if (seen.code !== 0) throw unreachable(to, seen.stderr, seen.code);
   if (Buffer.from(seen.stdout).toString().trim() === "same") return "same";
   const part = `${name}.part.${crypto.randomUUID().slice(0, 8)}`; // (moved into place whole)
+  // Another laptop, or another process of this one, may be at the same thing: under a lock, and looked at once more.
+  const there = o.onlyIfNone ? "[ -f runner.js ]" : `[ "$(readlink runner.js)" = ${name} ]`;
+  const swap =
+    `if ${there} && systemctl start heatpipe-runner; then rm -f ${part}; else ` +
+    `mv ${part} ${name}; ln -sfn ${name} runner.js; ` +
+    `find . -maxdepth 1 -name 'runner-*.js' ! -name ${name} -delete; systemctl restart heatpipe-runner; fi`;
   const put =
-    `set -e; cd /var/lib/heatpipe; cat > ${part}; mv ${part} ${name}; ln -sfn ${name} runner.js; ` +
-    `find . -maxdepth 1 -name 'runner-*.js' ! -name ${name} -delete; systemctl restart heatpipe-runner; ` +
+    `set -e; cd /var/lib/heatpipe; cat > ${part}; flock .install sh -ec '${swap.replaceAll("'", `'\\''`)}'; ` +
     `for i in $(seq 100); do [ -S ${RUNNER_SOCKET} ] && exit 0; sleep 0.05; done; ` +
     "journalctl -u heatpipe-runner -n 5 -o cat >&2; exit 1";
   const r = await onMachine(to, put, runner);

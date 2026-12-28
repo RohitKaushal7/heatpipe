@@ -7,6 +7,7 @@ import { type Enter, makeScratch } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
 import { type Layer, openLayer, untouched } from "./layer.ts";
 import type { Store } from "./store.ts";
+import { ensureSetup, toolEnv } from "./tools.ts";
 
 type Send = (msg: ToLaptop, body?: Uint8Array) => Promise<void>;
 /** What the laptop has already: whole files, and the first part of one. */
@@ -42,6 +43,9 @@ export async function runRequest(
   const [layer, ...others] = await Promise.all(
     folders.map((f, i) => openLayer(p, store, f, i === 0 ? base : null, path.join(dir, `folder-${i}`))),
   );
+  const log = (line: string) => void send({ t: "log", line });
+  await ensureSetup(p, req.setup, log);
+  const tools = await toolEnv(req.tools, log);
   const scratch = path.join(dir, "scratch");
   await makeScratch(scratch);
   const home = `/w/${p.name}`;
@@ -61,7 +65,7 @@ export async function runRequest(
       ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
       ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
     ],
-    env: req.env,
+    env: { ...tools, ...req.env },
   };
 
   if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {

@@ -13,6 +13,10 @@ import type { Snapshot } from "../laptop/snapshot.ts";
 /** How a project's base is made. `packages` and `deps` are globs from its root. `kept` are folders: absolute, under ~, or from
  * the root. */
 export type BaseSpec = { install?: string; warm?: string; packages: string[]; kept: string[]; deps: string[] };
+/** Versions of tools, by tool. */
+export type ToolVersions = Record<string, string>;
+/** What a project needs of the whole machine: Ubuntu's packages, and a script that runs as root. `key` changes with them. */
+export type Setup = { key: string; apt: string[]; script: string | null };
 export type BaseInfo = { id: string; commit: string; tree: string; depsKey: string; bytes: number };
 /** Body: a pack with the commit alone for an archive, or with everything. */
 export type BaseRequest = {
@@ -20,6 +24,8 @@ export type BaseRequest = {
   tree: string;
   source: { kind: "archive"; url: string } | { kind: "pack" };
   spec: BaseSpec;
+  tools: ToolVersions;
+  setup: Setup | null;
   /** Nobody waits for it: whatever else runs on the machine goes first. */
   quiet?: boolean;
 };
@@ -52,11 +58,14 @@ export type RunRequest = {
   /** The laptop's deps key, and how to install when the base's differs. */
   depsKey: string | null;
   spec: BaseSpec | null;
+  tools: ToolVersions;
+  setup: Setup | null;
   withs: SentFolder[];
 };
 
 /** closing: the machine is about to go and takes nothing new. Ask for another. */
-export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "closing" | "internal";
+export type ErrorCode =
+  "archive" | "mismatch" | "install" | "base" | "tools" | "time" | "disk" | "closing" | "internal";
 /** What a machine is doing, by its own account. The times are how long ago, so that no clock has to agree with another. */
 export type Use = {
   /** Which runner this is, by its contents. */

@@ -1,4 +1,4 @@
-import type { BaseSpec, RunRequest, SentFolder, ToMachine } from "../shared/protocol.ts";
+import type { BaseSpec, RunRequest, SentFolder, Setup, ToMachine, ToolVersions } from "../shared/protocol.ts";
 import { type Link, LinkLostError, type ProjectLink, RunnerError } from "./link.ts";
 import type { Have } from "./pack.ts";
 import { makePack } from "./pack.ts";
@@ -14,6 +14,8 @@ export type RunOn = {
   out: string[];
   spec: BaseSpec | null;
   depsKey: string | null;
+  tools?: ToolVersions;
+  setup?: Setup | null;
   /** The longest it may take. */
   maxMs: number;
   maxBytes?: number;
@@ -68,12 +70,12 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
       ...{ laptopPath: root, shallow, packBytes },
     };
   });
-  const { argv, env, cpus, out, spec, depsKey, maxMs } = r;
+  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs } = r;
   const req = {
     folder: folders[0]!,
     withs: folders.slice(1),
     cwd: r.snapshot.cwd,
-    ...{ argv, env, cpus, out, spec, depsKey, maxMs },
+    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs },
   };
   return { req, body: Buffer.concat(packs.map((p) => p.bytes)) };
 }
@@ -156,7 +158,7 @@ export function runOn(
       else if (msg.t === "error") {
         if (msg.code === "closing") throw new RunnerError(msg.message, msg.code);
         await l.wire.send({ t: "done" });
-        throw new Error(msg.message);
+        throw new RunnerError(msg.message, msg.code);
       } else if (msg.t === "exit") exit = msg;
       at += bytes;
       if (at - confirmed >= CONFIRM) {

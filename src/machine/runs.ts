@@ -8,6 +8,7 @@ import { type Journal, openJournal } from "./journal.ts";
 import { dropRunDir, MismatchError, RUNS } from "./layer.ts";
 import { InstallError, type Known, type Ran, runRequest } from "./run.ts";
 import type { Store } from "./store.ts";
+import { ToolsError } from "./tools.ts";
 
 type Laptop = Pick<Wire<unknown, ToLaptop>, "send" | "raw">;
 export type Place = { project: ProjectDirs; store: Store; base: BaseInfo | null };
@@ -162,7 +163,12 @@ export function reasonFor(e: Error): { code: ErrorCode; message: string } {
   if ((e as NodeJS.ErrnoException).code === "ENOSPC" || /No space left on device|ENOSPC/.test(e.message))
     return { code: "disk", message: "The machine's disk is full, so this couldn't go on." };
   if (e instanceof ClosingError) return { code: "closing", message: e.message };
-  const code = e instanceof MismatchError ? "mismatch" : e instanceof InstallError ? "install" : "internal";
+  const kinds = [
+    [MismatchError, "mismatch"],
+    [InstallError, "install"],
+    [ToolsError, "tools"],
+  ] as const;
+  const code = kinds.find(([kind]) => e instanceof kind)?.[1] ?? "internal";
   return { code, message: e.message };
 }
 

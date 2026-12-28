@@ -1,4 +1,4 @@
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run as runProgram } from "../shared/proc.ts";
 import { RUNNER_SOCKET, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
@@ -6,12 +6,13 @@ import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
 import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
-import { projectDirs } from "./dirs.ts";
+import { HOME, projectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor } from "./runs.ts";
 import { prepareSave, setupHere, updateSystem } from "./saving.ts";
 import { openStore } from "./store.ts";
+import { setupsHere } from "./tools.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
 
@@ -41,8 +42,12 @@ async function use(): Promise<Use> {
     state: r.state,
     for: Date.now() - r.since,
   }));
-  const [bases, setup] = await Promise.all([currentBases(), setupHere()]);
-  const holds = { bases, setup };
+  const [bases, machine, projects] = await Promise.all([
+    currentBases(),
+    setupHere(),
+    readdir(path.join(HOME, "projects")).catch(() => []),
+  ]);
+  const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine } };
   return { version, inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
 }
 

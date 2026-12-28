@@ -1,8 +1,9 @@
 import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
+import { needsOf } from "../laptop/base.ts";
 import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
-import type { ProjectLink } from "../laptop/link.ts";
+import { type ProjectLink, RunnerError } from "../laptop/link.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -124,6 +125,7 @@ export async function runCommand(args: string[]): Promise<number> {
   try {
     await opening;
     const spec = p.project.base;
+    const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
     const rewrite = [1, 2].map(() => (o.raw ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
     const out = o.out.map((f) => path.resolve(cwd, f));
@@ -148,7 +150,8 @@ export async function runCommand(args: string[]): Promise<number> {
         cpus: o.cpus,
         out,
         spec,
-        depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps)),
+        depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps, needs.tools)),
+        ...needs,
         maxBytes,
       },
       {
@@ -217,6 +220,10 @@ export async function runCommand(args: string[]): Promise<number> {
       );
     }
     return code;
+  } catch (e) {
+    if (e instanceof RunnerError && e.code === "tools" && p.project.file)
+      throw new Error(`${e.message}\nWhat this project needs is set in ${p.project.file}.`);
+    throw e;
   } finally {
     machine.close();
   }

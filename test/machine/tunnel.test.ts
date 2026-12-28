@@ -36,6 +36,15 @@ test("a runner's name is its contents', and one of another version is replaced a
   expect(await m.sh("readlink /var/lib/heatpipe/runner.js")).toBe(path.basename(file!));
 });
 
+test("several that find no runner at the same moment install it once, and nobody's is restarted", async () => {
+  await m.sh(`systemctl stop heatpipe-runner; rm -f ${RUNNERS} /var/lib/heatpipe/runner.js`);
+  const starts = () => m.sh("journalctl -u heatpipe-runner -o cat | grep -c '^Started' || true");
+  const before = Number(await starts());
+  await Promise.all(Array.from({ length: 5 }, (_, i) => installRunner(m, { onlyIfNone: i % 2 === 0 })));
+  expect(Number(await starts()) - before).toBe(1);
+  expect(await m.sh("systemctl is-active heatpipe-runner")).toBe("active");
+});
+
 test("the machine answers with an empty store for a project it doesn't know", async () => {
   const l = await link(m, newProject());
   expect(l.hello.have).toEqual({ commits: [], shallow: [] });

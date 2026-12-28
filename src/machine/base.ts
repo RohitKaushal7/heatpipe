@@ -9,6 +9,7 @@ import { HOME, type ProjectDirs } from "./dirs.ts";
 import { HP, makeScratch, QUIET } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
+import { ensureSetup, toolEnv } from "./tools.ts";
 
 /** The archive didn't come, or isn't the tree the laptop has: it can still send the files itself. */
 export class ArchiveError extends Error {}
@@ -126,8 +127,8 @@ async function build(
       await applyTree(ctx, null, req.tree);
     }
 
-    const deps = await depsKey(ctx, req.tree, req.spec.deps);
-    const id = baseId(req.commit, req.tree, deps, req.spec);
+    const deps = await depsKey(ctx, req.tree, req.spec.deps, req.tools);
+    const id = baseId(req.commit, req.tree, deps, req.spec, req.setup);
     const bases = path.join(p.dir, "bases");
     const packed = path.join(bases, `${id}.sqfs`);
     if (!(await Bun.file(`${bases}/${id}.json`).exists())) {
@@ -189,6 +190,8 @@ async function prepare(
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });
+  await ensureSetup(p, req.setup, log);
+  const env = await toolEnv(req.tools, log);
   const mounts = await keptMounts(p, id, req.spec, { building: true });
   for (const [what, command] of [["install", req.spec.install] as const, ["warm-up", req.spec.warm] as const]) {
     if (!command) continue;
@@ -201,7 +204,7 @@ async function prepare(
         cwd: "",
         scratch: path.join(work, "scratch"),
         mounts,
-        env: {},
+        env,
         argv: ["bash", "-c", command],
         quiet: req.quiet,
       },

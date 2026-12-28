@@ -8,7 +8,8 @@ BUN=1.5.0
 BUN_SUM=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
 MISE=2026.12.15
 MISE_SUM=96391ec0da41ec9409ca52f0c17bd795e4264f2af30dc344b6f8e42a73ce2aaf
-PACKAGES="ca-certificates curl git nftables openssh-server squashfs-tools unzip util-linux xz-utils"
+# (libatomic1: Node and pnpm as downloaded need it, and a small Ubuntu lacks it)
+PACKAGES="ca-certificates curl git libatomic1 nftables openssh-server squashfs-tools unzip util-linux xz-utils"
 export DEBIAN_FRONTEND=noninteractive
 
 mkdir -p "$LIB" /var/lib/heatpipe /var/cache/heatpipe /w
