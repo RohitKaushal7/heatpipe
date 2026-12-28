@@ -100,16 +100,20 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
   // A git dir of our own, which reads the repo's objects and nothing else of it. Neither the repo's settings, attributes and
   // hooks nor ours can then reach the other.
   const gitDir = path.join(state, "git");
-  if (!(await Bun.file(path.join(gitDir, "HEAD")).exists()))
-    await run(["git", "init", "-q", "--bare", gitDir], { env: { ...NO_GIT_ENV, GIT_TEMPLATE_DIR: "" } });
-  await mkdir(path.join(gitDir, "objects", "info"), { recursive: true });
+  if (!(await Bun.file(path.join(gitDir, "HEAD")).exists())) {
+    // Made aside and moved into place whole: another run may be making it at this moment.
+    const made = `${gitDir}.${crypto.randomUUID().slice(0, 8)}`;
+    await run(["git", "init", "-q", "--bare", made], { env: { ...NO_GIT_ENV, GIT_TEMPLATE_DIR: "" } });
+    await mkdir(path.join(made, "objects", "info"), { recursive: true });
+    await rename(made, gitDir).catch(() => rm(made, { recursive: true, force: true }));
+  }
   const alternates = path.join(gitDir, "objects", "info", "alternates");
   const objects = repo ? `${path.join(repo.commonDir, "objects")}\n` : "";
-  if ((await readText(alternates)) !== objects) await writeFile(alternates, objects);
+  if ((await readText(alternates)) !== objects) await writeWhole(alternates, objects);
 
   const ignoreText = await userIgnores(real, repo);
   const ignoreFile = path.join(state, "ignore");
-  await writeFile(ignoreFile, ignoreText);
+  if ((await readText(ignoreFile)) !== ignoreText) await writeWhole(ignoreFile, ignoreText);
 
   // An index of this call's own, so that two runs in one folder never wait for each other or clash.
   const index = path.join(state, `now.${process.pid}.${crypto.randomUUID().slice(0, 8)}`);
@@ -172,16 +176,17 @@ async function startIndex(ctx: GitCtx, repo: Repo | null, state: string): Promis
   const kept = path.join(state, `index.${id}`);
   const list = path.join(state, `tracked.${id}`);
 
+  // The time first: should the file be replaced in between, ours then looks older than it is, which only costs a second look.
   const ours = await stat(kept).catch(() => null);
-  if (ours && (!bytes || (await Bun.file(list).exists()))) {
-    const copied = await readFile(kept).catch(() => null);
-    if (copied) {
-      await putIndex(ctx.index!, copied, ours.mtimeMs);
-      return { kept, tracked: bytes ? (await readText(list)).split("\0").filter(Boolean) : [] };
-    }
+  const copied = ours && (await readFile(kept).catch(() => null));
+  const names = bytes ? await readFile(list, "utf8").catch(() => null) : "";
+  if (ours && copied && names !== null) {
+    await putIndex(ctx.index!, copied, ours.mtimeMs);
+    return { kept, tracked: names.split("\0").filter(Boolean) };
   }
+  // (never this state's own: another run may be reading them)
   for (const f of await readdir(state))
-    if (/^(index|tracked)\./.test(f)) await rm(path.join(state, f), { force: true });
+    if (/^(index|tracked)\./.test(f) && !f.endsWith(`.${id}`)) await rm(path.join(state, f), { force: true });
   if (!bytes) return { kept, tracked: [] };
 
   await putIndex(ctx.index!, bytes, time);
@@ -198,7 +203,7 @@ async function startIndex(ctx: GitCtx, repo: Repo | null, state: string): Promis
   }
   await rereadConverted(ctx);
   const tracked = await gitList(ctx, ["ls-files", "-z"]);
-  await writeFile(list, tracked.join("\0"));
+  await writeWhole(list, tracked.join("\0"));
   return { kept, tracked };
 }
 
@@ -235,6 +240,13 @@ async function isHere(root: string, file: string, seen: Map<string, Promise<bool
     if (!(await ok)) return false;
   }
   return (await lstat(path.join(root, file)).catch(() => null)) !== null;
+}
+
+/** For files that several runs share: a reader sees the old one or the new one, never half of it. */
+async function writeWhole(file: string, text: string): Promise<void> {
+  const part = path.join(path.dirname(file), `part.${crypto.randomUUID().slice(0, 8)}`); // (a name no tidying up matches)
+  await writeFile(part, text);
+  await rename(part, file);
 }
 
 /** git trusts a file's saved size and time only if the index was written later than the file. A copy made now would look
@@ -317,7 +329,7 @@ async function matching(files: string[], prefix: string, patterns: string[], sta
   const empty = path.join(state, "empty");
   await mkdir(empty, { recursive: true });
   const ignoreFile = path.join(state, `leave-out.${Bun.hash(patterns.join("\n")).toString(16)}`);
-  await writeFile(ignoreFile, `${patterns.join("\n")}\n`);
+  if (!(await Bun.file(ignoreFile).exists())) await writeWhole(ignoreFile, `${patterns.join("\n")}\n`);
   const ctx: GitCtx = { gitDir: path.join(state, "git"), workTree: empty, ignoreFile, globs: true };
   const start = prefix ? `./${prefix}/` : "./"; // (without "./" a path like ":x" would be read as a pattern)
   const asked = files.map((f) => `${start}${f}`).join("\0");

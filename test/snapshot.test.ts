@@ -217,12 +217,27 @@ test("a folder that moved is a different folder", async () => {
   await rm(`${dir}-moved`, { recursive: true });
 });
 
-test("many at once in one folder all agree", async () => {
-  const dir = await tempRepo({ "a.txt": "a\n" });
-  await write(dir, { "b.txt": "b\n" });
-  const stateRoot = await tempDir();
-  const trees = await Promise.all(Array.from({ length: 8 }, async () => (await snap(dir, { stateRoot })).tree));
-  expect(new Set(trees).size).toBe(1);
+test("many at once in one folder all agree, also the first ones ever and while the repo moves on", async () => {
+  const dir = await tempRepo({ ".gitignore": "gen/\n", "a.txt": "a\n" });
+  await write(dir, { "gen/tracked.ts": "t\n", ".env.example": "KEY=\n" });
+  sh(dir, "git", "add", "-A", "-f");
+  sh(dir, "git", "commit", "-qm", "tracked, though ignored");
+  for (let round = 0; round < 12; round++) {
+    const stateRoot = await tempDir();
+    await write(dir, { "b.txt": `${round}\n` });
+    if (round % 3 === 2) sh(dir, "git", "commit", "-q", "--allow-empty", "-m", `${round}`);
+    if (round % 3 === 1) sh(dir, "git", "add", "-A");
+    const all = await Promise.all(Array.from({ length: 8 }, () => snap(dir, { stateRoot })));
+    expect(new Set(all.map((s) => s.tree)).size).toBe(1);
+    expect(await files(all[0]!)).toEqual([
+      "100644 .env.example",
+      "100644 .gitignore",
+      "100644 a.txt",
+      "100644 b.txt",
+      "100644 gen/tracked.ts",
+    ]);
+    expect((await snap(dir, { stateRoot })).tree).toBe(all[0]!.tree);
+  }
 });
 
 // From here: what the first review found.

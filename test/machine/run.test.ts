@@ -418,3 +418,22 @@ test("the main branch keeps its name", async () => {
   const r = await go(newProject(), dir, ["git", "merge-base", "HEAD", "origin/master"]);
   expect(r.stdout.trim()).toBe(sh(dir, "git", "rev-parse", "HEAD"));
 });
+
+test("--out of the whole folder leaves the base's packages and an install's alone", async () => {
+  const p = await projectWithBase();
+  const make = lines(
+    "echo new > made",
+    "mkdir -p dist && echo built > dist/app.js",
+    "echo x > node_modules/by-the-command",
+  );
+  const want = { [`${p.dir}/made`]: "new\n", [`${p.dir}/dist/app.js`]: "built\n" };
+  expect((await go(p.project, p.dir, make, { spec: SPEC, depsKey: p.info.depsKey, out: [p.dir] })).files).toEqual(want);
+  expect((await go(p.project, p.dir, make, { spec: SPEC, depsKey: "another", out: [p.dir] })).files).toEqual(want);
+  // Asked for by name, they are wanted.
+  const named = {
+    spec: SPEC,
+    depsKey: p.info.depsKey,
+    out: [`${p.dir}/node_modules/installed`, `${p.dir}/node_modules/by-the-command`],
+  };
+  expect(Object.keys((await go(p.project, p.dir, make, named)).files).length).toBe(2);
+});

@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { chmod, stat } from "node:fs/promises";
+import { chmod, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { sh, tempDir, tempRepo, write } from "../fixtures.ts";
 import { type Machine, startMachine } from "./machine.ts";
@@ -244,4 +244,23 @@ test("--with a project's folder honours that project's excludes", async () => {
   const r = await heatpipe(dir, ["run", "--with", other, "--", "sh", "-c", `ls ${other} ${other}/tools`]);
   expect(r.stdout).toContain("y.js");
   expect(r.stdout).not.toContain("dump.json");
+});
+
+test("one Ctrl-C while results are coming back stops at once and leaves no half files", async () => {
+  const dir = path.join(scratch, "stop");
+  await write(dir, { "a.txt": "a\n" });
+  const make = "head -c 1500000000 /dev/zero > big.bin";
+  const proc = Bun.spawn(["bun", CLI, "run", "--out", "big.bin", "--", "sh", "-c", make], {
+    cwd: dir,
+    env: { ...process.env, ...env },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const half = async () => (await readdir(dir)).some((f) => f.startsWith(".heatpipe-"));
+  while (!(await half())) await Bun.sleep(5);
+  const start = Date.now();
+  proc.kill("SIGINT");
+  expect(await proc.exited).toBe(130);
+  expect(Date.now() - start).toBeLessThan(1500);
+  expect(await readdir(dir)).toEqual(["a.txt"]);
 });

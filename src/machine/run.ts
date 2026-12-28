@@ -81,27 +81,32 @@ export async function runRequest(
     const ms = performance.now() - start;
     if (!(await Bun.file(path.join(scratch, "entered")).exists()))
       throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
-    const sent = [layer!, ...others].map((l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: l }));
+    const sent = [layer!, ...others].map(
+      (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
+    );
     // The innermost folder that holds a path is the one it is about.
     const places = [
       ...sent.sort((a, b) => b.laptop.length - a.laptop.length),
       { laptop: "/tmp", here: path.join(scratch, "tmp") },
     ];
     const same = new Map<Place, Promise<Set<string>>>();
-    for (const file of req.out) await sendBack(file, places, same, send);
+    const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
+    for (const file of req.out) await sendBack(file, places, same, packages, send);
     await send({ t: "exit", code, signal, ms });
   } finally {
     await dropRunDir(dir);
   }
 }
 
-type Place = { laptop: string; here: string; layer?: Layer };
+type Place = { laptop: string; here: string; layer?: Layer & { isProject: boolean } };
 
 /** Sends a file or everything in a folder, but for what the command left as it was sent: the laptop has that, perhaps newer. */
 async function sendBack(
   file: string,
   places: Place[],
   same: Map<Place, Promise<Set<string>>>,
+  /** Skipped inside a folder: the base or an install put them there, not the command. Asked for by name they do come. */
+  packages: Bun.Glob[],
   send: Send,
 ): Promise<void> {
   const place = places.find((p) => file === p.laptop || file.startsWith(`${p.laptop}/`));
@@ -117,7 +122,10 @@ async function sendBack(
   }
   if (!s) return missing();
   if (s.isDirectory()) {
-    for (const name of (await readdir(here)).sort()) await sendBack(path.join(file, name), places, same, send);
+    for (const name of (await readdir(here)).sort()) {
+      if (place.layer?.isProject && packages.some((g) => g.match(path.join(rel, name)))) continue;
+      await sendBack(path.join(file, name), places, same, packages, send);
+    }
   } else if (s.isSymbolicLink()) {
     await send({ t: "file", path: file, kind: "link", mode: 0 }, Buffer.from(await readlink(here)));
   } else if (s.isFile()) {

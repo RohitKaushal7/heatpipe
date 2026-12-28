@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { chmod, lstat, mkdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gitList } from "../shared/git.ts";
@@ -28,7 +29,9 @@ export function receiver(asked: string[], sent: Snapshot[], began: number) {
     return s.mtimeMs >= began;
   };
 
+  let dropped = false;
   const put = async (f: Returned): Promise<void> => {
+    if (dropped) return;
     const top = tops.find((a) => f.path === a || f.path.startsWith(`${a}/`));
     if (!top || path.normalize(f.path) !== f.path)
       throw new Error(`the machine sent ${f.path}, which you didn't ask for`);
@@ -44,7 +47,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number) {
       if (f.kind === "link") await symlink(Buffer.from(f.bytes).toString(), part);
       else await writeFile(part, f.bytes, { flag: "wx" });
       parts.set(f.path, part);
-    } else await writeFile(part, f.bytes, { flag: "a" });
+    } else await writeFile(part, f.bytes, { flag: constants.O_WRONLY | constants.O_APPEND }); // (never makes it anew)
     if (f.more) return;
     parts.delete(f.path);
     if (f.kind !== "link") await chmod(part, f.mode & 0o777);
@@ -53,8 +56,9 @@ export function receiver(asked: string[], sent: Snapshot[], began: number) {
     await rename(part, beside);
     notes.push(`${f.path} changed here during the run, so it was kept. The run's version is ${path.basename(beside)}.`);
   };
-  /** Removes what never became whole. */
+  /** Removes what never became whole. Nothing is written after this. */
   const drop = async () => {
+    dropped = true;
     for (const p of parts.values()) await rm(p, { force: true });
   };
   return { put, notes, drop };

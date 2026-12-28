@@ -142,6 +142,7 @@ async function runCommand(args: string[]): Promise<number> {
       p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])),
     );
     if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
+    let returning = false;
     const job = runOn(
       c,
       {
@@ -159,18 +160,30 @@ async function runCommand(args: string[]): Promise<number> {
         out: (n, bytes) => write(streams[n - 1]!, rewrite[n - 1]?.push(bytes) ?? bytes),
         log: (line) => say(`heatpipe: ${line}`),
         async file(f) {
+          returning = true;
           if (f.kind === "missing") say(`heatpipe: ${f.path} wasn't there when the command ended`);
           else await back.put(f);
         },
         stdin: Bun.stdin.stream(),
       },
     );
+    // The first Ctrl-C is the command's, to end in its own way. When it has ended and only results are on their way, or when it
+    // is asked again and again, heatpipe stops itself, which takes whatever still runs with it.
     let presses = 0;
+    const stop = async (code: number) => {
+      await back.drop();
+      process.exit(code);
+    };
     process.on("SIGINT", () => {
-      if (++presses > 2) process.exit(130); // (which takes the command with it)
-      job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
+      if (returning || ++presses > 2) void stop(130);
+      else job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
     });
-    process.on("SIGTERM", () => job.signal("SIGTERM"));
+    let asked = false;
+    process.on("SIGTERM", () => {
+      if (returning || asked) void stop(143);
+      asked = true;
+      job.signal("SIGTERM");
+    });
     const { code, ms } = await job.done.finally(back.drop);
     for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
     for (const n of back.notes) say(`heatpipe: ${n}`);
