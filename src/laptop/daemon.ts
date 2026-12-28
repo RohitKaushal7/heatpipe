@@ -13,6 +13,7 @@ import { processStart } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
+import { watchSleep } from "./sleep.ts";
 import { readToken } from "./token.ts";
 import { fresh } from "./userdata.ts";
 import { version } from "./version.ts";
@@ -279,6 +280,12 @@ export async function runDaemon(): Promise<void> {
       if (account) await (await keeperFor(account)).tick();
     }
   };
+  /** Deletes what nobody uses, while there is still a network. */
+  const leaving = async () => {
+    const all = await Promise.all([...keepers.values()].map((k) => k.catch(() => null)));
+    await Promise.all(all.map((k) => k?.leaving()));
+  };
+  let sleeping: ReturnType<typeof watchSleep> | null = null;
   let tending = false;
   let complained = "";
   const clock = setInterval(() => {
@@ -294,16 +301,24 @@ export async function runDaemon(): Promise<void> {
           tending = false;
         });
     }
-    const idle = commands.size === 0 && db.openRuns().length === 0 && db.machines().length === 0;
+    const up = db.machines().length > 0;
+    if (up && !sleeping) sleeping = watchSleep({ leaving, back: () => {} });
+    if (!up && sleeping) {
+      sleeping.stop();
+      sleeping = null;
+    }
+    const idle = commands.size === 0 && db.openRuns().length === 0 && !up;
     if (idle && performance.now() - usedAt > times().alone) stop();
   }, 500);
   function stop(): void {
     clearInterval(clock);
+    sleeping?.stop();
     server.stop();
     for (const c of contacts.values()) c.stop();
     for (const k of keepers.values()) void k.then((x) => x.stop()).catch(() => {});
     ended.resolve();
   }
-  process.on("SIGTERM", stop);
+  // systemd says so at logout and shutdown.
+  process.on("SIGTERM", () => void Promise.race([leaving().catch(console.error), Bun.sleep(3000)]).then(stop));
   await ended.promise;
 }

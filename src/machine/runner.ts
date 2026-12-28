@@ -76,14 +76,15 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
   const mine = () => (run?.isFollowedBy(w) ? run : null); // (a later connection may have taken the run over)
   try {
     for await (const { msg, body } of w.frames()) {
-      laptop.heardAt = performance.now();
+      if (msg.t !== "how") laptop.heardAt = performance.now();
       try {
         if (msg.t === "here") {
           const { idle, lost, watcher, busy } = msg;
           Object.assign(laptop, { idle, lost, watcher });
           if (busy) runs.used();
           await w.send({ t: "use", use: await use() });
-        } else if (msg.t === "close") {
+        } else if (msg.t === "how") await w.send({ t: "use", use: await use() });
+        else if (msg.t === "close") {
           if (!runs.inUse && !isBuilding()) runs.closing = true;
           await w.send({ t: "closed", ok: runs.closing });
         } else if (msg.t === "reopen") runs.closing = false;

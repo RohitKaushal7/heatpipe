@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { buildBase } from "./commands/base.ts";
+import { checkCommand } from "./commands/check.ts";
 import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { runCommand } from "./commands/run.ts";
@@ -34,6 +35,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "run") return runCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
+  if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);
   if (first === "--help" || first === "-h" || first === "help") {

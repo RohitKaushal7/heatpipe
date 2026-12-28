@@ -1,41 +1,28 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type DropletHost, type FakeCloud, fakeCloud } from "../cloud/fake.ts";
+import type { DropletHost } from "../cloud/fake.ts";
 import { write } from "../fixtures.ts";
-import { dockerDroplets, UBUNTU, UBUNTU_READY } from "./droplets.ts";
-import { closeLaptops, laptop, repo } from "./laptop.ts";
+import { closeCloudy, cloudy } from "./cloudy.ts";
+import { dockerDroplets, UBUNTU } from "./droplets.ts";
 
 let host: DropletHost;
 beforeAll(async () => {
   host = await dockerDroplets();
 }, 300_000);
-const fakes: FakeCloud[] = [];
 // (not after each: they run at the same time)
 afterAll(async () => {
-  await closeLaptops();
-  for (const f of fakes) f.stop();
+  await closeCloudy();
   await host?.removeAll();
 });
 
-const CONFIG = `[accounts.work]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["acme"]\n`;
-/** A laptop with a cloud account, whose machines are containers. */
-async function start(o: { times?: Record<string, number>; config?: string; image?: string; token?: string } = {}) {
-  const fake = fakeCloud({ host });
-  fakes.push(fake);
-  const env = { HEATPIPE_DO_API: fake.url, HEATPIPE_PLAIN_IMAGE: o.image ?? UBUNTU_READY };
-  const l = await laptop({ config: o.config ?? CONFIG, times: o.times, env });
-  await mkdir(path.join(l.state, "tokens"), { mode: 0o700 });
-  if (o.token !== "") await writeFile(path.join(l.state, "tokens", "work"), o.token ?? fake.token, { mode: 0o600 });
-  return { fake, l, dir: await repo(), names: () => [...fake.machines.values()].map((m) => m.name) };
-}
+const start = (o: Parameters<typeof cloudy>[1] = {}) => cloudy(host, o);
 const until = async (what: () => boolean | Promise<boolean>, ms = 15_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) if (await what()) return true;
   return false;
 };
 
 test.concurrent("heatpipe run on nothing: a machine is made, the right files are there, and it is gone afterwards", async () => {
-  const s = await start({ config: `${CONFIG}idle_minutes = 1\n`, times: { here: 300, minute: 5000 } });
+  const s = await start({ more: "idle_minutes = 1\n", times: { here: 300, minute: 5000 } });
   await write(s.dir, { "a.txt": "edited\n" });
   const r = await s.l.heatpipe(s.dir, ["run", "--", "cat", "a.txt"]);
   expect([r.code, r.stdout]).toEqual([0, "edited\n"]);

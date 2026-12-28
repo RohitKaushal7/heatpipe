@@ -1,4 +1,4 @@
-import { openSync, statSync, truncateSync } from "node:fs";
+import { openSync, realpathSync, statSync, truncateSync } from "node:fs";
 import path from "node:path";
 import { times } from "../shared/times.ts";
 import { connectWire, type Wire } from "../shared/wire.ts";
@@ -9,6 +9,7 @@ import type { FromDaemon, Need, ToDaemon } from "./messages.ts";
 import { stateRoot } from "./places.ts";
 import { processStart } from "./process.ts";
 import { type Dial, GoneError } from "./run.ts";
+import { startService } from "./service.ts";
 import { ownCommand, version } from "./version.ts";
 
 type Talk = { wire: Wire<FromDaemon, ToDaemon>; hear(): Promise<FromDaemon | null> };
@@ -30,7 +31,7 @@ export async function askDaemon(): Promise<Talk> {
         if (d && processStart(d.pid) === d.start) process.kill(d.pid, "SIGKILL");
       }
     } else if (!started) {
-      startDaemon();
+      if (!(await throughSystemd())) startDaemon();
       started = true;
     }
     if (performance.now() - start > 10_000 + times().answer)
@@ -40,6 +41,14 @@ export async function askDaemon(): Promise<Talk> {
   }
 }
 const logFile = () => path.join(stateRoot(), "daemon.log");
+
+/** Where `init` installed the service. Not for a heatpipe that was told to keep its things elsewhere, as in tests. */
+async function throughSystemd(): Promise<boolean> {
+  const elsewhere = ["HEATPIPE_STATE", "HEATPIPE_CONFIG", "HEATPIPE_SOCKETS"].some((k) => process.env[k]);
+  const program = Bun.which("heatpipe");
+  if (elsewhere || !program || realpathSync(program) !== realpathSync(process.execPath)) return false;
+  return startService(program);
+}
 
 function startDaemon(): void {
   openDb(stateRoot()); // (makes the folder)

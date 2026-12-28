@@ -108,6 +108,8 @@ export type ToMachine =
   /** The daemon says this every few seconds; without it the machine takes the laptop for gone. `busy`: a command is there that
    * the machine doesn't know of yet. The rest is what to do alone: go after `idle`, hold results for `lost`, both in ms. */
   | { t: "here"; busy: boolean; idle: number; lost: number; watcher: boolean }
+  /** What are you doing? Answered as `here` is, but it doesn't count as the laptop's word that it is there. */
+  | { t: "how" }
   /** Take nothing new, if nothing is going on. */
   | { t: "close" }
   | { t: "reopen" }
