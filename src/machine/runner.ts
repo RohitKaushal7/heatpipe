@@ -12,12 +12,14 @@ import { openStore } from "./store.ts";
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
 
 const runs = new Runs();
+/** Tells this process from the next one. */
+const runner = crypto.randomUUID().slice(0, 8);
 
 async function open(msg: Extract<ToMachine, { t: "open" }>): Promise<Place & { hello: ToLaptop }> {
   const project = projectDirs(msg.project.key, msg.project.name);
   const store = await openStore(path.join(project.dir, "store.git"));
   const [base, have] = await Promise.all([currentBase(project), store.have()]);
-  return { project, store, base, hello: { t: "hello", have, base } };
+  return { project, store, base, hello: { t: "hello", runner, have, base } };
 }
 
 /** One connection, until it ends. */
@@ -40,7 +42,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           run.follow(w, 0);
         } else if (msg.t === "attach") {
           run = runs.get(msg.id);
-          if (!run) await w.send({ t: "unknown", id: msg.id });
+          if (!run) await w.send({ t: "unknown", id: msg.id, runner });
           else {
             run.leave(w);
             await w.send({ t: "attached", stdin: run.stdinGot });
@@ -53,7 +55,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           if (run) mine()?.signal(msg.name);
           else for (const r of building) r.signal(msg.name);
         } else if (msg.t === "fetch") {
-          await mine()?.sendFiles(msg.skip, w);
+          await mine()?.sendFiles({ skip: new Set(msg.skip), part: msg.part }, w);
           await w.send({ t: "sent" });
         } else if (msg.t === "done") {
           if (mine()) void runs.drop(run!.id).catch(console.error);

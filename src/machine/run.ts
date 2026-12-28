@@ -9,14 +9,17 @@ import { type Layer, openLayer, untouched } from "./layer.ts";
 import type { Store } from "./store.ts";
 
 type Send = (msg: ToLaptop, body?: Uint8Array) => Promise<void>;
+/** What the laptop has already: whole files, and the first part of one. */
+export type Known = { skip: Set<string>; part?: { path: string; at: number } };
 /** A command that has ended. Its folder is still there, for what is to come back. */
 export type Ran = {
   ended: { code: number; signal: string | null; ms: number };
-  sendFiles(skip: Set<string>, send: Send): Promise<void>;
+  sendFiles(known: Known, send: Send): Promise<void>;
 };
 export class InstallError extends Error {}
 
-const FILE_PART = 8 * 1024 * 1024;
+/** Small, because a frame that a breaking connection cuts off has to be sent again from its start. */
+const FILE_PART = 256 * 1024;
 
 /** One run in its folder `dir`, up to the command's end. `onStart` hands over each process as it starts, so the caller can pass
  * on stdin and signals. */
@@ -98,8 +101,8 @@ export async function runRequest(
   const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
   return {
     ended: { code, signal, ms },
-    async sendFiles(skip, send) {
-      for (const file of req.out) await sendBack(file, places, same, packages, skip, send);
+    async sendFiles(known, send) {
+      for (const file of req.out) await sendBack(file, places, same, packages, known, send);
     },
   };
 }
@@ -113,11 +116,10 @@ async function sendBack(
   same: Map<Place, Promise<Set<string>>>,
   /** Skipped inside a folder: the base or an install put them there, not the command. Asked for by name they do come. */
   packages: Bun.Glob[],
-  /** What the laptop has already. */
-  skip: Set<string>,
+  known: Known,
   send: Send,
 ): Promise<void> {
-  if (skip.has(file)) return;
+  if (known.skip.has(file)) return;
   const place = places.find((p) => file === p.laptop || file.startsWith(`${p.laptop}/`));
   const missing = () => send({ t: "file", path: file, kind: "missing", mode: 0 });
   if (!place) return missing();
@@ -133,7 +135,7 @@ async function sendBack(
   if (s.isDirectory()) {
     for (const name of (await readdir(here)).sort()) {
       if (place.layer?.isProject && packages.some((g) => g.match(path.join(rel, name)))) continue;
-      await sendBack(path.join(file, name), places, same, packages, skip, send);
+      await sendBack(path.join(file, name), places, same, packages, known, send);
     }
   } else if (s.isSymbolicLink()) {
     await send({ t: "file", path: file, kind: "link", mode: 0 }, Buffer.from(await readlink(here)));
@@ -141,7 +143,7 @@ async function sendBack(
     const mode = s.mode & 0o777;
     const handle = await open(here);
     try {
-      for (let at = 0; ; ) {
+      for (let at = known.part?.path === file ? known.part.at : 0; ; ) {
         const part = Buffer.allocUnsafe(Math.min(FILE_PART, Math.max(s.size - at, 0)));
         const { bytesRead } = await handle.read(part, 0, part.length, at);
         at += bytesRead;

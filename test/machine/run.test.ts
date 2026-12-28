@@ -31,7 +31,7 @@ async function go(project: Project, dir: string, argv: string[], o: Extra = {}) 
     const { withs, stdin, stream, during, ...rest } = o;
     const snapshot = await takeSnapshot(dir, { stateRoot });
     const run = runOn(
-      async () => c,
+      { first: async () => c, again: () => Promise.reject(new Error("the link broke")) },
       {
         maxMs: 3_600_000,
         env: {},
@@ -53,6 +53,8 @@ async function go(project: Project, dir: string, argv: string[], o: Extra = {}) 
             f.kind === "missing" ? "(missing)" : (got.files[f.path] ?? "") + Buffer.from(f.bytes).toString();
         },
         stdin: stream ?? (stdin ? new Response(stdin).body! : null),
+        lost() {},
+        back() {},
       },
     );
     during?.(c, run.signal);
@@ -379,9 +381,9 @@ test("a run that can't be set up is heatpipe's failure, not the command's", asyn
   await write(dir, { deep: "a file now\n" });
   const c = await link(m, newProject());
   const snapshot = { ...(await takeSnapshot(dir, { stateRoot })), cwd: "deep" }; // as if the folder went away meanwhile
-  const io = { out() {}, log() {}, file() {}, stdin: null };
+  const io = { out() {}, log() {}, file() {}, stdin: null, lost() {}, back() {} };
   const r = { snapshot, withs: [], argv: ["true"], env: {}, out: [], spec: null, depsKey: null, maxMs: 60_000 };
-  const run = runOn(async () => c, r, io);
+  const run = runOn({ first: async () => c, again: () => Promise.reject(new Error("the link broke")) }, r, io);
   await expect(run.done).rejects.toThrow("couldn't prepare");
   c.close();
 });

@@ -8,7 +8,7 @@ export type Link = {
   close(): void;
 };
 /** One that is about a project, and knows what the machine has of it. */
-export type ProjectLink = Link & { hello: Hello };
+export type ProjectLink = Link & { hello: Hello; project: { key: string; name: string } };
 /** The connection isn't there or broke. The machine may be fine. */
 export class LinkLostError extends Error {}
 
@@ -27,7 +27,7 @@ export async function openProject(socket: string, project: { key: string; name: 
   const first = await link.frames.next();
   if (first.done) throw new LinkLostError("the machine's runner didn't answer");
   const { msg } = first.value;
-  if (msg.t === "hello") return { ...link, hello: msg };
+  if (msg.t === "hello") return { ...link, hello: msg, project: { key, name } };
   link.close();
   throw new Error(msg.t === "error" ? msg.message : `expected a hello from the runner, but got ${msg.t}`);
 }

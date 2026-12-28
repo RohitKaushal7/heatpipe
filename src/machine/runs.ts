@@ -6,7 +6,7 @@ import type { ProjectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { dropRunDir, MismatchError, RUNS } from "./layer.ts";
-import { InstallError, type Ran, runRequest } from "./run.ts";
+import { InstallError, type Known, type Ran, runRequest } from "./run.ts";
 import type { Store } from "./store.ts";
 
 type Laptop = Pick<Wire<unknown, ToLaptop>, "send" | "raw">;
@@ -118,10 +118,10 @@ export class Run {
     else this.#early.push((r) => r.signal(name));
   }
 
-  sendFiles(skip: string[], laptop: Laptop): Promise<void> {
-    return this.#ran
-      ? this.#ran.sendFiles(new Set(skip), async (m, b) => void (await laptop.send(m, b)))
-      : Promise.resolve();
+  async sendFiles(known: Known, laptop: Laptop): Promise<void> {
+    await this.#ran?.sendFiles(known, async (m, b) => {
+      if (!(await laptop.send(m, b))) throw new Error("the laptop left");
+    });
   }
 
   /** Stops it if it is still going, and removes everything it left. */

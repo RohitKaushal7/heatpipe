@@ -53,7 +53,8 @@ export type RunRequest = {
 };
 
 export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "internal";
-export type Hello = { t: "hello"; have: Have; base: BaseInfo | null };
+/** `runner` names the process that answers. One that was started again knows nothing of the runs before it. */
+export type Hello = { t: "hello"; runner: string; have: Have; base: BaseInfo | null };
 export type ToLaptop =
   | Hello
   | { t: "log"; line: string }
@@ -65,7 +66,7 @@ export type ToLaptop =
   /** To `attach`: how much of stdin has arrived here. The laptop goes on from there. */
   | { t: "attached"; stdin: number }
   /** To `attach`: there is no such run here. */
-  | { t: "unknown"; id: string }
+  | { t: "unknown"; id: string; runner: string }
   /** How much of its stdin the command has taken so far. The laptop stays only a little ahead of it. */
   | { t: "stdinOk"; taken: number }
   /** Something to bring back. A file's body may come in several frames, the last without `more`. */
@@ -78,8 +79,9 @@ export type ToMachine =
   /** `from`: how many bytes of the journal the laptop has. */
   | { t: "attach"; id: string; from: number }
   | { t: "got"; to: number }
-  /** Sends what the run was asked to bring back, but for the files that have arrived already. */
-  | { t: "fetch"; skip: string[] }
+  /** Sends what the run was asked to bring back, but for the files that have arrived already. One that broke off goes on from
+   * byte `at`. */
+  | { t: "fetch"; skip: string[]; part?: { path: string; at: number } }
   | { t: "done" }
   | { t: "cancel"; id: string }
   | { t: "buildBase"; req: BaseRequest }

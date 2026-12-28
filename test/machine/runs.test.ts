@@ -128,7 +128,7 @@ test("the result is there until the laptop is done with it, then everything goes
   await again.wire.send({ t: "done" });
   await wait(() => m.sh(`ls -d ${run.dir} 2>/dev/null | wc -l; grep -c ${run.dir} /proc/mounts || true`), "0\n0");
   await again.wire.send({ t: "attach", id: run.id, from: 0 });
-  expect((await again.frames.next()).value!.msg).toEqual({ t: "unknown", id: run.id });
+  expect((await again.frames.next()).value!.msg).toMatchObject({ t: "unknown", id: run.id });
   again.close();
 });
 
@@ -142,7 +142,7 @@ test("a killed runner comes back by itself, has cleared what its runs left, and 
   const second = await link(m, project);
   await wait(() => sleepers(4033), "0");
   await second.wire.send({ t: "attach", id: run.id, from: 0 });
-  expect((await second.frames.next()).value!.msg).toEqual({ t: "unknown", id: run.id });
+  expect((await second.frames.next()).value!.msg).toMatchObject({ t: "unknown", id: run.id });
   await wait(
     () => m.sh("ls /var/lib/heatpipe/runs | wc -l; grep -c /var/lib/heatpipe/runs /proc/mounts || true"),
     "0\n0",

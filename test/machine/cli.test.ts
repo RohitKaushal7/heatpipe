@@ -15,7 +15,7 @@ beforeAll(async () => {
     "config.toml": `[accounts.work]\nhost = "${m.host}"\nssh_config = "${m.sshConfig}"\nowners = ["acme"]\nfolders = ["${scratch}"]\n`,
     "projects/app.toml": `repo = "github.com/acme/app"\nenv = ["PASS_ME"]\nexclude = ["/dump.json"]\n[base]\ninstall = "mkdir -p node_modules; echo installed > node_modules/i"\npackages = ["node_modules"]\n`,
   });
-  env = { HEATPIPE_CONFIG: config, HEATPIPE_STATE: await tempDir() };
+  env = { HEATPIPE_CONFIG: config, HEATPIPE_STATE: await tempDir(), HEATPIPE_SOCKETS: path.join(await tempDir(), "s") };
 }, 300_000);
 
 async function heatpipe(
@@ -263,4 +263,92 @@ test("one Ctrl-C while results are coming back stops at once and leaves no half 
   expect(await proc.exited).toBe(130);
   expect(Date.now() - start).toBeLessThan(1500);
   expect(await readdir(dir)).toEqual(["a.txt"]);
+});
+
+/** A run that has printed "up", and what its ssh connection can be found by. */
+async function started(o: { env?: Record<string, string>; script: string; dir?: string }) {
+  const dir = o.dir ?? (await repo({ "a.txt": "a\n" }));
+  const sockets = path.join(await tempDir(), "s");
+  const proc = Bun.spawn(["bun", CLI, "run", "--", "sh", "-c", o.script], {
+    cwd: dir,
+    env: { ...process.env, ...env, HEATPIPE_SOCKETS: sockets, ...o.env },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const stderr = new Response(proc.stderr).text();
+  const reader = proc.stdout.getReader();
+  let stdout = "";
+  const until = async (text: string) => {
+    while (!stdout.includes(text)) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`it ended before "${text}": ${stdout}`);
+      stdout += Buffer.from(value).toString();
+    }
+  };
+  const rest = async () => {
+    for (let r = await reader.read(); !r.done; r = await reader.read()) stdout += Buffer.from(r.value).toString();
+    return { code: await proc.exited, stdout, stderr: await stderr };
+  };
+  await until("up\n");
+  return { proc, rest, until, cut: () => Bun.spawnSync(["pkill", "-9", "-f", "--", `-L ${sockets}/`]).exitCode };
+}
+
+test("the ssh connection dies during a run: the command goes on where it was, and nothing is missing", async () => {
+  const r = await started({ script: "echo up; for i in 1 2 3 4 5 6 7 8; do sleep 0.2; echo $i; done; exit 3" });
+  await r.until("2\n");
+  expect(r.cut()).toBe(0);
+  const end = await r.rest();
+  expect(end).toMatchObject({ code: 3, stdout: "up\n1\n2\n3\n4\n5\n6\n7\n8\n" });
+  expect(end.stderr).not.toContain("error");
+});
+
+test("a longer loss is said once, and so is the return", async () => {
+  const config = await tempDir({ ssh: await Bun.file(m.sshConfig).text() });
+  const accounts = `[accounts.work]\nhost = "${m.host}"\nssh_config = "${config}/ssh"\nowners = ["acme"]\n`;
+  await write(config, { "config.toml": accounts });
+  const r = await started({ env: { HEATPIPE_CONFIG: config }, script: "echo up; sleep 3; echo done" });
+  await write(config, {
+    ssh: (await Bun.file(m.sshConfig).text()).replace(/HostName \S+/, "HostName 127.0.0.1\n  Port 9"),
+  });
+  r.cut();
+  await Bun.sleep(2500);
+  await write(config, { ssh: await Bun.file(m.sshConfig).text() });
+  const { stdout, stderr, code } = await r.rest();
+  expect([code, stdout]).toEqual([0, "up\ndone\n"]);
+  expect(stderr.match(/connection to the machine is gone/g)?.length).toBe(1);
+  expect(stderr.match(/connected again/g)?.length).toBe(1);
+});
+
+test("when it stays away for longer than the machine waits, the command ends with 125 and says why", async () => {
+  const config = await tempDir({ ssh: await Bun.file(m.sshConfig).text() });
+  const accounts = `[accounts.work]\nhost = "${m.host}"\nssh_config = "${config}/ssh"\nowners = ["acme"]\n`;
+  await write(config, { "config.toml": accounts });
+  const times = { HEATPIPE_CONFIG: config, HEATPIPE_TIMES: JSON.stringify({ lost: 1500 }) };
+  const r = await started({ env: times, script: "echo up; sleep 5" });
+  await write(config, {
+    ssh: (await Bun.file(m.sshConfig).text()).replace(/HostName \S+/, "HostName 127.0.0.1\n  Port 9"),
+  });
+  r.cut();
+  const { stderr, code } = await r.rest();
+  expect(code).toBe(125);
+  expect(stderr).toContain(
+    "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
+  );
+});
+
+test("Ctrl-C while the connection is away ends the command here at once", async () => {
+  const config = await tempDir({ ssh: await Bun.file(m.sshConfig).text() });
+  const accounts = `[accounts.work]\nhost = "${m.host}"\nssh_config = "${config}/ssh"\nowners = ["acme"]\n`;
+  await write(config, { "config.toml": accounts });
+  const r = await started({ env: { HEATPIPE_CONFIG: config }, script: "echo up; sleep 5" });
+  await write(config, {
+    ssh: (await Bun.file(m.sshConfig).text()).replace(/HostName \S+/, "HostName 127.0.0.1\n  Port 9"),
+  });
+  r.cut();
+  await Bun.sleep(500);
+  const start = Date.now();
+  r.proc.kill("SIGINT");
+  expect((await r.rest()).code).toBe(130);
+  expect(Date.now() - start).toBeLessThan(1000);
 });

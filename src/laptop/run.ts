@@ -1,5 +1,5 @@
-import type { BaseSpec, RunRequest, SentFolder } from "../shared/protocol.ts";
-import type { Link, ProjectLink } from "./link.ts";
+import type { BaseSpec, RunRequest, SentFolder, ToMachine } from "../shared/protocol.ts";
+import { type Link, LinkLostError, type ProjectLink } from "./link.ts";
 import type { Have } from "./pack.ts";
 import { makePack } from "./pack.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -31,7 +31,22 @@ export type RunIo = {
   log(line: string): void;
   file(f: Returned): void | Promise<void>;
   stdin: ReadableStream<Uint8Array> | null;
+  /** The connection broke; the run goes on. */
+  lost(): void;
+  back(): void;
 };
+/** How to reach the machine. `again` is asked after every loss, with when it began (as performance.now() counts, which stands
+ * still while the laptop sleeps). It takes as long as it takes, and gives up with a GoneError. */
+export type Dial = { first(): Promise<ProjectLink>; again(since: number): Promise<Link> };
+
+/** The machine, or what it knew of the run, is no more. */
+export class GoneError extends Error {
+  constructor(
+    message = "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
+  ) {
+    super(message);
+  }
+}
 export type Timing = { pack: number; packBytes: number; apply: number; verify: number; command: number; wait: number };
 export type Ended = { code: number; signal: string | null; ms: Timing };
 
@@ -59,64 +74,146 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
 }
 
 const newId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(3))).toString("hex");
-/** The laptop confirms what it has this often, and at the end. */
+/** The laptop confirms what it has this often. */
 const CONFIRM = 4_000_000;
 
-/** Sends the folders and the command, passes on what comes back, then fetches the results. */
+/** Sends the folders and the command, passes on what comes back, then fetches the results. It all happens once, over as many
+ * connections as it takes. */
 export function runOn(
-  dial: () => Promise<ProjectLink>,
+  dial: Dial,
   r: RunOn,
   io: RunIo,
 ): { id: string; done: Promise<Ended>; signal(n: "SIGINT" | "SIGTERM"): void } {
   const id = newId();
+  const input = new Input(io.stdin);
+  let link: Link | null = null;
   let ended = false;
-  let link: ProjectLink | null = null;
-  const waiting: ("SIGINT" | "SIGTERM")[] = []; // (signals from before there was a link)
-  const done = (async () => {
-    const start = performance.now();
-    link = await dial();
-    const { wire, frames } = link;
-    const { req, body } = await packRun(r, link.hello.have);
-    await wire.send({ t: "run", id, req }, body);
-    const sent = performance.now();
-    for (const name of waiting.splice(0)) await wire.send({ t: "signal", name });
-    let taken: (total: number) => void = () => {};
-    if (io.stdin) taken = passStdin(link, io.stdin, () => ended);
-    else await wire.send({ t: "stdinEnd" });
+  const signals: ("SIGINT" | "SIGTERM")[] = []; // (given while there was no connection)
 
-    let started = { at: sent, apply: 0, verify: 0 };
-    let at = 0;
-    let confirmed = 0;
-    for await (const { msg, body, bytes } of frames) {
+  // What the machine has of us, and we of it.
+  let runner = "";
+  let request: { req: RunRequest; body: Uint8Array } | null = null; // until it is known to have arrived
+  let packBytes = 0;
+  let at = 0;
+  let confirmed = 0;
+  let exit: { code: number; signal: string | null; ms: number } | null = null;
+  const files = new Set<string>();
+  let part: { path: string; at: number } | undefined;
+
+  const start = performance.now();
+  let sent = 0;
+  let started = { at: 0, apply: 0, verify: 0 };
+
+  const tell = async (l: Link, msg: ToMachine, body?: Uint8Array) => {
+    if (!(await l.wire.send(msg, body))) throw new LinkLostError("the connection broke");
+  };
+  const hear = async (l: Link) => {
+    const next = await l.frames.next();
+    if (next.done) throw new LinkLostError("the connection broke");
+    return next.value;
+  };
+  const sendRun = async (l: Link) => {
+    await tell(l, { t: "run", id, req: request!.req }, request!.body);
+    sent ||= performance.now();
+    started.at ||= sent;
+  };
+
+  /** Finds the run again on a new connection. */
+  const attach = async (l: Link): Promise<number> => {
+    await tell(l, { t: "attach", id, from: at });
+    const { msg } = await hear(l);
+    if (msg.t === "attached") return msg.stdin;
+    if (msg.t !== "unknown") throw new Error(msg.t === "error" ? msg.message : `expected the run, but got ${msg.t}`);
+    // The same runner has never heard of it: then it never arrived, and nothing of it has run.
+    if (!request || msg.runner !== runner)
+      throw new GoneError("The machine's runner was started again, and your run was lost with it. Run it again.");
+    if (!project) throw new GoneError();
+    await tell(l, { t: "open", project });
+    const hello = (await hear(l)).msg;
+    if (hello.t !== "hello") throw new Error(hello.t === "error" ? hello.message : `expected a hello, got ${hello.t}`);
+    await sendRun(l);
+    return 0;
+  };
+  let project: { key: string; name: string } | null = null;
+
+  /** From wherever things are to the end. */
+  const talk = async (l: Link): Promise<Ended> => {
+    while (!exit) {
+      const { msg, body, bytes } = await hear(l);
       if (msg.t === "stdinOk") {
-        taken(msg.taken);
+        input.taken(msg.taken);
         continue;
       }
+      request = null; // (it speaks of the run, so it has it)
       if (msg.t === "out") await io.out(msg.stream, body);
       else if (msg.t === "log") io.log(msg.line);
       else if (msg.t === "started") started = { at: performance.now(), ...msg.ms };
       else if (msg.t === "error") {
-        await wire.send({ t: "done" });
+        await l.wire.send({ t: "done" });
         throw new Error(msg.message);
-      } else if (msg.t === "exit") {
-        ended = true;
-        await fetchResults(link, r.out, io);
-        await wire.send({ t: "done" });
-        const { apply, verify } = started;
-        const pack = sent - start;
-        const packBytes = body.length;
-        const ms = { pack, packBytes, apply, verify, command: msg.ms, wait: started.at - sent };
-        return { code: msg.code, signal: msg.signal, ms };
-      }
+      } else if (msg.t === "exit") exit = msg;
       at += bytes;
       if (at - confirmed >= CONFIRM) {
         confirmed = at;
-        await wire.send({ t: "got", to: at });
+        await tell(l, { t: "got", to: at });
       }
     }
-    throw new Error("the machine went away before the command ended");
+    ended = true;
+    if (r.out.length > 0) {
+      await tell(l, { t: "fetch", skip: [...files], part });
+      for (;;) {
+        const { msg, body } = await hear(l);
+        if (msg.t === "sent") break;
+        if (msg.t === "error") throw new Error(msg.message);
+        if (msg.t !== "file") continue;
+        await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: body, more: msg.more });
+        if (msg.more) part = { path: msg.path, at: (part?.path === msg.path ? part.at : 0) + body.length };
+        else {
+          files.add(msg.path);
+          part = undefined;
+        }
+      }
+    }
+    await l.wire.send({ t: "done" });
+    const { apply, verify } = started;
+    const ms = { pack: sent - start, packBytes, apply, verify, command: exit.ms, wait: started.at - sent };
+    return { code: exit.code, signal: exit.signal, ms };
+  };
+
+  const done = (async () => {
+    const first = await dial.first();
+    ({ runner } = first.hello);
+    project = first.project;
+    request = await packRun(r, first.hello.have);
+    packBytes = request.body.length;
+    let l: Link = first;
+    let since = 0;
+    for (let again = false; ; again = true) {
+      try {
+        let stdin = 0;
+        if (again) {
+          l = await dial.again(since);
+          stdin = await attach(l);
+        } else await sendRun(l);
+        link = l;
+        if (again) io.back();
+        input.goOn(l, stdin);
+        for (const name of signals.splice(0)) await tell(l, { t: "signal", name });
+        return await talk(l);
+      } catch (e) {
+        if (!(e instanceof LinkLostError)) throw e;
+        const known = link !== null || !again;
+        link = null;
+        input.pause();
+        l.close();
+        if (!known) continue;
+        since = performance.now();
+        io.lost();
+      }
+    }
   })().finally(() => {
     ended = true;
+    input.stop();
   });
   return {
     id,
@@ -124,49 +221,84 @@ export function runOn(
     signal(name) {
       if (ended) return;
       if (link) void link.wire.send({ t: "signal", name });
-      else waiting.push(name);
+      else signals.push(name);
     },
   };
-}
-
-async function fetchResults(link: Link, out: string[], io: RunIo): Promise<void> {
-  if (out.length === 0) return;
-  await link.wire.send({ t: "fetch", skip: [] });
-  for await (const { msg, body } of link.frames) {
-    if (msg.t === "sent") return;
-    if (msg.t === "error") throw new Error(msg.message);
-    if (msg.t === "file")
-      await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: body, more: msg.more });
-  }
-  throw new Error("the machine went away before the results were back");
 }
 
 /** How far stdin may run ahead of the command, so that a command that doesn't read can't fill the memory on either side. */
 const AHEAD = 4_000_000;
 const PIECE = 256 * 1024;
 
-/** Passes stdin on. The answer is told whenever the machine says how much the command has taken so far. */
-function passStdin(link: Link, from: ReadableStream<Uint8Array>, ended: () => boolean): (total: number) => void {
-  let passed = 0;
-  let took = 0;
-  let wake: () => void = () => {};
-  void (async () => {
-    for await (const chunk of from) {
+/** Passes stdin on, in order and once, whatever happens to the connections. It keeps what the command hasn't taken yet: at most
+ * 4 MB, which a new connection may need again. */
+class Input {
+  #kept: Uint8Array[] = [];
+  /** Where the kept part begins and ends, counted from the start of stdin. */
+  #from = 0;
+  #to = 0;
+  #ended = false;
+  #link: Link | null = null;
+  #change = Promise.withResolvers<void>();
+  #stopped = false;
+
+  constructor(source: ReadableStream<Uint8Array> | null) {
+    if (source) void this.#read(source);
+    else this.#ended = true;
+  }
+  #changed(): void {
+    this.#change.resolve();
+    this.#change = Promise.withResolvers();
+  }
+  async #read(source: ReadableStream<Uint8Array>): Promise<void> {
+    for await (const chunk of source)
       for (let at = 0; at < chunk.length; at += PIECE) {
-        while (passed - took >= AHEAD)
-          await new Promise<void>((go) => {
-            wake = go;
-          });
-        if (ended()) return;
-        const piece = chunk.subarray(at, at + PIECE);
-        passed += piece.length;
-        await link.wire.send({ t: "stdin" }, piece);
+        while (this.#to - this.#from >= AHEAD && !this.#stopped) await this.#change.promise;
+        if (this.#stopped) return;
+        const piece = chunk.slice(at, at + PIECE);
+        this.#kept.push(piece);
+        this.#to += piece.length;
+        this.#changed();
       }
-    }
-    if (!ended()) await link.wire.send({ t: "stdinEnd" });
-  })();
-  return (total) => {
-    took = total;
-    wake();
-  };
+    this.#ended = true;
+    this.#changed();
+  }
+
+  /** From byte `at` on, over this connection. */
+  goOn(link: Link, at: number): void {
+    this.#link = link;
+    void (async () => {
+      const mine = () => this.#link === link && !this.#stopped;
+      for (let next = at; mine(); ) {
+        if (next < this.#to) {
+          let start = this.#from;
+          const piece = this.#kept.find((k) => {
+            const has = next < start + k.length;
+            if (!has) start += k.length;
+            return has;
+          })!;
+          const rest = piece.subarray(next - start);
+          next += rest.length;
+          if (!(await link.wire.send({ t: "stdin" }, rest))) return;
+        } else if (this.#ended) {
+          await link.wire.send({ t: "stdinEnd" });
+          return;
+        } else await this.#change.promise;
+      }
+    })();
+  }
+  pause(): void {
+    this.#link = null;
+    this.#changed();
+  }
+  /** The command has taken this much in all. */
+  taken(total: number): void {
+    while (this.#kept.length > 0 && this.#from + this.#kept[0]!.length <= total)
+      this.#from += this.#kept.shift()!.length;
+    this.#changed();
+  }
+  stop(): void {
+    this.#stopped = true;
+    this.#changed();
+  }
 }
