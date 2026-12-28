@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { addAll, type GitCtx, git, gitList, gitMaybe } from "../shared/git.ts";
@@ -24,28 +24,52 @@ export type Snapshot = {
   ignoreText: string;
 };
 
+export type SnapshotOptions = {
+  /** Where heatpipe keeps its own data about each folder. */
+  stateRoot: string;
+  /** New files that aren't sent, as in a .gitignore at the project's root. */
+  exclude?: string[];
+  mainRef?: string;
+  maxBytes?: number;
+  /** Take exactly this folder, not the repo around it. */
+  plain?: boolean;
+};
+
 /** New files that are never sent, whatever a project says. Tracked ones are in the repo already. */
 const NEVER_SENT = [".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*"];
 
 export class UnsupportedRepoError extends Error {}
 
-type Repo = { root: string; gitDir: string; commonDir: string };
+/** git's own variables, as set inside a hook, would point every question at another repo. */
+export const NO_GIT_ENV = {
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_PREFIX: undefined,
+};
+
+type Repo = { root: string; gitDir: string; commonDir: string; format: string };
 
 async function findRepo(dir: string): Promise<Repo | null> {
-  const r = await run(
-    ["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
-    { cwd: dir, allowFail: true, env: { GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined } },
-  );
+  const ask = ["--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--show-object-format"];
+  const r = await run(["git", "rev-parse", "--path-format=absolute", ...ask], {
+    cwd: dir,
+    allowFail: true,
+    env: NO_GIT_ENV,
+  });
   if (r.code !== 0) return null;
-  const [root, gitDir, commonDir] = Buffer.from(r.stdout).toString().trimEnd().split("\n");
-  return { root: root!, gitDir: gitDir!, commonDir: commonDir! };
+  const [root, gitDir, commonDir, format] = Buffer.from(r.stdout).toString().trimEnd().split("\n");
+  return { root: root!, gitDir: gitDir!, commonDir: commonDir!, format: format! };
 }
 
 const readText = async (file: string) => ((await Bun.file(file).exists()) ? await Bun.file(file).text() : "");
 
 /** The user's own core.excludesFile and the repo's info/exclude. */
 async function userIgnores(dir: string, repo: Repo | null): Promise<string> {
-  const set = await run(["git", "config", "--type=path", "core.excludesFile"], { cwd: dir, allowFail: true });
+  const ask = ["git", "config", "--type=path", "core.excludesFile"];
+  const set = await run(ask, { cwd: dir, allowFail: true, env: NO_GIT_ENV });
   const file =
     Buffer.from(set.stdout).toString().trim() ||
     path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), ".config"), "git", "ignore");
@@ -56,106 +80,101 @@ async function userIgnores(dir: string, repo: Repo | null): Promise<string> {
     .join("");
 }
 
-export async function takeSnapshot(
-  dir: string,
-  o: { stateRoot: string; exclude?: string[]; mainRef?: string; maxBytes?: number; plain?: boolean },
-): Promise<Snapshot> {
-  const here = (await run(["pwd", "-P"], { cwd: dir })).stdout;
-  const real = Buffer.from(here).toString().trimEnd();
-  const repo = o.plain ? null : await findRepo(real);
+export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Snapshot> {
+  const real = Buffer.from((await run(["pwd", "-P"], { cwd: dir })).stdout)
+    .toString()
+    .trimEnd();
+  const around = await findRepo(real);
+  const repo = o.plain ? null : around;
+  if (repo && repo.format !== "sha1")
+    throw new UnsupportedRepoError(`This repo uses ${repo.format} hashes, which heatpipe can't carry yet.`);
   const root = repo?.root ?? real;
-  const state = path.join(
-    o.stateRoot,
-    "folders",
-    new Bun.CryptoHasher("sha256")
-      .update(repo ? root : `${root}\0plain`)
-      .digest("hex")
-      .slice(0, 16),
-  );
-  const objects = path.join(state, "objects");
-  await mkdir(path.join(objects, "info"), { recursive: true });
+  const key = new Bun.CryptoHasher("sha256")
+    .update(repo ? root : `${root}\0plain`)
+    .digest("hex")
+    .slice(0, 16);
+  const state = path.join(o.stateRoot, "folders", key);
 
-  let gitDir = repo?.gitDir;
-  if (repo) await writeFile(path.join(objects, "info", "alternates"), `${path.join(repo.commonDir, "objects")}\n`);
-  else {
-    gitDir = path.join(state, "git");
-    if (!(await Bun.file(path.join(gitDir, "HEAD")).exists()))
-      await run(["git", "init", "-q", "--bare", gitDir], { env: { GIT_DIR: undefined, GIT_TEMPLATE_DIR: "" } });
-  }
+  // A git dir of our own, which reads the repo's objects and nothing else of it. Neither the repo's settings, attributes and
+  // hooks nor ours can then reach the other.
+  const gitDir = path.join(state, "git");
+  if (!(await Bun.file(path.join(gitDir, "HEAD")).exists()))
+    await run(["git", "init", "-q", "--bare", gitDir], { env: { ...NO_GIT_ENV, GIT_TEMPLATE_DIR: "" } });
+  await mkdir(path.join(gitDir, "objects", "info"), { recursive: true });
+  const alternates = path.join(gitDir, "objects", "info", "alternates");
+  const objects = repo ? `${path.join(repo.commonDir, "objects")}\n` : "";
+  if ((await readText(alternates)) !== objects) await writeFile(alternates, objects);
 
   const ignoreText = await userIgnores(real, repo);
   const ignoreFile = path.join(state, "ignore");
   await writeFile(ignoreFile, ignoreText);
 
   // An index of this call's own, so that two runs in one folder never wait for each other or clash.
-  const kept = path.join(state, "index");
-  const index = `${kept}.${process.pid}.${crypto.randomUUID().slice(0, 8)}`;
-  const ctx: GitCtx = { gitDir: gitDir!, workTree: root, index, objects, ignoreFile };
+  const index = path.join(state, `now.${process.pid}.${crypto.randomUUID().slice(0, 8)}`);
+  const ctx: GitCtx = { gitDir, workTree: root, index, ignoreFile };
   try {
-    if (repo) await startFromRepoIndex(ctx, path.join(repo.gitDir, "index"), kept, index);
-    else await copyIndex(kept, index);
-
-    const leftOut = await addAll(ctx, async (news) => {
-      const out = await matching(news, [...(o.exclude ?? []), ...NEVER_SENT], state);
-      await refuseLarge(
-        root,
-        news.filter((f) => !out.has(f)),
-        o.maxBytes ?? MAX_SEND,
-      );
-      return out;
+    const { kept, tracked } = await startIndex(ctx, repo, state);
+    const { unwanted, wanted } = await rules(ctx, real, around, o, state);
+    const leftOut: string[] = [];
+    await addAll(ctx, async (news) => {
+      leftOut.push(...(await forget(ctx, tracked, unwanted)));
+      const nested = news.filter((f) => f.endsWith("/"));
+      const plain = news.filter((f) => !f.endsWith("/"));
+      const { silent, named } = await unwanted(plain);
+      const add = plain.filter((f) => !silent.has(f) && !named.has(f));
+      await refuseLarge(root, add, o.maxBytes ?? MAX_SEND);
+      leftOut.push(...nested, ...named);
+      return [...add, ...wanted.filter((f) => !news.includes(f))];
     });
     await refuseUnsupported(ctx, root, repo);
-    const commitOf = (ref: string) => gitMaybe(ctx, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]);
+
+    const theirs: GitCtx | null = repo && { gitDir: repo.gitDir };
+    const commitOf = (ref: string) =>
+      theirs ? gitMaybe(theirs, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]) : null;
+    const mainOf = async () => (await commitOf("refs/remotes/origin/HEAD")) ?? commitOf("refs/remotes/origin/main");
     const [tree, head, branch, main] = await Promise.all([
       git(ctx, ["write-tree"]),
-      repo ? commitOf("HEAD") : null,
-      repo ? gitMaybe(ctx, ["symbolic-ref", "-q", "--short", "HEAD"]) : null,
-      repo
-        ? o.mainRef
-          ? commitOf(o.mainRef)
-          : commitOf("refs/remotes/origin/HEAD").then((c) => c ?? commitOf("refs/remotes/origin/main"))
-        : null,
+      commitOf("HEAD"),
+      theirs && gitMaybe(theirs, ["symbolic-ref", "-q", "--short", "HEAD"]),
+      o.mainRef ? commitOf(o.mainRef) : mainOf(),
     ]);
-    const mergeBase = head && main ? await gitMaybe(ctx, ["merge-base", head, main]) : null;
+    const mergeBase = theirs && head && main ? await gitMaybe(theirs, ["merge-base", head, main]) : null;
     const commit = await git(ctx, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", "heatpipe snapshot"]);
     await rename(index, kept);
-    return {
-      root,
-      cwd: path.relative(root, real),
-      tree,
-      commit,
-      head,
-      branch,
-      mergeBase,
-      isRepo: repo !== null,
-      leftOut,
-      ctx: { ...ctx, index: kept },
-      ignoreText,
-    };
+    const own = { root, cwd: path.relative(root, real), isRepo: repo !== null, leftOut: leftOut.sort(), ignoreText };
+    return { ...own, tree, commit, head, branch, mergeBase, ctx: { ...ctx, index: kept } };
   } finally {
     await rm(index, { force: true });
   }
 }
 
-/** git trusts a file's saved size and time only if the index was written later than the file. A copy made now would look
- * later than it is, so it keeps the original's time, rounded down. */
-async function copyIndex(from: string, to: string): Promise<boolean> {
-  const s = await stat(from).catch(() => null);
-  if (!s) return false;
-  await copyFile(from, to);
-  const time = Math.floor(s.mtimeMs) / 1000;
-  await utimes(to, time, time);
-  return true;
-}
+/** Our index of a folder is quicker to start from, since it knows the files as last seen. But the repo's says what is tracked,
+ * so ours belongs to one exact state of it, and carries that state's hash in its name: after a run that failed half-way, or
+ * beside one still going, there is no way to take ours for a state it doesn't belong to. */
+async function startIndex(ctx: GitCtx, repo: Repo | null, state: string): Promise<{ kept: string; tracked: string[] }> {
+  const theirs = repo && path.join(repo.gitDir, "index");
+  const time = theirs ? ((await stat(theirs).catch(() => null))?.mtimeMs ?? 0) : 0;
+  const bytes = theirs ? await readFile(theirs).catch(() => null) : null;
+  const id = bytes ? Bun.hash(bytes).toString(16) : "none";
+  const kept = path.join(state, `index.${id}`);
+  const list = path.join(state, `tracked.${id}`);
 
-/** Our kept index is quicker (it knows the files as last seen), but the repo's says what is tracked: start from the repo's
- * whenever it has changed. */
-async function startFromRepoIndex(ctx: GitCtx, theirs: string, kept: string, index: string): Promise<void> {
-  const seenFile = `${kept}.seen`;
-  const file = Bun.file(theirs);
-  const now = (await file.exists()) ? Bun.hash(await file.bytes()).toString(16) : "none";
-  if (now === (await readText(seenFile)) && (await copyIndex(kept, index))) return;
-  await copyIndex(theirs, index);
+  const ours = await stat(kept).catch(() => null);
+  if (ours && (!bytes || (await Bun.file(list).exists()))) {
+    const copied = await readFile(kept).catch(() => null);
+    if (copied) {
+      await putIndex(ctx.index!, copied, ours.mtimeMs);
+      return { kept, tracked: bytes ? (await readText(list)).split("\0").filter(Boolean) : [] };
+    }
+  }
+  for (const f of await readdir(state))
+    if (/^(index|tracked)\./.test(f)) await rm(path.join(state, f), { force: true });
+  if (!bytes) return { kept, tracked: [] };
+
+  await putIndex(ctx.index!, bytes, time);
+  // A split index keeps most of itself in another file of the repo's. Joined here, in our copy.
+  if (bytes.includes("link"))
+    await git({ gitDir: repo!.gitDir, index: ctx.index }, ["update-index", "--no-split-index"]);
   // git skips files with these marks, edits and all.
   const flagged = (await gitList(ctx, ["ls-files", "-v", "-z"]))
     .filter((l) => /^[a-zS]/.test(l))
@@ -164,26 +183,137 @@ async function startFromRepoIndex(ctx: GitCtx, theirs: string, kept: string, ind
     await git(ctx, ["update-index", "--no-assume-unchanged", "-z", "--stdin"], flagged.join("\0"));
     await git(ctx, ["update-index", "--no-skip-worktree", "-z", "--stdin"], flagged.join("\0"));
   }
-  await writeFile(seenFile, now);
+  await rereadConverted(ctx);
+  const tracked = await gitList(ctx, ["ls-files", "-z"]);
+  await writeFile(list, tracked.join("\0"));
+  return { kept, tracked };
+}
+
+/** The repo's index calls a file unchanged when git's converted form of it is: a file with CRLF on disk that is stored with LF.
+ * We want what's on disk, so wherever the two sizes differ the file is read again. Only needed when the repo's index changed. */
+async function rereadConverted(ctx: GitCtx): Promise<void> {
+  const entries = await gitList(ctx, ["ls-files", "-z", "--format=%(objectsize) %(path)"]);
+  const stale = await Promise.all(
+    entries.map(async (e) => {
+      const at = e.indexOf(" ");
+      const file = e.slice(at + 1);
+      const s = await lstat(path.join(ctx.workTree!, file)).catch(() => null);
+      return s && !s.isDirectory() && s.size !== Number(e.slice(0, at)) ? file : "";
+    }),
+  );
+  const files = stale.filter(Boolean).join("\0");
+  if (!files) return;
+  await git(ctx, ["update-index", "--force-remove", "-z", "--stdin"], files);
+  await git(ctx, ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], files);
+}
+
+/** Whether a path is a file in this folder itself, not something seen through a link on the way. */
+async function isHere(root: string, file: string, seen: Map<string, Promise<boolean>>): Promise<boolean> {
+  const dir = path.dirname(file);
+  if (dir !== ".") {
+    let ok = seen.get(dir);
+    if (!ok) {
+      ok = lstat(path.join(root, dir)).then(
+        async (s) => s.isDirectory() && (await isHere(root, dir, seen)),
+        () => false,
+      );
+      seen.set(dir, ok);
+    }
+    if (!(await ok)) return false;
+  }
+  return (await lstat(path.join(root, file)).catch(() => null)) !== null;
+}
+
+/** git trusts a file's saved size and time only if the index was written later than the file. A copy made now would look
+ * later than it is, so it keeps the original's time, rounded down. */
+async function putIndex(to: string, bytes: Uint8Array, mtimeMs: number): Promise<void> {
+  await writeFile(to, bytes);
+  const time = Math.floor(mtimeMs) / 1000;
+  await utimes(to, time, time);
+}
+
+type Unwanted = (files: string[]) => Promise<{ silent: Set<string>; named: Set<string> }>;
+
+/** Which new files stay behind. `silent`: git ignores them. `named`: the user should hear about it. `wanted` are files that go
+ * along although the folder's own rules ignore them, because the repo around it tracks them. */
+async function rules(
+  ctx: GitCtx,
+  real: string,
+  around: Repo | null,
+  o: SnapshotOptions,
+  state: string,
+): Promise<{ unwanted: Unwanted; wanted: string[] }> {
+  let ignored: string[] = [];
+  let wanted: string[] = [];
+  const prefix = o.plain && around ? path.relative(around.root, real) : "";
+  if (o.plain && around) {
+    const theirs: GitCtx = { gitDir: around.gitDir, workTree: around.root, ignoreFile: ctx.ignoreFile };
+    const itself =
+      prefix && (await gitMaybe({ ...theirs, globs: true }, ["check-ignore", "-q", "--no-index", `./${prefix}`]));
+    if (itself === null || !prefix) {
+      const under = ["-z", "--", prefix || "."];
+      const cut = (files: string[]) => files.map((f) => (prefix ? f.slice(prefix.length + 1) : f));
+      ignored = cut(await gitList(theirs, ["ls-files", "-o", "-i", "--exclude-standard", "--directory", ...under]));
+      const there = await Promise.all(
+        cut(await gitList(theirs, ["ls-files", ...under])).map(async (f) =>
+          (await lstat(path.join(real, f)).catch(() => null)) ? f : "",
+        ),
+      );
+      wanted = there.filter(Boolean);
+    }
+  }
+  const isIgnored = (f: string) => ignored.some((i) => f === i || (i.endsWith("/") && f.startsWith(i)));
+  const patterns = [...(o.exclude ?? []), ...NEVER_SENT];
+  return {
+    wanted,
+    async unwanted(files) {
+      const silent = new Set(files.filter(isIgnored));
+      const rest = files.filter((f) => !silent.has(f));
+      const named = await matching(rest, prefix, patterns, state);
+      return { silent, named };
+    },
+  };
+}
+
+/** Our kept index takes a new file it once held for a tracked one, so rules made since then have to be applied to it here. */
+async function forget(ctx: GitCtx, tracked: string[], unwanted: Unwanted): Promise<string[]> {
+  const known = new Set(tracked);
+  const held = (await gitList(ctx, ["ls-files", "-z"])).filter((f) => !known.has(f));
+  if (held.length === 0) return [];
+  const seen = new Map<string, Promise<boolean>>();
+  const here = await Promise.all(held.map((f) => isHere(ctx.workTree!, f, seen)));
+  const news = held.filter((_, i) => here[i]); // (git won't judge a path that now leads through a link)
+  const asked = news.map((f) => `./${f}`).join("\0");
+  const ignored =
+    (await gitMaybe({ ...ctx, globs: true }, ["check-ignore", "--no-index", "-z", "--stdin"], asked)) ?? "";
+  const gone = new Set(
+    ignored
+      .split("\0")
+      .filter(Boolean)
+      .map((f) => f.slice(2)),
+  );
+  const { silent, named } = await unwanted(news.filter((f) => !gone.has(f)));
+  const drop = [...held.filter((_, i) => !here[i]), ...gone, ...silent, ...named];
+  if (drop.length > 0) await git(ctx, ["update-index", "--force-remove", "-z", "--stdin"], drop.join("\0"));
+  return [...named];
 }
 
 /** Which of these paths the patterns match, by git's own rules and nothing else: an empty work tree has no .gitignore. */
-async function matching(paths: string[], patterns: string[], state: string): Promise<Set<string>> {
+async function matching(files: string[], prefix: string, patterns: string[], state: string): Promise<Set<string>> {
+  if (files.length === 0) return new Set();
   const empty = path.join(state, "empty");
-  const gitDir = path.join(empty, ".git");
-  if (!(await Bun.file(path.join(gitDir, "HEAD")).exists()))
-    await run(["git", "init", "-q", empty], { env: { GIT_DIR: undefined, GIT_TEMPLATE_DIR: "" } });
+  await mkdir(empty, { recursive: true });
   const ignoreFile = path.join(state, `leave-out.${Bun.hash(patterns.join("\n")).toString(16)}`);
   await writeFile(ignoreFile, `${patterns.join("\n")}\n`);
-  const ctx: GitCtx = { gitDir, workTree: empty, ignoreFile, globs: true };
-  // "./" first: a path like ":x" would otherwise be read as a pattern.
-  const asked = paths.map((p) => `./${p}`).join("\0");
+  const ctx: GitCtx = { gitDir: path.join(state, "git"), workTree: empty, ignoreFile, globs: true };
+  const start = prefix ? `./${prefix}/` : "./"; // (without "./" a path like ":x" would be read as a pattern)
+  const asked = files.map((f) => `${start}${f}`).join("\0");
   const hit = await gitMaybe(ctx, ["check-ignore", "--no-index", "-z", "--stdin"], asked);
   return new Set(
     (hit ?? "")
       .split("\0")
       .filter(Boolean)
-      .map((p) => p.slice(2)),
+      .map((f) => f.slice(start.length)),
   );
 }
 
@@ -208,7 +338,7 @@ async function refuseUnsupported(ctx: GitCtx, root: string, repo: Repo | null): 
     const found = (await readText(file)).match(/^[^#\n]*\s((?:filter|working-tree-encoding)=\S+|ident)(?=\s|$)/m);
     if (found)
       throw new UnsupportedRepoError(
-        `${path.relative(root, file)} sets ${found[1]}: git stores those files differently from what's on disk, so heatpipe can't check them yet.`,
+        `${path.relative(root, file)} sets ${found[1]}: git on the machine would see those files as changed, so heatpipe can't carry them yet.`,
       );
   }
 }

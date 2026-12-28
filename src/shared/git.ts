@@ -27,12 +27,20 @@ const IDENTITY = {
   GIT_COMMITTER_DATE: "@0 +0000",
 };
 
+/** Read instead of any .gitattributes, so that files go in and out byte for byte: a command has to see the line endings that
+ * are on the laptop's disk, not what git would store. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "allowFail">) {
   const settings = [
     "core.fsmonitor=false",
     "core.untrackedCache=false",
     "core.quotePath=false",
     "gc.auto=0",
+    "core.splitIndex=false",
+    "core.hooksPath=/dev/null",
+    "core.autocrlf=false",
+    "core.attributesFile=/dev/null",
     ...(ctx.workTree ? ["core.bare=false"] : []),
     ...(ctx.ignoreFile ? [`core.excludesFile=${ctx.ignoreFile}`] : []),
     ...(ctx.machine ? ["core.trustctime=false", "core.checkStat=minimal"] : []),
@@ -54,6 +62,7 @@ function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "al
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_PARAMETERS: undefined,
       GIT_OPTIONAL_LOCKS: "0",
+      GIT_ATTR_SOURCE: EMPTY_TREE,
       GIT_LITERAL_PATHSPECS: ctx.globs ? undefined : "1",
       GIT_TERMINAL_PROMPT: "0",
       LC_ALL: "C",
@@ -87,16 +96,26 @@ export async function gitList(ctx: GitCtx, args: string[], input?: Uint8Array | 
     .filter(Boolean);
 }
 
-/** Puts what is on disk into the index: tracked files as they are, and new files git doesn't ignore, but for `leaveOut`. */
-export async function addAll(ctx: GitCtx, leaveOut?: (news: string[]) => Promise<Set<string>>): Promise<string[]> {
-  const [, news] = await Promise.all([
-    git(ctx, ["add", "-u"]),
-    gitList(ctx, ["ls-files", "-o", "--exclude-standard", "-z"]),
-  ]);
-  if (news.length === 0) return [];
-  const nested = news.filter((f) => f.endsWith("/")); // (a git repo inside this one: git names it and goes no further)
-  const out = new Set([...nested, ...((await leaveOut?.(news)) ?? [])]);
-  const add = news.filter((f) => !out.has(f));
-  if (add.length > 0) await git(ctx, ["add", "--pathspec-from-file=-", "--pathspec-file-nul"], add.join("\0"));
-  return [...out].sort();
+/** Puts what is on disk into the index: tracked files as they are, and of the new files that git doesn't ignore, those that
+ * `choose` returns (all of them without it). */
+export async function addAll(ctx: GitCtx, choose?: (news: string[]) => Promise<string[]>): Promise<void> {
+  const [, found] = await Promise.all([addTracked(ctx), listNew(ctx)]);
+  // (a path that ends in / is a git repo inside this one: git names it and goes no further)
+  const add = choose ? await choose(found) : found.filter((f) => !f.endsWith("/"));
+  // --remove: a file that was there a moment ago, as an editor's half-saved one, may be gone again.
+  if (add.length > 0)
+    await git(ctx, ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], add.join("\0"));
+}
+
+const listNew = (ctx: GitCtx) => gitList(ctx, ["ls-files", "-o", "--exclude-standard", "-z"]);
+
+async function addTracked(ctx: GitCtx): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      await git(ctx, ["add", "-u"]);
+      return;
+    } catch (e) {
+      if (tries === 5) throw e; // (a file changed under it; the next look sees it whole)
+    }
+  }
 }

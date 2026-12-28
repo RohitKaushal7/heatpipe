@@ -152,7 +152,7 @@ test("a pack that got cut short is refused and leaves nothing claimed", async ()
   const m = await machine();
   const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
   const pack = await makePack(s, await m.store.have());
-  expect(m.store.add({ ...pack, bytes: pack.bytes.slice(0, -10) }, s.commit)).rejects.toThrow();
+  await expect(m.store.add({ ...pack, bytes: pack.bytes.slice(0, -10) }, s.commit)).rejects.toThrow();
   expect((await m.store.have()).commits).toEqual([]);
 });
 

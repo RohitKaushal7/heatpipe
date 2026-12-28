@@ -45,7 +45,7 @@ test("an unreachable host fails within 10 s and names the host", async () => {
 test("a machine that isn't set up says what to do", async () => {
   await m.sh("mv /usr/local/bin/bun /usr/local/bin/bun-away");
   try {
-    expect(connect(m.host, project(), m)).rejects.toThrow("setup.sh");
+    await expect(connect(m.host, project(), m)).rejects.toThrow("setup.sh");
   } finally {
     await Bun.sleep(500);
     await m.sh("mv /usr/local/bin/bun-away /usr/local/bin/bun");

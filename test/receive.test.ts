@@ -28,7 +28,7 @@ test("a path nobody asked for is refused", async () => {
   const dir = await tempDir();
   const put = receiver([`${dir}/out`]);
   for (const p of [`${dir}/other`, `${dir}/out/../other`, `${dir}/outside`, "/etc/x", "out"])
-    expect(put(file(p))).rejects.toThrow("didn't ask for");
+    await expect(put(file(p))).rejects.toThrow("didn't ask for");
   expect(await Bun.file(`${dir}/other`).exists()).toBe(false);
 });
 
@@ -37,12 +37,12 @@ test("nothing is written through a link", async () => {
   const outside = await tempDir({ keys: "mine" });
   const put = receiver([`${dir}/out`]);
   await put(link(`${dir}/out/l`, outside));
-  expect(put(file(`${dir}/out/l/keys`, "theirs"))).rejects.toThrow("link");
+  await expect(put(file(`${dir}/out/l/keys`, "theirs"))).rejects.toThrow("link");
   await put(link(`${dir}/out/k`, path.join(outside, "keys")));
   await put(file(`${dir}/out/k`, "theirs")); // replaces the link itself
   expect(await Bun.file(path.join(outside, "keys")).text()).toBe("mine");
   // A link the user already had on the way in is refused too, rather than followed.
   await write(dir, { "b/x": "" });
   await symlink(outside, `${dir}/b/l`);
-  expect(receiver([`${dir}/b`])(file(`${dir}/b/l/keys`, "theirs"))).rejects.toThrow("link");
+  await expect(receiver([`${dir}/b`])(file(`${dir}/b/l/keys`, "theirs"))).rejects.toThrow("link");
 });

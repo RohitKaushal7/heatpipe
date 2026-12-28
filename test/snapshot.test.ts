@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { rename, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { type Snapshot, takeSnapshot, UnsupportedRepoError } from "../src/laptop/snapshot.ts";
-import { git } from "../src/shared/git.ts";
+import { git, gitBytes } from "../src/shared/git.ts";
 import { executable, sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 const snap = async (dir: string, o: { exclude?: string[]; stateRoot?: string } = {}) =>
@@ -200,10 +200,10 @@ test("refuses submodules, LFS and content filters, and says which", async () => 
   sh(path.join(sub, "vendor/lib"), "git", "commit", "-q", "--allow-empty", "-m", "x");
   sh(sub, "git", "add", "vendor/lib");
   sh(sub, "git", "commit", "-qm", "sub");
-  expect(snap(sub)).rejects.toThrow(UnsupportedRepoError);
-  expect(snap(sub)).rejects.toThrow("vendor/lib is a submodule");
+  await expect(snap(sub)).rejects.toThrow(UnsupportedRepoError);
+  await expect(snap(sub)).rejects.toThrow("vendor/lib is a submodule");
   const lfs = await tempRepo({ ".gitattributes": "*.psd filter=lfs diff=lfs\n", "a.psd": "x\n" });
-  expect(snap(lfs)).rejects.toThrow("filter=lfs");
+  await expect(snap(lfs)).rejects.toThrow("filter=lfs");
 });
 
 test("a folder that moved is a different folder", async () => {
@@ -223,4 +223,109 @@ test("many at once in one folder all agree", async () => {
   const stateRoot = await tempDir();
   const trees = await Promise.all(Array.from({ length: 8 }, async () => (await snap(dir, { stateRoot })).tree));
   expect(new Set(trees).size).toBe(1);
+});
+
+// From here: what the first review found.
+
+test("a refused run doesn't make later ones miss committed files", async () => {
+  const dir = await tempRepo({ ".gitignore": "gen/\n", "a.txt": "a\n" });
+  const stateRoot = await tempDir();
+  await snap(dir, { stateRoot });
+  await write(dir, { "gen/schema.ts": "export {}\n" });
+  sh(dir, "git", "add", "-f", "gen/schema.ts");
+  sh(dir, "git", "commit", "-qm", "schema");
+  await write(dir, { "big.mov": "x".repeat(2000) });
+  await expect(takeSnapshot(dir, { stateRoot, maxBytes: 1000 })).rejects.toThrow("big.mov");
+  await rm(path.join(dir, "big.mov"));
+  expect((await snap(dir, { stateRoot })).tree).toBe(sh(dir, "git", "rev-parse", "HEAD^{tree}"));
+});
+
+test("files are carried byte for byte, whatever .gitattributes and autocrlf say", async () => {
+  const dir = await tempRepo({ ".gitattributes": "* text=auto\n*.sh text eol=lf\n", "lf.txt": "a\n" });
+  sh(dir, "git", "config", "core.autocrlf", "input");
+  await write(dir, { "win.csv": "a,b\r\nc,d\r\n", "run.sh": "echo\r\n", "lf.txt": "a\r\n" });
+  const exact = async () => {
+    const s = await snap(dir);
+    for (const f of ["win.csv", "run.sh", "lf.txt"])
+      expect(Buffer.from(await gitBytes(s.ctx, ["cat-file", "blob", `${s.tree}:${f}`])).toString()).toBe(
+        await Bun.file(path.join(dir, f)).text(),
+      );
+  };
+  await exact();
+  sh(dir, "git", "add", "-A"); // git now holds them with LF, and calls the files on disk unchanged
+  sh(dir, "git", "commit", "-qm", "converted");
+  await exact();
+});
+
+test("a file sent once is dropped when it is ignored or excluded later, and named again", async () => {
+  for (const make of [() => tempRepo({ "a.txt": "a\n" }), () => tempDir({ "a.txt": "a\n" })]) {
+    const dir = await make();
+    const stateRoot = await tempDir();
+    await write(dir, { "creds.json": "1\n", "customers.json": "1\n", "fine.json": "1\n" });
+    expect(await files(await snap(dir, { stateRoot }))).toContain("100644 creds.json");
+    await write(dir, { ".gitignore": "creds.json\n", "creds.json": "2\n", "customers.json": "2\n" });
+    const s = await snap(dir, { stateRoot, exclude: ["customers.json"] });
+    expect(await files(s)).toEqual(["100644 .gitignore", "100644 a.txt", "100644 fine.json"]);
+    expect(s.leftOut).toEqual(["customers.json"]);
+  }
+});
+
+test("a folder sent along leaves out what the repo around it ignores", async () => {
+  const dir = await tempRepo({
+    ".gitignore": "service-account.json\nassets/\n",
+    "tools/a.js": "a\n",
+    "tools/kept.log": "k\n",
+  });
+  await write(dir, { ".git/info/exclude": "notes.txt\n*.log\n" });
+  await write(dir, {
+    "tools/service-account.json": "s\n",
+    "tools/notes.txt": "n\n",
+    "tools/new.js": "n\n",
+    "assets/logo.svg": "l\n",
+    "assets/notes.txt": "n\n",
+  });
+  const send = async (d: string, exclude?: string[]) =>
+    files(await takeSnapshot(path.join(dir, d), { stateRoot: await tempDir(), plain: true, exclude }));
+  expect(await send("tools")).toEqual(["100644 a.js", "100644 kept.log", "100644 new.js"]);
+  expect(await send("tools", ["/tools/new.js"])).toEqual(["100644 a.js", "100644 kept.log"]);
+  // Named itself although ignored: then it is wanted, whole.
+  expect(await send("assets")).toEqual(["100644 logo.svg", "100644 notes.txt"]);
+});
+
+test("a file that vanishes while it is being read doesn't fail the snapshot", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const stateRoot = await tempDir();
+  let stop = false;
+  const saving = (async () => {
+    for (let i = 0; !stop; i++) {
+      await write(dir, { [`.a.txt.${i}.tmp`]: `${i}\n` });
+      await Bun.sleep(1);
+      await rename(path.join(dir, `.a.txt.${i}.tmp`), path.join(dir, "a.txt"));
+    }
+  })();
+  try {
+    for (let i = 0; i < 40; i++) await snap(dir, { stateRoot });
+  } finally {
+    stop = true;
+    await saving;
+  }
+});
+
+test("the user's .git isn't written to and their hooks don't run, split index or not", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "b.txt": "b\n" });
+  sh(dir, "git", "config", "core.splitIndex", "true");
+  sh(dir, "git", "update-index", "--split-index");
+  await write(dir, {
+    ".git/hooks/post-index-change": `#!/bin/sh\ntouch ${dir}/hook-ran\n`,
+    "a.txt": "2\n",
+    "new.txt": "n\n",
+  });
+  await executable(path.join(dir, ".git/hooks/post-index-change"));
+  const inside = () => sh(dir, "sh", "-c", "find .git -type f | sort | xargs sha1sum");
+  const before = inside();
+  const s = await snap(dir);
+  expect(await files(s)).toEqual(["100644 a.txt", "100644 b.txt", "100644 new.txt"]);
+  expect(await show(s, "a.txt")).toBe("2");
+  expect(inside()).toBe(before);
+  expect(await Bun.file(path.join(dir, "hook-ran")).exists()).toBe(false);
 });

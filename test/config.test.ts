@@ -90,19 +90,31 @@ test("a repo inside a listed folder still goes by its owner", async () => {
   await write(dir, { "a.txt": "a\n" });
   sh(dir, "git", "init", "-q");
   sh(dir, "git", "remote", "add", "origin", "git@github.com:stranger/x.git");
-  expect(resolveProject(dir, configDir)).rejects.toThrow("stranger");
+  await expect(resolveProject(dir, configDir)).rejects.toThrow("stranger");
 });
 
 test("a folder sent along has to belong to the same account", async () => {
   const { account } = await resolveProject(await repoOf("git@github.com:acme/shop.git"), configDir);
   await allowedOn(account, scratch, configDir);
-  expect(allowedOn(account, await repoOf("git@github.com:someone/x.git"), configDir)).rejects.toThrow(
+  await expect(allowedOn(account, await repoOf("git@github.com:someone/x.git"), configDir)).rejects.toThrow(
     "[accounts.mine]",
   );
-  expect(allowedOn(account, await tempDir(), configDir)).rejects.toThrow("folders = ");
+  await expect(allowedOn(account, await tempDir(), configDir)).rejects.toThrow("folders = ");
 });
 
 test("no config at all says what to write", async () => {
   const e = await resolveProject(await tempDir(), await tempDir()).catch((e) => e);
   expect(e.message).toContain("[accounts.");
+});
+
+test("git's own environment, as set inside a hook, doesn't change whose folder it is", async () => {
+  const mine = await repoOf("git@github.com:acme/shop.git");
+  const theirs = await repoOf("git@github.com:stranger/x.git");
+  process.env.GIT_DIR = path.join(mine, ".git");
+  try {
+    await expect(resolveProject(theirs, configDir)).rejects.toThrow("stranger");
+    await Bun.sleep(50);
+  } finally {
+    delete process.env.GIT_DIR;
+  }
 });

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { BaseSpec } from "../shared/protocol.ts";
+import { NO_GIT_ENV } from "./snapshot.ts";
 
 /** A machine and whose work may go to it. */
 export type Account = { name: string; host: string; owners: string[]; folders: string[]; sshConfig?: string };
@@ -86,7 +87,7 @@ export function normalizeOrigin(url: string): string {
 }
 
 async function ask(cwd: string, ...cmd: string[]): Promise<string | null> {
-  const r = await run(cmd, { cwd, allowFail: true });
+  const r = await run(cmd, { cwd, allowFail: true, env: NO_GIT_ENV });
   return r.code === 0 ? Buffer.from(r.stdout).toString().trim() || null : null;
 }
 

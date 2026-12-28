@@ -17,8 +17,7 @@ function random(seed: number) {
   };
 }
 
-/** Every file under a folder with its kind, exec bit and contents, read straight from disk. Under `* text=auto eol=lf` git
- * turns CRLF into LF on the way in, so the comparison does too. */
+/** Every file under a folder with its kind, exec bit and contents, read straight from disk. */
 async function listFiles(dir: string, under = ""): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const name of await readdir(path.join(dir, under))) {
@@ -30,8 +29,7 @@ async function listFiles(dir: string, under = ""): Promise<Record<string, string
     else if (s.isSymbolicLink()) out[rel] = `link ${await readlink(full)}`;
     else {
       const bytes = await readFile(full);
-      const text = bytes.includes(0) ? bytes : Buffer.from(bytes.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
-      out[rel] = `${s.mode & 0o100 ? "exec" : "file"} ${Bun.hash(text).toString(16)}`;
+      out[rel] = `${s.mode & 0o100 ? "exec" : "file"} ${Bun.hash(bytes).toString(16)}`;
     }
   }
   return Object.fromEntries(Object.entries(out).sort());
