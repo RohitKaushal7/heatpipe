@@ -190,9 +190,10 @@ async function startIndex(ctx: GitCtx, repo: Repo | null, state: string): Promis
   if (!bytes) return { kept, tracked: [] };
 
   await putIndex(ctx.index!, bytes, time);
-  // A split index keeps most of itself in another file of the repo's. Joined here, in our copy.
+  // A split index keeps most of itself in another file of the repo's. Joined here, in our copy. git has to know where the files
+  // are for it: writing an index, it marks those that changed in the second the old one was written, which nothing shows later.
   if (bytes.includes("link"))
-    await git({ gitDir: repo!.gitDir, index: ctx.index }, ["update-index", "--no-split-index"]);
+    await git({ gitDir: repo!.gitDir, workTree: ctx.workTree, index: ctx.index }, ["update-index", "--no-split-index"]);
   // git skips files with these marks, edits and all.
   const flagged = (await gitList(ctx, ["ls-files", "-v", "-z"]))
     .filter((l) => /^[a-zS]/.test(l))

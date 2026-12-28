@@ -326,6 +326,21 @@ test("a file that vanishes while it is being read doesn't fail the snapshot", as
   }
 });
 
+for (const split of [true, false])
+  test(`an edit of the same size, in the same second as the last commit, is seen in the next one too${split ? ", split index" : ""}`, async () => {
+    const dir = await tempRepo({ "a.txt": "a\n", "b.txt": "b\n" });
+    if (split) sh(dir, "git", "config", "core.splitIndex", "true");
+    // Everything within one second, and the snapshot in the next: git compares whole seconds.
+    await Bun.sleep(1000 - (Date.now() % 1000));
+    await write(dir, { "a.txt": "1\n" });
+    sh(dir, "git", "commit", "-qam", "one");
+    await write(dir, { "a.txt": "2\n" });
+    const spent = Date.now() % 1000;
+    expect(spent).toBeLessThan(900);
+    await Bun.sleep(1010 - spent);
+    expect(await show(await snap(dir), "a.txt")).toBe("2");
+  });
+
 test("the user's .git isn't written to and their hooks don't run, split index or not", async () => {
   const dir = await tempRepo({ "a.txt": "a\n", "b.txt": "b\n" });
   sh(dir, "git", "config", "core.splitIndex", "true");
