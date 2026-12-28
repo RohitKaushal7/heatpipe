@@ -77,6 +77,16 @@ export class Run {
     this.#started.at(-1)?.signal(how);
   }
 
+  get state(): "running" | "waiting" {
+    return this.over ? "waiting" : "running";
+  }
+  /** Stops the command; what it said and why it ended stay for the laptop. */
+  giveUp(): void {
+    const message = "The command was stopped an hour after your laptop left. This is what it had said until then.";
+    this.#stop({ code: "time", message }, "SIGTERM");
+    setTimeout(() => this.over || this.#started.at(-1)?.signal("SIGKILL"), 10_000).unref();
+  }
+
   /** From now on this connection hears from the run, from byte `from` of its journal on, and it alone passes on stdin. */
   follow(laptop: Laptop, from: number): void {
     this.#reading?.abort();
@@ -136,22 +146,43 @@ export class Run {
   }
 }
 
+export class ClosingError extends Error {
+  constructor() {
+    super("This machine is closing. Ask for another.");
+  }
+}
+
 const spell = (ms: number) =>
   ms >= 3_600_000 ? `${Number((ms / 3_600_000).toFixed(1))} hours` : `${Math.max(1, Math.round(ms / 60_000))} min`;
 
 export function reasonFor(e: Error): { code: ErrorCode; message: string } {
   if ((e as NodeJS.ErrnoException).code === "ENOSPC" || /No space left on device|ENOSPC/.test(e.message))
     return { code: "disk", message: "The machine's disk is full, so this couldn't go on." };
+  if (e instanceof ClosingError) return { code: "closing", message: e.message };
   const code = e instanceof MismatchError ? "mismatch" : e instanceof InstallError ? "install" : "internal";
   return { code, message: e.message };
 }
 
-/** The runs there are on this machine. */
+/** The runs there are on this machine, and since when there are none. */
 export class Runs {
   readonly #all = new Map<string, Run>();
+  #usedAt = performance.now();
+  /** The machine is about to go. */
+  closing = false;
+
+  get inUse(): boolean {
+    return this.#all.size > 0;
+  }
+  get idleFor(): number {
+    return this.inUse ? 0 : performance.now() - this.#usedAt;
+  }
+  used(): void {
+    this.#usedAt = performance.now();
+  }
 
   async start(id: string, place: Place, req: RunRequest, body: Uint8Array): Promise<Run> {
     if (!/^[a-z0-9]{4,12}$/.test(id)) throw new Error(`"${id}" can't be a run's name`);
+    if (this.closing) throw new ClosingError();
     if (this.#all.has(id)) throw new Error(`There is a run ${id} already.`);
     const dir = path.join(RUNS, id);
     this.#all.set(id, null as unknown as Run); // (taken from now on)
@@ -162,6 +193,7 @@ export class Runs {
       return run;
     } catch (e) {
       this.#all.delete(id);
+      this.used();
       throw e;
     }
   }
@@ -172,6 +204,7 @@ export class Runs {
     const run = this.get(id);
     if (!run) return;
     this.#all.delete(id);
+    this.used();
     await run.drop();
   }
 }

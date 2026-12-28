@@ -1,65 +1,35 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ownKey } from "../../src/laptop/make.ts";
-import { fresh } from "../../src/laptop/userdata.ts";
 import { run } from "../../src/shared/proc.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
-import { dockerDroplets, UBUNTU, UBUNTU_READY } from "./droplets.ts";
+import { dockerDroplets, droplet as start, testKey, UBUNTU } from "./droplets.ts";
 import { type Machine, startMachine } from "./machine.ts";
 
 const OFF = "sh /usr/local/lib/heatpipe/off.sh";
-const TAGS = ["heatpipe", "heatpipe-12345678"];
 let host: DropletHost;
 let hand: Machine;
-let key: { file: string; public: string };
 beforeAll(async () => {
-  [host, key] = await Promise.all([dockerDroplets(), ownKey(await tempDir())]);
+  host = await dockerDroplets();
   hand = await startMachine();
 }, 600_000);
 afterAll(() => host?.removeAll());
 
-let names = 0;
-async function droplet(o: { name?: string; tags?: string[]; image?: string } = {}) {
-  const name = o.name ?? `heatpipe-test${String.fromCharCode(97 + Math.floor(names / 26), 97 + (names++ % 26))}`;
-  const { hostKey, userData } = await fresh();
-  const { address } = await host.create({
-    name,
-    tags: o.tags ?? TAGS,
-    image: o.image ?? UBUNTU_READY,
-    userData,
-    key: key.public,
-  });
-  const m = {
-    name,
-    address,
-    hostKey,
-    sh: (cmd: string) => host.sh(name, cmd),
-    code: async (cmd: string) => Number(await host.sh(name, `${cmd} >/dev/null 2>&1; echo $?`)),
-    isOff: async (within = 5000) => {
-      for (const until = Date.now() + within; Date.now() < until; await Bun.sleep(100))
-        if ((await host.status(name)) === "off") return true;
-      return false;
-    },
-  };
-  await booted(m.sh);
-  return m;
-}
-async function booted(sh: (cmd: string) => Promise<string>) {
-  for (let i = 0; ; i++) {
-    const state = await sh("systemctl is-system-running; systemctl is-active heatpipe-test-cloud ssh").catch(() => "");
-    if (/^(running|degraded)\nactive\nactive$/.test(state)) break;
-    if (i > 100) throw new Error(`the machine didn't start: ${state}`);
-    await Bun.sleep(100);
-  }
-}
+const droplet = (o: Parameters<typeof start>[1] = {}) => start(host, o);
 /** Only this host key is accepted, as the daemon does it. */
 async function ssh(m: { address: string; hostKey: string }, ...cmd: string[]) {
   const known = path.join(await tempDir(), "known");
   await writeFile(known, `${m.address} ${m.hostKey}\n`);
   const options = ["BatchMode=yes", "StrictHostKeyChecking=yes", `UserKnownHostsFile=${known}`, "ConnectTimeout=5"];
-  const args = [...options.flatMap((o) => ["-o", o]), "-i", key.file, "-o", "IdentitiesOnly=yes", `root@${m.address}`];
+  const args = [
+    ...options.flatMap((o) => ["-o", o]),
+    "-i",
+    (await testKey()).file,
+    "-o",
+    "IdentitiesOnly=yes",
+    `root@${m.address}`,
+  ];
   return run(["ssh", ...args, ...cmd], { allowFail: true });
 }
 

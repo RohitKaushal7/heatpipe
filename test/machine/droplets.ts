@@ -1,5 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { ownKey } from "../../src/laptop/make.ts";
+import { installRunner, openTunnel, type SshTarget } from "../../src/laptop/tunnel.ts";
+import { fresh } from "../../src/laptop/userdata.ts";
 import { run } from "../../src/shared/proc.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
@@ -57,5 +60,47 @@ export async function dockerDroplets(): Promise<DropletHost> {
     },
     removeAll: () => removeAll(mine),
     sh: (name, cmd) => inside(box(name), cmd),
+  };
+}
+
+export const TAGS = ["heatpipe", "heatpipe-12345678"];
+let names = 0;
+let key: Promise<{ file: string; public: string }> | null = null;
+export const testKey = () => {
+  key ??= tempDir().then(ownKey);
+  return key;
+};
+
+/** A machine as heatpipe gets one from the cloud, started and reachable. */
+export async function droplet(host: DropletHost, o: { name?: string; tags?: string[]; image?: string } = {}) {
+  const n = names++;
+  const name = o.name ?? `heatpipe-test${String.fromCharCode(97 + Math.floor(n / 26), 97 + (n % 26))}`;
+  const [{ hostKey, userData }, ssh] = await Promise.all([fresh(), testKey()]);
+  const image = o.image ?? UBUNTU_READY;
+  const { address } = await host.create({ name, tags: o.tags ?? TAGS, image, userData, key: ssh.public });
+  const sh = (cmd: string) => host.sh(name, cmd);
+  for (let i = 0; ; i++) {
+    const state = await sh("systemctl is-system-running; systemctl is-active heatpipe-test-cloud ssh").catch(() => "");
+    if (/^(running|degraded)\nactive\nactive$/.test(state)) break;
+    if (i > 100) throw new Error(`the machine didn't start: ${state}`);
+    await Bun.sleep(100);
+  }
+  const target: SshTarget = { name, address, hostKey, keyFile: ssh.file };
+  return {
+    ...{ name, address, hostKey, target, sh },
+    code: async (cmd: string) => Number(await sh(`${cmd} >/dev/null 2>&1; echo $?`)),
+    isOff: async (within = 5000) => {
+      for (const until = Date.now() + within; Date.now() < until; await Bun.sleep(50))
+        if ((await host.status(name)) === "off") return true;
+      return false;
+    },
+    /** With the runner on it, and its clock running as `times` says. */
+    async tunnel(times: Record<string, number> = {}) {
+      const dir = "/etc/systemd/system/heatpipe-runner.service.d";
+      const env = `Environment='HEATPIPE_TIMES=${JSON.stringify(times)}'`;
+      await sh(`mkdir -p ${dir}; cat > ${dir}/times.conf <<'EOF'\n[Service]\n${env}\nEOF\nsystemctl daemon-reload`);
+      await installRunner(target);
+      return openTunnel(target, path.join(await tempDir(), "s"));
+    },
   };
 }

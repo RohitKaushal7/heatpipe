@@ -4,7 +4,7 @@ import { depsKey } from "../shared/deps.ts";
 import { type GitCtx, git, gitList } from "../shared/git.ts";
 import { ProcError, run } from "../shared/proc.ts";
 import type { BaseInfo, BaseRequest, BaseSpec } from "../shared/protocol.ts";
-import type { ProjectDirs } from "./dirs.ts";
+import { HOME, type ProjectDirs } from "./dirs.ts";
 import { HP, makeScratch } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
@@ -17,6 +17,18 @@ const KEEP = 3;
 export async function currentBase(p: ProjectDirs): Promise<BaseInfo | null> {
   const file = Bun.file(path.join(p.dir, "bases", "current.json"));
   return (await file.exists()) ? await file.json() : null;
+}
+
+/** The base of every project on this machine, by its key. */
+export async function currentBases(): Promise<Record<string, string>> {
+  const projects = path.join(HOME, "projects");
+  const found = await Promise.all(
+    (await readdir(projects).catch(() => [])).map(async (key) => {
+      const base = await currentBase({ key, name: key, dir: path.join(projects, key) }).catch(() => null);
+      return base ? [[key, base.id] as const] : [];
+    }),
+  );
+  return Object.fromEntries(found.flat());
 }
 
 /** Where a base is mounted, read-only. Mounted once, for every run on this machine. */

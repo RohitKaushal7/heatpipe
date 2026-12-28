@@ -1,12 +1,15 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { RUNNER_SOCKET, type ToLaptop, type ToMachine } from "../shared/protocol.ts";
+import { run as runProgram } from "../shared/proc.ts";
+import { RUNNER_SOCKET, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
-import { ArchiveError, buildBase, currentBase } from "./base.ts";
+import { whatNow } from "./away.ts";
+import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
 import { projectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
-import { type Place, type Run, Runs, reasonFor } from "./runs.ts";
+import { ClosingError, type Place, type Run, Runs, reasonFor } from "./runs.ts";
 import { openStore } from "./store.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
@@ -22,6 +25,45 @@ async function open(msg: Extract<ToMachine, { t: "open" }>): Promise<Place & { h
   return { project, store, base, hello: { t: "hello", runner, have, base } };
 }
 
+/** What the laptop said last, and what to go by until it says something. */
+const laptop = { heardAt: performance.now(), idle: times().idle, lost: times().lost, watcher: false };
+/** When each base that is being built was begun. */
+const builds = new Set<{ since: number }>();
+const isBuilding = () => [...builds].some((b) => performance.now() - b.since < times().building);
+
+async function use(): Promise<Use> {
+  const list = runs.list().map((r) => ({
+    id: r.id,
+    project: r.place.project.key,
+    state: r.state,
+    for: Date.now() - r.since,
+  }));
+  const holds = { bases: await currentBases(), setup: {} };
+  return { inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
+}
+
+/** The one way this machine goes off, which refuses if heatpipe didn't make it. */
+async function switchOff(why: string): Promise<void> {
+  const r = await runProgram(["sh", "/usr/local/lib/heatpipe/off.sh", "now", why], { allowFail: true });
+  if (r.code !== 0) throw new Error("heatpipe didn't make this machine, so it doesn't switch it off");
+}
+
+let refusedAt = Number.NEGATIVE_INFINITY;
+/** Four times a second. */
+async function lookAround(): Promise<void> {
+  const list = runs.list();
+  const running = list.some((r) => !r.over);
+  const now = performance.now();
+  const what = whatNow(
+    { running, held: list.some((r) => r.over), idleFor: runs.idleFor },
+    { ...laptop, silentFor: now - laptop.heardAt },
+  );
+  if (what === "stop runs") for (const r of list) r.over || r.giveUp();
+  if (what !== "off" || now - refusedAt < 60_000) return;
+  refusedAt = now; // (asked again in a minute: the cloud may not have answered whose machine this is)
+  await switchOff("the laptop is gone").catch(() => {});
+}
+
 /** One connection, until it ends. */
 async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
   let place: Place | null = null;
@@ -32,8 +74,20 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
   const mine = () => (run?.isFollowedBy(w) ? run : null); // (a later connection may have taken the run over)
   try {
     for await (const { msg, body } of w.frames()) {
+      laptop.heardAt = performance.now();
       try {
-        if (msg.t === "open") {
+        if (msg.t === "here") {
+          const { idle, lost, watcher, busy } = msg;
+          Object.assign(laptop, { idle, lost, watcher });
+          if (busy) runs.used();
+          await w.send({ t: "use", use: await use() });
+        } else if (msg.t === "close") {
+          if (!runs.inUse && !isBuilding()) runs.closing = true;
+          await w.send({ t: "closed", ok: runs.closing });
+        } else if (msg.t === "reopen") runs.closing = false;
+        else if (msg.t === "off") await switchOff("asked to by the laptop");
+        else if (msg.t === "open") {
+          if (runs.closing) throw new ClosingError();
           const { hello, ...rest } = await open(msg);
           place = rest;
           await w.send(hello);
@@ -63,14 +117,19 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
         } else if (msg.t === "cancel") void runs.drop(msg.id).catch(console.error);
         else if (msg.t === "buildBase") {
           const { project, store } = here();
+          if (runs.closing) throw new ClosingError();
+          const build = { since: performance.now() };
+          builds.add(build);
           const onStart = (r: Running) => {
             building.push(r);
             if (gone) r.signal("SIGKILL");
           };
-          void buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart).then(
-            (info) => w.send({ t: "base", info }),
-            (e) => w.send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
-          );
+          void buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart)
+            .finally(() => builds.delete(build))
+            .then(
+              (info) => w.send({ t: "base", info }),
+              (e) => w.send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
+            );
         }
       } catch (e) {
         await w.send({ t: "error", ...reasonFor(e as Error) });
@@ -93,4 +152,8 @@ if (process.argv[2] !== "serve") {
 }
 await mkdir(path.dirname(RUNNER_SOCKET), { recursive: true });
 await sweepRuns(); // (whatever an earlier runner had going ended with it)
+const alive = () => writeFile(path.join(path.dirname(RUNNER_SOCKET), "alive"), "");
+await alive();
+setInterval(() => void alive().catch(console.error), 20_000); // (off.sh looks at its age)
+setInterval(() => void lookAround().catch(console.error), 250);
 serveWires<ToMachine, ToLaptop>(RUNNER_SOCKET, (w) => void session(w).catch(console.error));

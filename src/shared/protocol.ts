@@ -52,7 +52,18 @@ export type RunRequest = {
   withs: SentFolder[];
 };
 
-export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "internal";
+/** closing: the machine is about to go and takes nothing new. Ask for another. */
+export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "closing" | "internal";
+/** What a machine is doing, by its own account. The times are how long ago, so that no clock has to agree with another. */
+export type Use = {
+  /** A run is going, or something it left is still wanted. Then the machine stays. */
+  inUse: boolean;
+  /** Since the last use, in ms; 0 while in use. */
+  idleFor: number;
+  building: boolean;
+  runs: { id: string; project: string; state: "running" | "waiting" | "kept"; for: number }[];
+  holds: Holds;
+};
 /** `runner` names the process that answers. One that was started again knows nothing of the runs before it. */
 export type Hello = { t: "hello"; runner: string; have: Have; base: BaseInfo | null };
 export type ToLaptop =
@@ -72,7 +83,11 @@ export type ToLaptop =
   /** Something to bring back. A file's body may come in several frames, the last without `more`. */
   | { t: "file"; path: string; kind: "file" | "link" | "missing"; mode: number; more?: boolean }
   /** That was the last file. */
-  | { t: "sent" };
+  | { t: "sent" }
+  /** To `here`. */
+  | { t: "use"; use: Use }
+  /** To `close`. */
+  | { t: "closed"; ok: boolean };
 export type ToMachine =
   | { t: "open"; project: { key: string; name: string } }
   | { t: "run"; id: string; req: RunRequest }
@@ -87,7 +102,15 @@ export type ToMachine =
   | { t: "buildBase"; req: BaseRequest }
   | { t: "stdin" }
   | { t: "stdinEnd" }
-  | { t: "signal"; name: "SIGINT" | "SIGTERM" };
+  | { t: "signal"; name: "SIGINT" | "SIGTERM" }
+  /** The daemon says this every few seconds; without it the machine takes the laptop for gone. `busy`: a command is there that
+   * the machine doesn't know of yet. The rest is what to do alone: go after `idle`, hold results for `lost`, both in ms. */
+  | { t: "here"; busy: boolean; idle: number; lost: number; watcher: boolean }
+  /** Take nothing new, if nothing is going on. */
+  | { t: "close" }
+  | { t: "reopen" }
+  /** Switch yourself off. */
+  | { t: "off" };
 
 /** Where the runner listens, on the machine. */
 export const RUNNER_SOCKET = "/run/heatpipe/runner.sock";

@@ -1,15 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import path from "node:path";
 import { type Link, LinkLostError, openLink, openProject, type ProjectLink } from "../../src/laptop/link.ts";
-import { ownKey } from "../../src/laptop/make.ts";
 import { packRun, type RunOn } from "../../src/laptop/run.ts";
 import { takeSnapshot } from "../../src/laptop/snapshot.ts";
-import { installRunner, openTunnel } from "../../src/laptop/tunnel.ts";
-import { fresh } from "../../src/laptop/userdata.ts";
 import type { ToLaptop } from "../../src/shared/protocol.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
-import { dockerDroplets, UBUNTU_READY } from "./droplets.ts";
+import { dockerDroplets, droplet } from "./droplets.ts";
 import { link, type Machine, newProject, startMachine } from "./machine.ts";
 
 let m: Machine;
@@ -186,18 +182,10 @@ test("the kernel would take a command before the runner when memory runs out", a
 });
 
 test("a full disk ends the run with an error that says so, and the machine is fine afterwards", async () => {
-  const key = await ownKey(await tempDir());
-  const { hostKey, userData } = await fresh();
-  const name = "heatpipe-fuller";
-  const tags = ["heatpipe", "heatpipe-12345678"];
-  const { address } = await host.create({ name, tags, image: UBUNTU_READY, userData, key: key.public });
-  for (let i = 0; i < 100 && !(await host.sh(name, "systemctl is-active ssh || true")).startsWith("active"); i++)
-    await Bun.sleep(100);
-  await host.sh(name, "mount -t tmpfs -o size=64m tmpfs /var/lib/heatpipe");
-  const target = { address, hostKey, keyFile: key.file, name };
-  await installRunner(target);
-  const at = path.join(await tempDir(), "s");
-  const tunnel = await openTunnel(target, at);
+  const box = await droplet(host);
+  await box.sh("mount -t tmpfs -o size=64m tmpfs /var/lib/heatpipe");
+  const tunnel = await box.tunnel();
+  const at = tunnel.socket;
   const open = async () => {
     for (let i = 0; ; i++)
       try {
@@ -218,8 +206,7 @@ test("a full disk ends the run with an error that says so, and the machine is fi
   expect((msg as { message: string }).message).toContain("disk is full");
   await again.wire.send({ t: "done" });
   again.close();
-  for (let i = 0; i < 50 && (await host.sh(name, `ls -d ${run.dir} 2>/dev/null | wc -l`)) !== "0"; i++)
-    await Bun.sleep(100);
+  for (let i = 0; i < 50 && (await box.sh(`ls -d ${run.dir} 2>/dev/null | wc -l`)) !== "0"; i++) await Bun.sleep(100);
   const second = await open();
   await start(second, ["echo", "works again"]);
   expect((await until(second, "exit")).text).toBe("works again\n");
