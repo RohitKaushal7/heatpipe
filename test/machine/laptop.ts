@@ -25,14 +25,19 @@ export async function laptop(o: { config: string; times?: Record<string, number>
     HEATPIPE_TIMES: JSON.stringify(o.times ?? {}),
     ...o.env,
   };
-  const spawn = (cwd: string, args: string[], more: Record<string, string | undefined> = {}, stdin?: string) =>
-    Bun.spawn(["bun", CLI, ...args], {
+  const commands = new Set<{ kill(how: "SIGKILL"): void }>();
+  const spawn = (cwd: string, args: string[], more: Record<string, string | undefined> = {}, stdin?: string) => {
+    const proc = Bun.spawn(["bun", CLI, ...args], {
       cwd,
       env: { ...env, ...more },
       stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
       stdout: "pipe",
       stderr: "pipe",
     });
+    commands.add(proc);
+    void proc.exited.then(() => commands.delete(proc));
+    return proc;
+  };
   const daemon = () => openDb(state).daemon()?.pid ?? null;
   const self = {
     ...{ env, configDir, state, sockets, spawn, daemon },
@@ -77,6 +82,9 @@ export async function laptop(o: { config: string; times?: Record<string, number>
         .map(Number),
     cut: () => void Bun.spawnSync(["pkill", "-9", "-f", "--", `-L ${sockets}/`]),
     async close() {
+      // The commands first: one that is still there would start another daemon.
+      for (const c of commands) c.kill("SIGKILL");
+      await Bun.sleep(20);
       const pid = existsSync(path.join(state, "heatpipe.db")) ? daemon() : null;
       if (pid) Bun.spawnSync(["kill", "-9", `${pid}`]);
       self.cut();

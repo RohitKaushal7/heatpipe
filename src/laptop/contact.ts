@@ -20,7 +20,8 @@ export type Contact = {
   readonly use: Use | null;
   /** Resolves once the machine answers. With `firstTry` it fails when the next try does, with the reason. */
   up(o?: { firstTry?: boolean }): Promise<void>;
-  /** The same, and its runner is this version's. `say` hears what that is waiting for. */
+  /** The same, and its runner is this version's: another one is replaced as soon as it has nothing to do. Only a command that
+   * needs it asks for that, or two laptops of different versions would replace each other's for ever. */
   ready(say: (line: string) => void, o?: { firstTry?: boolean }): Promise<void>;
   /** Asks now. Null without an answer. */
   ask(): Promise<Use | null>;
@@ -49,6 +50,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
   let use = null as Use | null;
   let up = false;
   let outdated = false;
+  let wantsOwn = false;
   let stopped = false;
   let downSince: number | null = performance.now();
   let failure: Error | null = null;
@@ -82,7 +84,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     return use;
   };
 
-  /** Connects to the runner, and makes sure that it is this version's unless it is at work. */
+  /** Connects to the runner. Puts one there if there is none, or if another version's is in the way and has nothing to do. */
   async function connect(): Promise<Link> {
     const { version } = await ownRunner();
     tunnel = await openTunnel(to, inner);
@@ -98,15 +100,20 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       );
     };
     let l = (await greet()) as Link | null;
-    outdated = l !== null && use!.version !== version;
-    if (l && (!outdated || isBusy(use!))) return l;
-    l?.close();
-    await installRunner(to);
-    outdated = false;
-    for (let i = 0; i < 40; i++) {
-      l = await greet();
-      if (l) return l;
-      await Bun.sleep(50);
+    const replace = l !== null && use!.version !== version && wantsOwn && !isBusy(use!);
+    if (!l || replace) {
+      l?.close();
+      // One that doesn't answer may only be starting, by another laptop's doing: that is none of ours to replace.
+      await installRunner(to, { onlyIfNone: !replace });
+      l = null;
+      for (let i = 0; i < 40 && !l; i++) {
+        l = await greet();
+        if (!l) await Bun.sleep(50);
+      }
+    }
+    if (l) {
+      outdated = use!.version !== version;
+      return l;
     }
     throw new Error("the machine's runner was started, but doesn't answer");
   }
@@ -132,7 +139,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
           if (over || stopped) break;
           await sayHere(l);
           change();
-          if (outdated && !isBusy(use!)) break; // (now it can be replaced)
+          if (outdated && wantsOwn && !isBusy(use!)) break; // (now it can be replaced)
         }
       } catch (e) {
         failure = e as Error;
@@ -232,10 +239,15 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       let told = false;
       for (;;) {
         await self.up(how);
-        if (!outdated) return;
-        if (!told)
+        if (!outdated) {
+          wantsOwn = false;
+          return;
+        }
+        wantsOwn = true;
+        if (!told && isBusy(use!)) {
+          told = true;
           say("the machine has a run of another version of heatpipe. This waits for it to end, then replaces it.");
-        told = true;
+        }
         await changed.promise;
       }
     },

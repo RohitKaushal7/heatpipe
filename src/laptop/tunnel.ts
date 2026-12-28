@@ -59,12 +59,15 @@ const unreachable = (to: SshTarget, stderr: string, code: number) =>
   new Error(`Couldn't reach ${nameOf(to)}: ${stderr.trim().split("\n").at(-1) || `ssh exited ${code}`}`);
 
 /** Puts this version's runner on the machine and starts it, unless it is there already. A runner of another version is replaced,
- * and what it was running ends with it. */
-export async function installRunner(to: SshTarget): Promise<"same" | "installed"> {
+ * and what it was running ends with it; with `onlyIfNone` it is left there, and only started if it isn't running. */
+export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } = {}): Promise<"same" | "installed"> {
   const { bytes: runner, version } = await ownRunner();
   const name = `runner-${version}.js`;
   const look =
     `[ -x /usr/local/bin/bun ] && [ -f /etc/systemd/system/heatpipe-runner.service ] || exit ${NOT_SET_UP}; ` +
+    (o.onlyIfNone
+      ? "[ -f /var/lib/heatpipe/runner.js ] && systemctl start heatpipe-runner && echo same && exit; "
+      : "") +
     `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -f /var/lib/heatpipe/${name} ] && ` +
     "systemctl is-active -q heatpipe-runner && echo same || echo other";
   const seen = await onMachine(to, look);

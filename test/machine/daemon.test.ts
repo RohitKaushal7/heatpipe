@@ -139,7 +139,11 @@ test("a runner of another version is replaced when nothing runs on it", async ()
   const r = await newer.start(dir, "echo new");
   expect((await busy.end()).stdout).toBe("up\nfinished\n");
   expect(await r.end()).toMatchObject({ code: 0, stdout: "new\n" });
-  expect(await version()).not.toBe(before);
+  const replaced = await version();
+  expect(replaced).not.toBe(before);
+  // The first laptop's daemon is still in touch with the machine, and leaves the other's runner alone.
+  await Bun.sleep(1500);
+  expect(await version()).toBe(replaced);
   // And back, for the tests that share this machine.
   expect((await l.heatpipe(dir, ["run", "--", "true"])).code).toBe(0);
   expect(await version()).toBe(before);

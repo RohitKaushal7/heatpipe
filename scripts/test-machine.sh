@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the tests that need Docker, three files side by side, and leaves nothing behind but the two images they start from.
+# Runs the tests that need Docker, four files side by side, and leaves nothing behind but the two images they start from.
 #   scripts/test-machine.sh [files...]
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -18,4 +18,4 @@ for run in $( (docker ps -a --format '{{.Names}}'; docker volume ls -q; docker i
 done
 bun run build:runner >/dev/null || exit 1
 [ $# -gt 0 ] || set -- ./test/machine/*.test.ts
-bun test --parallel=3 --timeout ${HEATPIPE_TEST_TIMEOUT:-60000} "$@"
+bun test --parallel=4 --timeout ${HEATPIPE_TEST_TIMEOUT:-60000} "$@"
