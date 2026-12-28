@@ -15,8 +15,6 @@ export type ImageEntry = {
   minDisk: number;
   region: string;
   holds: Holds;
-  /** When Ubuntu's own updates last ran on what it was made of. */
-  updatedAt: number;
 };
 export type RunRow = {
   id: string;

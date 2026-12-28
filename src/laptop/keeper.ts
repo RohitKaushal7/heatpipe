@@ -1,9 +1,10 @@
 import type { Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
-import type { Size } from "./cloud.ts";
+import { CloudRefused, type Size } from "./cloud.ts";
 import type { CloudAccount } from "./config.ts";
+import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
 import { type Fresh, makeMachine, type Tools } from "./make.ts";
-import { lookAt, removeMachine } from "./remove.ts";
+import { lookAt, removeImage, removeMachine } from "./remove.ts";
 import { type MachineEntry, verdict } from "./rules.ts";
 
 /** A machine whose runner answers, and the connection to it. */
@@ -17,6 +18,8 @@ export type Reached = {
   ask(): Promise<Use | null>;
   close(): Promise<boolean>;
   reopen(): Promise<void>;
+  prepareSave(): Promise<void>;
+  update(): Promise<void>;
   off(): Promise<void>;
   stop(): void;
 };
@@ -47,6 +50,8 @@ export type AccountStatus = {
   strays: string[];
   spent: number;
   limit: number;
+  /** What the next machine starts from. */
+  image: { madeAt: number; bytes: number } | null;
   needsYou: string[];
 };
 export type Keeper = ReturnType<typeof makeKeeper>;
@@ -73,7 +78,10 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
   const notedAt = new Map<string, number>();
   const heardAt = new Map<string, number>();
   const since = d.clock.now();
-  let making: Promise<void> | null = null;
+  /** The machine that is being made, and what to tell those who wait for it. */
+  let making: { done: Promise<void>; line: Promise<string> } | null = null;
+  const updated = new Set<string>();
+  let tendedAt = Number.NEGATIVE_INFINITY;
   let sizes: Size[] | null = null;
   let ticking = false;
   const idle = a.idleMinutes * times().minute;
@@ -111,15 +119,25 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       say(`$${spent.toFixed(2)} of this month's ${dollars(a.monthlyLimit)} for "${a.name}" is spent`);
   }
 
-  async function make(): Promise<void> {
-    sizes ??= await d.cloud.sizes();
-    const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
-    if (!size) throw new Error(`DigitalOcean has no machines of the size ${a.size} in ${a.region}.`);
-    const image = process.env.HEATPIPE_PLAIN_IMAGE || PLAIN;
-    const keys = await d.keys();
-    const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys, fresh: d.fresh };
-    const e = await makeMachine(d, want);
-    await bring(e.name);
+  function make(): { done: Promise<void>; line: Promise<string> } {
+    const from = (async () => {
+      sizes ??= await d.cloud.sizes();
+      const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
+      if (!size) throw new Error(`DigitalOcean has no machines of the size ${a.size} in ${a.region}.`);
+      return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
+    })();
+    const done = from.then(async ({ size, id }) => {
+      const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || PLAIN);
+      const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys: await d.keys(), fresh: d.fresh };
+      const e = await makeMachine(d, want);
+      await bring(e.name);
+    });
+    const line = from.then(({ id, tooLarge }) => {
+      if (id) return "starting a machine, which takes about 40 s";
+      const why = tooLarge ? `the saved image needs a larger disk than ${a.size} has, so this is ` : "";
+      return `${why}starting a machine and setting it up, which takes about 3 minutes`;
+    });
+    return { done, line };
   }
 
   /** Follows a machine until its runner answers. Whether it may go meanwhile isn't decided here. */
@@ -201,6 +219,15 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       d.db.changeMachine(name, { heard: { at: now(), inUse, usedAt: now() - (inUse ? 0 : answers.idleFor) } });
     }
 
+    const updates = answers?.holds.setup.updates;
+    if (r && answers && !inUse && updates && !updated.has(name) && answers.idleFor >= times().quiet) {
+      if (now() - Date.parse(updates) > times().updates) {
+        updated.add(name);
+        await r.update();
+        return;
+      }
+    }
+
     let cloud: Awaited<ReturnType<typeof lookAt>> = "on";
     if (!answers || ago(e.matchedAt ?? undefined) > LOOK) {
       if (ago(lookedAt.get(name)) < LOOK_AGAIN) return;
@@ -216,7 +243,7 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       cloud,
       runner: answers && { inUse, idleFor: inUse ? 0 : answers.idleFor },
       silentFor: r ? r.silentFor : now() - Math.max(since, Math.min(e.madeAt, now())),
-      imageReady: false,
+      imageReady: e.state === "saving" && d.db.images(a.name).some((i) => i.name === e.image && i.state === "ready"),
     };
     const what = verdict(e, seen, now(), { idle, grace: 0 });
     if (what === "forget") {
@@ -232,6 +259,7 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
     const r = reached.get(e.name);
     // Agreed with the machine first: a run may have reached it a moment ago.
     if (r && r.silentFor === 0 && !(await r.close().catch(() => false))) return void closing.delete(e.name);
+    if (r?.use && why === "idle" && isWorthSaving(r.use.holds, d.db.images(a.name)) && (await save(e, r))) return;
     const how = await removeMachine(e.name, d, { why });
     if (how === "gone") forget(e.name);
     else if (how === "mismatch") stuck(e, "its name or tag was changed in the cloud, so it isn't touched");
@@ -243,6 +271,45 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       await r?.reopen().catch(() => {});
     }
   }
+  /** Has the cloud make an image of a machine that nothing uses any more. The machine goes when the image is there. False if it
+   * came to nothing. */
+  async function save(e: MachineEntry, r: Reached): Promise<boolean> {
+    const { holds } = r.use!;
+    const image = imageName(d.tag, now());
+    try {
+      await r.prepareSave();
+      const minDisk = sizes?.find((s) => s.slug === e.size)?.disk ?? 0;
+      const { region } = e;
+      d.db.addImage({
+        ...{ name: image, account: a.name, id: null, state: "saving", madeAt: now(), bytes: 0, minDisk, region, holds },
+      });
+      d.db.changeMachine(e.name, { state: "saving", savingAt: now(), image });
+      // Switched off first: an image of a running machine may be of a moment that never was.
+      await r.off().catch(() => {});
+      r.stop();
+      reached.delete(e.name);
+      if (!(await isOff(e, 30_000))) {
+        await d.cloud.off(e.id!);
+        if (!(await isOff(e, 60_000))) throw new Error("it doesn't switch off");
+      }
+      await d.cloud.save(e.id!, image);
+      return true;
+    } catch (error) {
+      // Without an answer it may well be on its way.
+      const asked = d.db.machine(e.name)?.state === "saving";
+      if (asked && !(error instanceof CloudRefused) && (await lookAt(e, d)) === "unreachable") return true;
+      console.error(`${e.name} isn't saved: ${(error as Error).message}`);
+      if (d.db.images(a.name).some((i) => i.name === image)) d.db.dropImage(image);
+      return false;
+    }
+  }
+  async function isOff(e: MachineEntry, within: number): Promise<boolean> {
+    for (const until = now() + within; ; await d.clock.sleep(1000)) {
+      if ((await lookAt(e, d)) === "off") return true;
+      if (now() >= until) return false;
+    }
+  }
+
   /** Only a person can help now. */
   function stuck(e: MachineEntry, why: string): void {
     if (e.refused !== why) d.db.changeMachine(e.name, { refused: why });
@@ -265,14 +332,19 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
         }
         if (!e && !making) {
           refuse();
-          making = make().finally(() => {
-            making = null;
-          });
-          making.catch(() => {});
+          const mine = make();
+          making = mine;
+          mine.line.catch(() => {});
+          mine.done
+            .finally(() => {
+              making = null;
+            })
+            .catch(() => {});
         }
-        if (!told) o.say("starting a machine, which takes about 40 s");
+        const now = making;
+        if (!told) o.say(now ? await now.line : "starting a machine, which takes about 40 s");
         told = true;
-        if (making) await making;
+        if (now) await now.done;
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
       }
     },
@@ -286,6 +358,10 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       if (ticking) return;
       ticking = true;
       try {
+        if (now() - tendedAt >= LOOK_AGAIN && d.db.images(a.name).length > 0) {
+          tendedAt = now();
+          await tendImages(d, a.name).catch(console.error); // (the cloud can't be reached: the next time then)
+        }
         takeOver(); // (and what couldn't be reached the last time)
         for (const e of entries()) await lookAfter(e.name);
       } finally {
@@ -341,6 +417,25 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
       return { ok: how === "gone" || how === "asked", message: messages[how] };
     },
 
+    /** So that the next machine is made from the cloud's plain system: without the images, and without the machine there is,
+     * which would be saved as the next one. */
+    async rebuild(): Promise<Down> {
+      for (const r of reached.values()) {
+        const use = await r.ask();
+        if (use?.inUse || d.isWaitedFor(r.name)) return { ok: false, busy: true, message: `${r.name} is in use.` };
+      }
+      for (const e of entries()) {
+        closing.add(e.name);
+        if ((await removeMachine(e.name, d, { why: "rebuild" })) === "gone") forget(e.name);
+      }
+      for (const i of d.db.images(a.name)) {
+        const how = await removeImage(i.name, d);
+        if (how !== "gone")
+          return { ok: false, message: `The image ${i.name} couldn't be deleted (${how}). Try again.` };
+      }
+      return { ok: true, message: "the next machine is made from plain Ubuntu, in about 3 minutes" };
+    },
+
     async status(): Promise<AccountStatus> {
       await Promise.all([...reached.values()].map((r) => r.ask()));
       const all = entries();
@@ -365,7 +460,12 @@ export function makeKeeper(a: CloudAccount, d: KeeperTools) {
         ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
         ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. Delete it with: heatpipe down ${n}`),
       ];
-      return { account: a.name, machines, strays, spent: d.db.spent(a.name, now()), limit: a.monthlyLimit, needsYou };
+      const image = d.db.images(a.name).findLast((i) => i.state === "ready");
+      return {
+        ...{ account: a.name, machines, strays, needsYou },
+        ...{ spent: d.db.spent(a.name, now()), limit: a.monthlyLimit },
+        image: image ? { madeAt: image.madeAt, bytes: image.bytes } : null,
+      };
     },
     stop(): void {
       for (const r of reached.values()) r.stop();

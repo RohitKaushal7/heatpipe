@@ -3,6 +3,7 @@ import { buildBase } from "./commands/base.ts";
 import { checkCommand } from "./commands/check.ts";
 import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
+import { imageCommand } from "./commands/image.ts";
 import { runCommand } from "./commands/run.ts";
 import { statusCommand } from "./commands/status.ts";
 import { runDaemon } from "./laptop/daemon.ts";
@@ -28,6 +29,9 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
   heatpipe base build [--host HOST]
       pack the project's main branch, packages and caches on the machine
 
+  heatpipe image rebuild [ACCOUNT]
+      have the next machine made from plain Ubuntu instead of the saved image
+
 The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
@@ -35,6 +39,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "run") return runCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
+  if (first === "image") return imageCommand(args.slice(1));
   if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);

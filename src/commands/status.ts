@@ -26,11 +26,13 @@ export async function statusCommand(args: string[]): Promise<number> {
       continue;
     }
     lines.push(`${a.account}: $${a.spent.toFixed(2)} of $${a.limit} this month`);
+    const saved = a.image && `saved image: ${(a.image.bytes / 1e9).toFixed(1)} GB, ${span(now - a.image.madeAt)} old`;
     if (a.machines.length === 0) lines.push("  no machine");
     for (const m of a.machines) {
       const goes = m.goesAt === null ? "" : `, goes in ${span(m.goesAt - now)}`;
       lines.push(`  ${m.name}  ${m.size}, for ${span(now - m.madeAt)}, ${m.why}${goes}`);
     }
+    if (saved) lines.push(`  ${saved}`);
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);

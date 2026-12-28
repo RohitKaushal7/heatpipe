@@ -24,7 +24,8 @@ export type BaseRequest = {
   quiet?: boolean;
 };
 
-/** What a machine or an image has ready, by project key: the base's id, and which system packages and script were set up. */
+/** What a machine or an image has ready. `bases`: each project's, by the project's key and the base's id. `setup`: heatpipe's own
+ * part by its version, the day of Ubuntu's last updates, and each project's system packages and script, by its key. */
 export type Holds = { bases: Record<string, string>; setup: Record<string, string> };
 
 /** A folder as the laptop sees it. `packBytes` is its share of the request's body. */
@@ -91,7 +92,9 @@ export type ToLaptop =
   /** To `here`. */
   | { t: "use"; use: Use }
   /** To `close`. */
-  | { t: "closed"; ok: boolean };
+  | { t: "closed"; ok: boolean }
+  /** To `prepareSave`. */
+  | { t: "ready" };
 export type ToMachine =
   | { t: "open"; project: { key: string; name: string } }
   | { t: "run"; id: string; req: RunRequest }
@@ -115,6 +118,10 @@ export type ToMachine =
   /** Take nothing new, if nothing is going on. */
   | { t: "close" }
   | { t: "reopen" }
+  /** Clear away what runs left, for the machine to be saved. Only after `close`. */
+  | { t: "prepareSave" }
+  /** Have Ubuntu updated. Not answered: `use` says when it is over. */
+  | { t: "update" }
   /** Switch yourself off. */
   | { t: "off" };
 

@@ -4,7 +4,7 @@ import { openDb } from "../src/laptop/db.ts";
 import { digitalOcean } from "../src/laptop/digitalocean.ts";
 import { type Keeper, makeKeeper, type Reached } from "../src/laptop/keeper.ts";
 import type { MachineEntry } from "../src/laptop/rules.ts";
-import type { Use } from "../src/shared/protocol.ts";
+import type { Holds, Use } from "../src/shared/protocol.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
 import { movedClock, tempDir } from "./fixtures.ts";
 
@@ -32,6 +32,10 @@ class Box implements Reached {
   toldOff = 0;
   askedToClose = 0;
   stopped = false;
+  holds: Holds = { bases: {}, setup: {} };
+  prepared = 0;
+  updates = 0;
+  canPrepare = true;
   readonly socket: string;
   constructor(
     readonly name: string,
@@ -42,7 +46,7 @@ class Box implements Reached {
   }
   get use(): Use | null {
     const idleFor = this.busy ? 0 : this.clock.now() - this.usedAt;
-    const holds = { bases: {}, setup: {} };
+    const { holds } = this;
     return { version: "1", inUse: this.busy, idleFor, building: this.building, runs: [], holds };
   }
   ask = async () => (this.silentFor > 0 ? null : this.use);
@@ -54,7 +58,16 @@ class Box implements Reached {
   reopen = async () => {
     this.closed = false;
   };
-  off = async () => void this.toldOff++;
+  off = async () => {
+    this.toldOff++;
+    this.whenOff?.();
+  };
+  whenOff?: () => void;
+  prepareSave = async () => {
+    this.prepared++;
+    if (!this.canPrepare) throw new Error("something is still mounted");
+  };
+  update = async () => void this.updates++;
   stop = () => {
     this.stopped = true;
   };
@@ -469,8 +482,251 @@ test("leaving: a machine nobody uses gets its delete at once, one in use gets no
   expect(s.fake.calls).toEqual([`DELETE /v2/droplets/${s.db.machine(m.name)!.id}`]);
 });
 
+// Saving a machine as an image.
+
+const HOLDS: Holds = { bases: { "app-1": "aaaa" }, setup: { heatpipe: "v1" } };
+/** With a machine up that holds something, and a machine that goes off when its runner says so. */
+async function withSomething(o: Partial<CloudAccount> = {}) {
+  const s = await start(o);
+  const m = await s.need();
+  const box = s.boxes.get(m.name)!;
+  box.holds = HOLDS;
+  const machine = [...s.fake.machines.values()][0]!;
+  box.whenOff = () => {
+    machine.status = "off";
+    box.silentFor = MIN;
+  };
+  return { ...s, m, box, machine, s };
+}
+const savedNames = (s: { fake: FakeCloud }) => [...s.fake.images.keys()];
+
+test("idle with something new: switched off, saved under a name that is in the record, and then deleted", async () => {
+  const { s, m, box, fake, db } = await withSomething();
+  fake.next.saveTakes = 80_000;
+  let recorded: unknown;
+  fake.hooks.before = (call) => {
+    if (call.endsWith("/actions") && call.startsWith("POST"))
+      recorded = {
+        images: db.images().map((i) => [i.state, i.holds]),
+        machine: db.machine(m.name)?.state,
+        off: s.names().length,
+      };
+  };
+  await s.pass(10.5 * MIN);
+  expect(recorded).toEqual({ images: [["saving", HOLDS]], machine: "saving", off: 1 });
+  expect([box.prepared, box.toldOff, box.stopped]).toEqual([1, 1, true]);
+  expect(savedNames(s)).toEqual([expect.stringMatching(/^heatpipe-12345678-\d{8}-\d{6}$/)]);
+  expect(s.names()).toEqual([m.name]); // (the image isn't complete yet)
+  await s.pass(2 * MIN);
+  expect(s.names()).toEqual([]);
+  expect(db.images()).toMatchObject([{ state: "ready", bytes: 5e9, minDisk: 200, region: "blr1", holds: HOLDS }]);
+  expect(db.images()[0]!.id).toBe(`${[...fake.images.values()][0]!.id}`);
+});
+
+test("the next machine starts from the image, and goes unsaved if it learned nothing", async () => {
+  const { s, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  const next = await s.need();
+  const [machine] = [...fake.machines.values()];
+  expect(machine!.image).toBe(db.images()[0]!.id!);
+  s.boxes.get(next.name)!.holds = HOLDS;
+  await s.pass(11 * MIN);
+  expect(s.names()).toEqual([]);
+  expect(savedNames(s).length).toBe(1);
+  // One that holds less than the image has nothing to add either.
+  const third = await s.need();
+  s.boxes.get(third.name)!.holds = { bases: {}, setup: { heatpipe: "v1" } };
+  await s.pass(11 * MIN);
+  expect([s.names(), savedNames(s).length]).toEqual([[], 1]);
+});
+
+test("the last two images are kept, older ones go, and other people's stay", async () => {
+  const s = await start();
+  s.fake.images.set("golden", { id: 5, name: "golden", bytes: 1e9, minDisk: 25, region: "blr1", readyAt: 0 });
+  for (const base of ["a", "b", "c", "d"]) {
+    const m = await s.need();
+    s.boxes.get(m.name)!.holds = { bases: { app: base }, setup: {} };
+    const [machine] = [...s.fake.machines.values()];
+    s.boxes.get(m.name)!.whenOff = () => Object.assign(machine!, { status: "off" });
+    await s.pass(13 * MIN);
+    expect(s.names()).toEqual([]);
+  }
+  expect(s.db.images().map((i) => i.holds.bases.app)).toEqual(["c", "d"]);
+  expect(savedNames(s).length).toBe(3);
+  expect(savedNames(s)).toContain("golden");
+});
+
+test("a command during a save gets a new machine from the image before", async () => {
+  const { s, m, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  const first = db.images()[0]!.id;
+  const second = await s.need();
+  s.boxes.get(second.name)!.holds = { bases: { "app-1": "bbbb" }, setup: { heatpipe: "v1" } };
+  const machine = [...fake.machines.values()][0]!;
+  s.boxes.get(second.name)!.whenOff = () => Object.assign(machine, { status: "off" });
+  fake.next.saveTakes = 5 * MIN;
+  await s.pass(11 * MIN);
+  expect(db.machine(second.name)?.state).toBe("saving");
+  const third = await s.need();
+  expect(third.name).not.toBe(second.name);
+  expect([...fake.machines.values()].find((x) => x.name === third.name)!.image).toBe(first!);
+  s.boxes.get(third.name)!.busy = true;
+  await s.pass(6 * MIN);
+  expect(s.names()).toEqual([third.name]);
+  expect(m.name).not.toBe(third.name);
+});
+
+test("a machine that can't be cleaned, or a save the cloud refuses: it goes all the same, and the old image stays", async () => {
+  const a = await withSomething();
+  a.box.canPrepare = false;
+  await a.s.pass(12 * MIN);
+  expect([a.s.names(), a.db.images()]).toEqual([[], []]);
+  const b = await withSomething();
+  b.fake.next.refuse = {
+    path: `POST /v2/droplets/${b.machine.id}/actions`,
+    status: 422,
+    message: "no snapshots today",
+  };
+  await b.s.pass(14 * MIN);
+  expect([b.s.names(), b.db.images()]).toEqual([[], []]);
+});
+
+test("one that doesn't go off by itself is switched off by the cloud", async () => {
+  const { s, box, fake } = await withSomething();
+  box.whenOff = undefined;
+  await s.pass(14 * MIN);
+  expect(fake.calls.filter((c) => c.endsWith("/actions") && c.startsWith("POST")).length).toBe(2); // (off, then the image)
+  expect([s.names(), s.db.images().length]).toEqual([[], 1]);
+});
+
+test("a save that takes more than 15 minutes: the machine goes; the image is used if it still comes, and dropped after an hour if not", async () => {
+  for (const [takes, images] of [
+    [30 * MIN, 1],
+    [300 * MIN, 0],
+  ] as const) {
+    const { s, fake, db } = await withSomething();
+    fake.next.saveTakes = takes;
+    await s.pass(24 * MIN);
+    expect(s.names().length).toBe(1);
+    await s.pass(4 * MIN);
+    expect(s.names()).toEqual([]);
+    await s.pass(75 * MIN);
+    expect([takes, db.images().filter((i) => i.state === "ready").length, db.images().length]).toEqual([
+      takes,
+      images,
+      images,
+    ]);
+    expect(savedNames(s).length).toBe(images);
+  }
+});
+
+test("the laptop sleeps during a save: nothing is sent then, and on waking the finished image is used", async () => {
+  const { s, fake, db } = await withSomething();
+  fake.next.saveTakes = 3 * MIN;
+  await s.pass(10.5 * MIN);
+  expect(db.images()[0]!.state).toBe("saving");
+  const before = s.deletes();
+  await s.keeper.leaving();
+  expect(s.deletes()).toBe(before);
+  s.clock.pass(8 * HOUR);
+  await s.pass(30_000);
+  expect(s.names()).toEqual([]);
+  expect(db.images()).toMatchObject([{ state: "ready" }]);
+});
+
+test("someone deleted the image in the cloud's own pages: the next machine starts from plain Ubuntu", async () => {
+  const { s, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  fake.images.clear();
+  s.said.length = 0;
+  await s.need();
+  expect([...fake.machines.values()][0]!.image).toBe("ubuntu-24-04-x64");
+  expect(db.images()).toEqual([]);
+  expect(s.said.join()).toContain("minutes");
+});
+
+test("an image that someone renamed isn't ours any more: not used, and not deleted", async () => {
+  const { s, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  [...fake.images.values()][0]!.name = "keep-this";
+  await s.need();
+  expect([...fake.machines.values()][0]!.image).toBe("ubuntu-24-04-x64");
+  expect(db.images()).toEqual([]);
+  expect(fake.images.size).toBe(1);
+});
+
+test("an image in another region isn't used, and one with only heatpipe's own setup is worth having", async () => {
+  const { s, box, dir, fake } = await withSomething();
+  box.holds = { bases: {}, setup: { heatpipe: "v1" } };
+  await s.pass(13 * MIN);
+  expect(savedNames(s).length).toBe(1);
+  const elsewhere = makeKeeper(account({ region: "fra1" }), {
+    ...{ cloud: s.cloud, db: openDb(dir), clock: s.clock, tag: TAG, keys: async () => ["7"] },
+    fresh: async () => ({ hostKey: "", userData: "" }),
+    reach: async (e) => new Box(e.name, s.clock),
+    isWaitedFor: () => false,
+    notify: () => {},
+  });
+  await elsewhere.need({ maxMs: SIX, say: s.say });
+  expect([...fake.machines.values()][0]).toMatchObject({ image: "ubuntu-24-04-x64", region: "fra1" });
+});
+
+test("an image that needs a larger disk than the machine has isn't used, and that is said", async () => {
+  const { s, dir, fake } = await withSomething();
+  await s.pass(13 * MIN);
+  const db = openDb(dir);
+  const small = makeKeeper(account({ size: "c-8" }), {
+    ...{ cloud: s.cloud, db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
+    fresh: async () => ({ hostKey: "", userData: "" }),
+    reach: async (e) => new Box(e.name, s.clock),
+    isWaitedFor: () => false,
+    notify: () => {},
+  });
+  s.said.length = 0;
+  await small.need({ maxMs: SIX, say: s.say });
+  expect([...fake.machines.values()][0]).toMatchObject({ image: "ubuntu-24-04-x64", size: "c-8" });
+  expect(s.said.join()).toContain("disk");
+  expect(db.images().length).toBe(1);
+});
+
+test("an idle machine whose Ubuntu had its last updates over 30 days ago gets them, once", async () => {
+  const s = await start();
+  const day = (n: number) => new Date(s.clock.now() - n * 24 * HOUR).toISOString().slice(0, 10);
+  const m = await s.need();
+  const box = s.boxes.get(m.name)!;
+  box.holds = { bases: {}, setup: { updates: day(29) } };
+  await s.pass(3 * MIN);
+  expect(box.updates).toBe(0);
+  box.holds = { bases: {}, setup: { updates: day(31) } };
+  box.busy = true;
+  await s.pass(MIN);
+  expect(box.updates).toBe(0); // (not while something runs)
+  box.work(false);
+  s.waiting.add(m.name);
+  await s.pass(3 * MIN);
+  expect(box.updates).toBe(0); // (nor while a command waits for it)
+  s.waiting.clear();
+  await s.pass(3 * MIN);
+  expect(box.updates).toBe(1);
+});
+
+test("rebuild: the images go and the machine is not saved, so the next one is made from nothing", async () => {
+  const { s, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  const m = await s.need();
+  s.boxes.get(m.name)!.holds = { bases: { "app-1": "cccc" }, setup: {} };
+  s.boxes.get(m.name)!.busy = true;
+  expect(await s.keeper.rebuild()).toMatchObject({ ok: false, busy: true });
+  expect(db.images().length).toBe(1);
+  s.boxes.get(m.name)!.work(false);
+  expect(await s.keeper.rebuild()).toMatchObject({ ok: true });
+  expect([s.names(), db.images(), savedNames(s)]).toEqual([[], [], []]);
+  await s.need();
+  expect([...fake.machines.values()][0]!.image).toBe("ubuntu-24-04-x64");
+});
+
 // Killed at any moment, and started again: afterwards there is one machine or none, and it is in the record.
-const steps = 14;
+const steps = 26;
 test("a daemon killed at any step of making or deleting leaves nothing the next one doesn't clear up", async () => {
   let reached = 0;
   for (let at = 1; at <= steps; at++) {
@@ -486,7 +742,8 @@ test("a daemon killed at any step of making or deleting leaves nothing the next 
     const db = new Proxy(s.db, {
       get(target, key) {
         const f = Reflect.get(target, key);
-        if (!["addMachine", "changeMachine", "dropMachine"].includes(`${String(key)}`)) return f;
+        const writes = ["addMachine", "changeMachine", "dropMachine", "addImage", "changeImage", "dropImage"];
+        if (!writes.includes(`${String(key)}`)) return f;
         return (...args: unknown[]) => {
           die();
           (f as (...a: unknown[]) => unknown)(...args);
@@ -497,13 +754,20 @@ test("a daemon killed at any step of making or deleting leaves nothing the next 
     const dying = makeKeeper(account(), {
       ...{ cloud: s.cloud, db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
       fresh: async () => ({ hostKey: "", userData: "" }),
-      reach: async (e) => new Box(e.name, s.clock),
+      async reach(e) {
+        const box = new Box(e.name, s.clock);
+        box.holds = HOLDS;
+        box.whenOff = () => {
+          for (const m of s.fake.machines.values()) if (m.name === e.name) m.status = "off";
+        };
+        return box;
+      },
       isWaitedFor: () => false,
       notify: () => {},
     });
     try {
       await dying.need({ maxMs: SIX, say() {} });
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 90; i++) {
         s.clock.pass(10_000);
         await dying.tick();
       }
@@ -512,10 +776,15 @@ test("a daemon killed at any step of making or deleting leaves nothing the next 
     }
     const recorded = s.db.machines().map((m) => m.name);
     for (const name of s.names()) expect([at, recorded]).toEqual([at, expect.arrayContaining([name])]);
+    const images = s.db.images().map((i) => i.name);
+    for (const name of savedNames(s)) expect([at, images]).toEqual([at, expect.arrayContaining([name])]);
     s.keeper = s.build();
     await s.pass(90 * MIN, 30_000);
     expect([at, s.names(), s.db.machines()]).toEqual([at, [], []]);
+    // Every image is one that can be used, and is known.
+    expect([at, savedNames(s)]).toEqual([at, s.db.images().map((i) => i.name)]);
+    for (const i of s.db.images()) expect(i).toMatchObject({ state: "ready", id: expect.any(String) });
   }
-  expect(reached).toBeGreaterThan(9);
+  expect(reached).toBeGreaterThan(18);
 });
 class Dead extends Error {}

@@ -123,7 +123,7 @@ test("one whose creation got no answer is found by its name and deleted", async 
 test("one that is being saved is kept until its image is there, or for 17 minutes", async () => {
   const image = (name: string): ImageEntry => ({
     ...{ name, account: "work", id: null, state: "saving", madeAt: 0, bytes: 0, minDisk: 200, region: "blr1" },
-    ...{ holds: { bases: {}, setup: {} }, updatedAt: 0 },
+    holds: { bases: {}, setup: {} },
   });
   for (const ready of [true, false]) {
     const s = await start();

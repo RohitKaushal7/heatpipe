@@ -49,6 +49,7 @@ if [ "$(cat "$LIB/mise-version" 2>/dev/null || true)" != "$MISE" ]; then
   rm -rf "$work"
 fi
 rm -rf /var/cache/heatpipe
+[ -f "$LIB/updated-at" ] || date -u +%F > "$LIB/updated-at" # (the runner has Ubuntu updated a month from here)
 
 for f in heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do install -m 644 "$LIB/$f" "/etc/systemd/system/$f"; done
 running() { [ -d /run/systemd/system ]; }

@@ -36,7 +36,6 @@ const image = (e: Partial<ImageEntry> = {}): ImageEntry => ({
   minDisk: 200,
   region: "blr1",
   holds: { bases: {}, setup: {} },
-  updatedAt: 0,
   ...e,
 });
 const writer = (dir: string, field: string, times: number) =>

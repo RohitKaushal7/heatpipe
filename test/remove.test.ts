@@ -272,7 +272,6 @@ test("an image is deleted only if it is in the record with that name and number"
     minDisk: 200,
     region: "blr1",
     holds: { bases: {}, setup: {} },
-    updatedAt: 0,
   });
   const put = (name: string) => {
     const id = s.fake.images.size + 1;

@@ -10,6 +10,7 @@ import { projectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor } from "./runs.ts";
+import { prepareSave, setupHere, updateSystem } from "./saving.ts";
 import { openStore } from "./store.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
@@ -40,7 +41,8 @@ async function use(): Promise<Use> {
     state: r.state,
     for: Date.now() - r.since,
   }));
-  const holds = { bases: await currentBases(), setup: {} };
+  const [bases, setup] = await Promise.all([currentBases(), setupHere()]);
+  const holds = { bases, setup };
   return { version, inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
 }
 
@@ -89,7 +91,17 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           if (!runs.inUse && !isBuilding()) runs.closing = true;
           await w.send({ t: "closed", ok: runs.closing });
         } else if (msg.t === "reopen") runs.closing = false;
-        else if (msg.t === "off") await switchOff("asked to by the laptop");
+        else if (msg.t === "prepareSave") {
+          if (!runs.closing) throw new Error("the machine is still open to commands");
+          await prepareSave();
+          await w.send({ t: "ready" });
+        } else if (msg.t === "update") {
+          const update = { since: performance.now() };
+          builds.add(update);
+          void updateSystem()
+            .catch(console.error)
+            .finally(() => builds.delete(update));
+        } else if (msg.t === "off") await switchOff("asked to by the laptop");
         else if (msg.t === "open") {
           if (runs.closing) throw new ClosingError();
           const { hello, ...rest } = await open(msg);

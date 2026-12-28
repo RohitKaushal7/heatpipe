@@ -177,6 +177,9 @@ export async function runDaemon(): Promise<void> {
         else if (msg.t === "down") {
           const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
           await wire.send(got);
+        } else if (msg.t === "rebuild") {
+          const got = await rebuild(msg.account).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
+          await wire.send(got);
         }
       }
     } finally {
@@ -216,6 +219,17 @@ export async function runDaemon(): Promise<void> {
       if (got.ok || got.busy || got.stray || db.machine(o.name ?? "")) break;
     }
     return best!;
+  }
+
+  async function rebuild(name?: string): Promise<FromDaemon> {
+    const accounts = (await cloudAccounts()).filter((a) => !name || a.name === name);
+    if (accounts.length !== 1)
+      throw new Error(
+        accounts.length === 0
+          ? "There is no cloud account by that name."
+          : `Which account? ${accounts.map((a) => a.name).join(", ")}`,
+      );
+    return { t: "down", ...(await (await keeperFor(accounts[0]!)).rebuild()) };
   }
 
   async function give(command: Command, say: (line: string) => void): Promise<FromDaemon> {
@@ -322,7 +336,8 @@ export async function runDaemon(): Promise<void> {
   const server = serveWires<ToDaemon, FromDaemon>(daemonSocket(), (w) => void serve(w).catch(console.error));
   // Machines that an earlier daemon made are looked after from the start.
   const tend = async () => {
-    for (const name of new Set(db.machines().map((m) => m.account))) {
+    const unfinished = db.images().filter((i) => i.state === "saving");
+    for (const name of new Set([...db.machines(), ...unfinished].map((x) => x.account))) {
       const account = (await cloudAccounts()).find((a) => a.name === name);
       if (account) await (await keeperFor(account)).tick();
     }
@@ -357,7 +372,7 @@ export async function runDaemon(): Promise<void> {
           tending = false;
         });
     }
-    const up = db.machines().length > 0;
+    const up = db.machines().length > 0 || db.images().some((i) => i.state === "saving");
     if (up && !sleeping) sleeping = watchSleep({ leaving, back: () => {} });
     if (!up && sleeping) {
       sleeping.stop();

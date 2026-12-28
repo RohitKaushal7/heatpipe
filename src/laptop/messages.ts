@@ -26,7 +26,9 @@ export type ToDaemon =
   | { t: "ended"; id: string; code: number }
   | { t: "status" }
   /** `stray`: also one that isn't in the record; a person has typed its name. */
-  | { t: "down"; name?: string; force: boolean; stray?: boolean };
+  | { t: "down"; name?: string; force: boolean; stray?: boolean }
+  /** Forget the saved image of this account, or of the only one. */
+  | { t: "rebuild"; account?: string };
 export type FromDaemon =
   /** First of all. */
   | { t: "hello"; pid: number }

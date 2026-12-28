@@ -28,6 +28,10 @@ export type Contact = {
   cancel(id: string): Promise<boolean>;
   close(): Promise<boolean>;
   reopen(): Promise<void>;
+  /** Clears away what runs left. */
+  prepareSave(): Promise<void>;
+  /** Has Ubuntu updated; `use` says "building" until it is done. */
+  update(): Promise<void>;
   off(): Promise<void>;
   stop(): void;
 };
@@ -63,10 +67,15 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
 
   // One question at a time on the control connection, since the answers don't say what they are to.
   let turn: Promise<unknown> = Promise.resolve();
-  function request<T extends ToLaptop["t"]>(l: Link, msg: ToMachine, kind: T): Promise<Extract<ToLaptop, { t: T }>> {
+  function request<T extends ToLaptop["t"]>(
+    l: Link,
+    msg: ToMachine,
+    kind: T,
+    patience = 8000,
+  ): Promise<Extract<ToLaptop, { t: T }>> {
     const answer = turn.then(async () => {
       if (!(await l.wire.send(msg))) throw new Error("the connection is gone");
-      const late = Bun.sleep(8000).then(() => {
+      const late = Bun.sleep(patience).then(() => {
         throw new Error("the runner doesn't answer");
       });
       const next = await Promise.race([l.frames.next(), late]);
@@ -254,6 +263,11 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     ask: async () => (control ? sayHere(control).catch(() => null) : null),
     cancel: async (id) => (control ? control.wire.send({ t: "cancel", id }) : false),
     close: async () => (control ? (await request(control, { t: "close" }, "closed")).ok : false),
+    async prepareSave() {
+      if (!control) throw new Error("the machine can't be reached");
+      await request(control, { t: "prepareSave" }, "ready", 120_000);
+    },
+    update: async () => void (await control?.wire.send({ t: "update" })),
     reopen: async () => void (await control?.wire.send({ t: "reopen" })),
     off: async () => void (await control?.wire.send({ t: "off" })),
     stop() {
