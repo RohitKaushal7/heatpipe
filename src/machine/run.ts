@@ -35,6 +35,8 @@ export async function runRequest(
   body: Uint8Array,
   send: Send,
   onStart: (r: Running, isCommand: boolean) => void,
+  /** Aborted when nobody wants it any more. */
+  gone: AbortSignal,
 ): Promise<Ran> {
   const folders = [req.folder, ...req.withs];
   let from = 0;
@@ -46,7 +48,7 @@ export async function runRequest(
     folders.map((f, i) => openLayer(p, store, f, i === 0 ? base : null, path.join(dir, `folder-${i}`))),
   );
   const log = (line: string) => void send({ t: "log", line });
-  await ensureSetup(p, req.setup, log);
+  await ensureSetup(p, req.setup, log, gone);
   const tools = await toolEnv(req.tools, log);
   const scratch = path.join(dir, "scratch");
   await makeScratch(scratch);
@@ -62,8 +64,8 @@ export async function runRequest(
     name: p.name,
     cwd: req.cwd,
     scratch,
+    kept: base && req.spec ? await keptMounts(p, base.id, req.spec) : [],
     mounts: [
-      ...(base && req.spec ? await keptMounts(p, base.id, req.spec) : []),
       ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
       ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
     ],

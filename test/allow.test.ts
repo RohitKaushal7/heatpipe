@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   addAccount,
+  addAllowed,
   changeSize,
   NoAccountError,
   readAccounts,
@@ -116,4 +117,20 @@ test("an account is added at the end of the file, which stays as it was", async 
   expect(await Bun.file(`${dir}/config.toml`).text()).toBe(text.replace("c-16", "c-8"));
   expect(await changeSize(dir, "acme", "c-16", "c-4")).toBe(false); // (someone else changed it meanwhile)
   expect(await changeSize(dir, "old", "c-8", "c-4")).toBe(false);
+});
+
+test("an account that is added twice at the same time is there once, and the file can be read", async () => {
+  const dir = await tempDir();
+  const a = { name: "acme", owners: ["acme"], folders: [], region: "blr1", size: "c-16" };
+  const both = { ...a, monthlyLimit: 50, idleMinutes: 10, maxRunHours: 6 };
+  const got = await Promise.allSettled([
+    addAccount(dir, both),
+    addAccount(dir, both),
+    addAccount(dir, { ...both, name: "b" }),
+  ]);
+  expect(got.map((g) => g.status).sort()).toEqual(["fulfilled", "fulfilled", "rejected"]);
+  expect((await readAccounts(dir)).map((x) => x.name).sort()).toEqual(["acme", "b"]);
+  const repos = Array.from({ length: 6 }, (_, i) => ({ repo: `github.com/x/${i}`, account: "acme" }));
+  await Promise.all(repos.map((r) => addAllowed(dir, r)));
+  expect((await readAllowed(dir)).length).toBe(6);
 });

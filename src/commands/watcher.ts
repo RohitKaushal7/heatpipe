@@ -5,7 +5,7 @@ import { configDir, laptopId, stateRoot } from "../laptop/places.ts";
 import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { deleteToken, readToken } from "../laptop/token.ts";
 import { cloudflareAccounts, type Target, watcherOff, watcherOn, wranglerHere } from "../laptop/watcher.ts";
-import { say, UsageError } from "./common.ts";
+import { raise, say, UsageError } from "./common.ts";
 
 const line = (what: string) => say(`   ${what}`);
 
@@ -80,7 +80,7 @@ export async function setUpWatcher(account: CloudAccount, asker: Asker): Promise
   for (let tries = 1; ; tries++) {
     const token =
       (tries === 1 && had) || (await asker.ask("   Token for the watcher (it isn't shown):", { hidden: true }));
-    const wrong = await whatIsWrong(token);
+    const wrong = await whatIsWrong(token, account.name, target.tag);
     if (wrong) {
       line(wrong);
       if (tries === 3) throw new Error("No watcher was set up. heatpipe watcher on tries again.");
@@ -93,15 +93,19 @@ export async function setUpWatcher(account: CloudAccount, asker: Asker): Promise
     return true;
   }
 }
-async function whatIsWrong(token: string): Promise<string | null> {
+async function whatIsWrong(token: string, account: string, tag: string): Promise<string | null> {
   if (!/^\S{10,}$/.test(token)) return "That can't be a token.";
   const lacks = await digitalOcean(token)
     .missing()
     .catch((e) => e as Error);
   if (lacks instanceof Error) return lacks.message;
-  const needed = lacks.filter((l) => l === "droplet:delete" || l === "droplet:read");
+  const needed = lacks.filter((l) => ["droplet:delete", "droplet:read", "tag:read"].includes(l));
   if (needed.length > 0) return `This token lacks: ${needed.join(", ")}`;
   if (!lacks.includes("droplet:create"))
     return "This token can also make machines. The watcher doesn't need that, so make one that can only read and delete them.";
+  // A token belongs to one team, and one of another would find nothing to do, for ever. Our tag is only in the right one.
+  const own = digitalOcean((await readToken(account)) ?? raise(`There is no cloud token for "${account}".`));
+  await own.addTag(tag);
+  if (!(await digitalOcean(token).hasTag(tag))) return `This token is of another team than the one of "${account}".`;
   return null;
 }

@@ -4,6 +4,7 @@ import { run } from "../shared/proc.ts";
 import { HOME } from "./dirs.ts";
 import { QUIET } from "./enter.ts";
 import { RUNS } from "./layer.ts";
+import { APT_ENV } from "./tools.ts";
 
 /** Where setup.sh notes what it did. */
 const LIB = "/usr/local/lib/heatpipe";
@@ -48,8 +49,7 @@ export async function prepareSave(): Promise<void> {
 /** Ubuntu's own updates, when nothing else wants the machine. */
 export async function updateSystem(): Promise<void> {
   const apt = [...QUIET, "apt-get", "-o", "DPkg::Lock::Timeout=300", "-o", "Dpkg::Options::=--force-confold", "-yq"];
-  const env = { DEBIAN_FRONTEND: "noninteractive" };
-  await run([...apt, "update"], { env });
-  await run([...apt, "dist-upgrade"], { env });
+  await run([...apt, "update"], { env: APT_ENV });
+  await run([...apt, "dist-upgrade"], { env: APT_ENV });
   await Bun.write(path.join(LIB, "updated-at"), `${new Date().toISOString().slice(0, 10)}\n`);
 }

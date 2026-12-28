@@ -16,7 +16,10 @@ export type ImageEntry = {
   minDisk: number;
   region: string;
   holds: Holds;
+  /** A machine made from it never answered. */
+  bad?: boolean;
 };
+export type BrokenRow = { project: string; base: string; error: string; at: number };
 export type WatcherRow = { url: string; ok: boolean | null; message: string | null; askedAt: number };
 export type RunRow = {
   id: string;
@@ -32,6 +35,7 @@ export type RunRow = {
 };
 
 const IMAGE_PRICE = 0.06; // dollars per GB and month
+const RETRY = 3_600_000;
 const LEAST = 60_000; // the cloud bills at least a minute
 
 /** What heatpipe remembers: every machine and image it made, the runs, and what they cost. Each change is one transaction, seen
@@ -61,8 +65,11 @@ export function openDb(stateRoot: string) {
   db.run("create table if not exists accounts (name text primary key, settings text not null)");
   db.run(`create table if not exists watchers (
     account text primary key, url text not null, ok integer, message text, askedAt integer not null)`);
+  db.run("create table if not exists teams (account text primary key, id text not null, name text not null)");
   db.run("create table if not exists said (what text primary key)");
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
+  if (!db.query("select 1 from pragma_table_info('broken') where name = 'at'").get())
+    db.run("alter table broken add column at integer not null default 0");
 
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
@@ -163,6 +170,19 @@ export function openDb(stateRoot: string) {
       });
     },
 
+    wasSaid: (what: string): boolean => db.query("select 1 from said where what = $what").get({ what }) !== null,
+    /** The team in the cloud that an account's token was for. */
+    team(account: string): { id: string; name: string } | null {
+      const row = db
+        .query<{ id: string; name: string }, { account: string }>("select id, name from teams where account = $account")
+        .get({ account });
+      return row && { ...row };
+    },
+    setTeam: (account: string, t: { id: string; name: string }): void =>
+      void db
+        .query("insert or replace into teams (account, id, name) values ($account, $id, $name)")
+        .run({ account, ...t }),
+
     /** An account's watcher: where it is, and how it was when it was last asked. `ok` is null until it could be. */
     watcher(account: string): WatcherRow | null {
       const row = db
@@ -183,16 +203,20 @@ export function openDb(stateRoot: string) {
     /** True the first time for this text, whichever process asks. */
     sayOnce: (what: string): boolean =>
       db.query("insert or ignore into said (what) values ($what)").run({ what }).changes > 0,
-    /** Bases that couldn't be built. Each is tried once; when main or the configuration changes it is another base. */
-    broken: (): { project: string; base: string; error: string }[] =>
+    /** Bases that couldn't be built, and when. When main or the configuration changes it is another base. */
+    broken: (): BrokenRow[] =>
       db
-        .query<{ project: string; base: string; error: string }, []>("select * from broken order by project")
+        .query<BrokenRow, []>("select * from broken order by project")
         .all()
         .map((r) => ({ ...r })),
-    baseBroke: (project: string, base: string, error: string): void =>
+    /** Whether it isn't worth trying at the moment. An hour later it is: what was wrong may have been the network. */
+    isBroken(project: string, base: string, now = Date.now()): boolean {
+      return this.broken().some((b) => b.project === project && b.base === base && Math.abs(now - b.at) < RETRY);
+    },
+    baseBroke: (project: string, base: string, error: string, at = Date.now()): void =>
       void db
-        .query("insert or replace into broken (project, base, error) values ($project, $base, $error)")
-        .run({ project, base, error }),
+        .query("insert or replace into broken (project, base, error, at) values ($project, $base, $error, $at)")
+        .run({ project, base, error, at }),
     baseWorked: (project: string): void =>
       void db.query("delete from broken where project = $project").run({ project }),
 

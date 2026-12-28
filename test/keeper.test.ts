@@ -1098,3 +1098,81 @@ for (const reach of [0, 40_000]) // (ready before the delete is through, or long
     expect(await first).toContain("heatpipe down");
     expect([s.creates(), s.names()]).toEqual([2, [second.name]]);
   });
+
+// What the review of the whole stage found.
+
+test("the answer to a save is lost: it isn't asked for twice, and the image that comes of it is known", async () => {
+  const { s, fake, db, machine } = await withSomething();
+  fake.next.saveTakes = 80_000;
+  fake.next.loseAnswer = `POST /v2/droplets/${machine.id}/actions`;
+  await s.pass(20 * MIN, 30_000);
+  expect(savedNames(s).length).toBe(1);
+  expect(db.images().map((i) => [i.name, i.state])).toEqual([[savedNames(s)[0]!, "ready"]]);
+  expect(fake.bodies.filter((b) => b.includes('"snapshot"')).length).toBe(1);
+  expect(s.names()).toEqual([]);
+});
+
+test("a save that never arrived, and whose answer didn't either: the machine goes, and nothing stays in the record", async () => {
+  const { s, fake, db } = await withSomething();
+  fake.hooks.before = (call) => {
+    if (call.endsWith("/actions") && call.startsWith("POST")) fake.next.busy = 1;
+  };
+  await s.pass(90 * MIN, 30_000);
+  expect([s.names(), savedNames(s), db.images()]).toEqual([[], [], []]);
+});
+
+test("rebuild asks first when a machine can't be asked and was in use, also right after a daemon's restart", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  await s.pass(MIN);
+  s.boxes.get(m.name)!.silentFor = 5000;
+  expect(await s.keeper.rebuild()).toMatchObject({ ok: false, busy: true });
+  s.slow.reach = 3000;
+  expect(await s.build().rebuild()).toMatchObject({ ok: false, busy: true });
+  expect(s.names()).toEqual([m.name]);
+});
+
+test("rebuild whose delete is refused says so, and keeps the images", async () => {
+  const { s, db, box } = await withSomething();
+  await s.pass(13 * MIN);
+  await s.need();
+  box.work(false);
+  s.fake.next.refuse = { path: "DELETE /v2/droplets", status: 403, message: "not authorized" };
+  expect(await s.keeper.rebuild()).toMatchObject({ ok: false, message: expect.stringContaining("not authorized") });
+  expect([s.names().length, db.images().length]).toEqual([1, 1]);
+});
+
+test("renamed in the cloud a moment before it is saved: it isn't switched off", async () => {
+  const { s, box, fake, machine } = await withSomething();
+  box.whenOff = undefined;
+  box.usedAt += 20_000;
+  await s.pass(10 * MIN + 10_000);
+  machine.name = "somebody-elses-now";
+  machine.tags = [];
+  fake.calls.length = 0;
+  await s.pass(3 * MIN);
+  expect(fake.calls.filter((c) => !c.startsWith("GET"))).toEqual([]);
+  expect([box.toldOff, box.prepared, machine.status]).toEqual([0, 0, "active"]);
+});
+
+test("an image whose machine never answers isn't used again: the one before is", async () => {
+  const { s, fake, db } = await withSomething();
+  await s.pass(13 * MIN);
+  const second = await s.need();
+  s.boxes.get(second.name)!.holds = { bases: { "app-1": "bbbb" }, setup: { heatpipe: "v1" } };
+  const [machine] = [...fake.machines.values()];
+  s.boxes.get(second.name)!.whenOff = () => Object.assign(machine!, { status: "off" });
+  await s.pass(13 * MIN);
+  const [older, newest] = db.images().map((i) => i.id);
+  s.slow.reach = 2 * HOUR; // nothing that starts now ever answers
+  const used: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const asked = s.need().catch(() => {});
+    for (let j = 0; j < 100 && fake.machines.size === 0; j++) await Bun.sleep(1);
+    used.push([...fake.machines.values()].at(-1)!.image);
+    await asked;
+    await s.pass(3 * MIN);
+  }
+  expect(used).toEqual([newest!, older!, "ubuntu-24-04-x64"]);
+});

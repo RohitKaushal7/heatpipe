@@ -26,12 +26,12 @@ export function takeTerminal() {
     size: (): Size => ({ cols: process.stdout.columns || 80, rows: process.stdout.rows || 24 }),
     onResize: (what: (size: Size) => void) =>
       void process.stdout.on("resize", () => what({ cols: process.stdout.columns, rows: process.stdout.rows })),
-    /** What is typed. While the machine is away nobody there can take a Ctrl-C, so then it means us. */
-    typed: (isAway: () => boolean, leave: () => void) =>
+    /** What is typed. While nobody is there to take a Ctrl-C, before the program has started or with the machine away, it means us. */
+    typed: (isThere: () => boolean, leave: () => void) =>
       Bun.stdin.stream().pipeThrough(
         new TransformStream<Uint8Array, Uint8Array>({
           transform(chunk, to) {
-            if (isAway() && chunk.includes(CTRL_C)) leave();
+            if (!isThere() && chunk.includes(CTRL_C)) leave();
             else to.enqueue(chunk);
           },
         }),

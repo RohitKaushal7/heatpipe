@@ -73,6 +73,8 @@ const REGIONS = [
 
 /** Speaks as much of DigitalOcean's API as heatpipe uses, and can misbehave. */
 export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
+  const team = crypto.randomUUID();
+  const tags = new Set<string>();
   const clock = o.clock ?? realClock;
   const token = `dop_v1_${crypto.randomUUID().replaceAll("-", "")}`;
   const machines = new Map<string, FakeMachine>();
@@ -125,7 +127,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
   async function answer(req: Request, url: URL, body: Record<string, unknown>): Promise<Response> {
     const [, , what, id, sub] = url.pathname.split("/");
     if (what === "account" && !id)
-      return Response.json({ account: { droplet_limit: 25, status: "active", team: { name: "Acme" } } });
+      return Response.json({ account: { droplet_limit: 25, status: "active", team: { name: "Acme", uuid: team } } });
     if (what === "sizes")
       return paged(
         url,
@@ -133,6 +135,21 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
         SIZES.map((s) => ({ ...s, regions: ["blr1", "fra1"], available: true })),
       );
     if (what === "regions") return paged(url, "regions", REGIONS);
+    if (what === "tags") {
+      if (req.method === "POST") {
+        if (!body.name) return said("unprocessable_entity", "you must specify a tag name to create", 422);
+        tags.add(`${body.name}`);
+        return Response.json({ tag: { name: body.name } }, { status: 201 });
+      }
+      if (!id)
+        return paged(
+          url,
+          "tags",
+          [...tags].map((name) => ({ name })),
+        );
+      const known = tags.has(id) || [...machines.values()].some((m) => m.tags.includes(id));
+      return known ? Response.json({ tag: { name: id } }) : missing();
+    }
     if (what === "account" && id === "keys") {
       if (req.method === "GET") return paged(url, "ssh_keys", keys);
       if (keys.some((k) => k.public_key === body.public_key))

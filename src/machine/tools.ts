@@ -2,6 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { Setup } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
 import { HOME, type ProjectDirs } from "./dirs.ts";
 import { PATH } from "./enter.ts";
 
@@ -64,10 +65,23 @@ const told = new Set<string>();
 const markOf = (p: ProjectDirs) => path.join(p.dir, "setup-key");
 
 /** Installs a project's system packages and runs its script, as root, once for each version of them. One at a time: they may be
- * about the same things. */
-export function ensureSetup(p: ProjectDirs, setup: Setup | null, log: (line: string) => void): Promise<void> {
+ * about the same things. With `gone` a script is stopped, so that one that hangs doesn't hold up whoever comes next. */
+export function ensureSetup(
+  p: ProjectDirs,
+  setup: Setup | null,
+  log: (line: string) => void,
+  gone: AbortSignal,
+): Promise<void> {
   if (!setup) return Promise.resolve();
+  let mayStart = false;
+  const telling = setTimeout(
+    () => mayStart || log("waiting for another command to set up its system packages or script"),
+    2000,
+  );
   const mine = turn.then(async () => {
+    mayStart = true;
+    clearTimeout(telling);
+    if (gone.aborted) return;
     const mark = Bun.file(markOf(p));
     if ((await mark.exists()) && (await mark.text()).trim() === setup.key) return;
     const what = [setup.apt.length > 0 && `its system packages (${setup.apt.join(", ")})`, setup.script && "its script"]
@@ -81,7 +95,7 @@ export function ensureSetup(p: ProjectDirs, setup: Setup | null, log: (line: str
     }
     log(`setting up ${p.name}: ${what}`);
     if (setup.apt.length > 0) await apt(setup.apt);
-    if (setup.script) await script(setup.script);
+    if (setup.script) await script(setup.script, gone);
     await mkdir(p.dir, { recursive: true });
     await writeFile(markOf(p), `${setup.key}\n`);
   });
@@ -89,20 +103,29 @@ export function ensureSetup(p: ProjectDirs, setup: Setup | null, log: (line: str
   return mine;
 }
 
+/** For apt: it asks nothing, and restarts no services after an update, of which our runner would be one. */
+export const APT_ENV = { DEBIAN_FRONTEND: "noninteractive", NEEDRESTART_SUSPEND: "1", NEEDRESTART_MODE: "l" };
+const limit = () => AbortSignal.timeout(times().building);
+
 async function apt(packages: string[]): Promise<void> {
   const get = ["apt-get", "-o", "DPkg::Lock::Timeout=300", "-yq"];
-  const env = { DEBIAN_FRONTEND: "noninteractive" };
-  await run([...get, "update"], { allowFail: true, env }); // (an address that is away for a moment isn't the end)
-  const r = await run([...get, "install", "--no-install-recommends", ...packages], { allowFail: true, env });
+  const o = { allowFail: true, env: APT_ENV, signal: limit() };
+  await run(["dpkg", "--configure", "-a"], o); // (one that was stopped in the middle)
+  await run([...get, "update"], o); // (an address that is away for a moment isn't the end)
+  const r = await run([...get, "install", "--no-remove", "--no-install-recommends", ...packages], o);
   if (r.code !== 0) throw new ToolsError(`apt-get couldn't install ${packages.join(", ")}:\n${tail(r)}`);
 }
-async function script(text: string): Promise<void> {
+async function script(text: string, gone: AbortSignal): Promise<void> {
   const dir = await mkdtemp("/root/heatpipe-script-");
   try {
     const file = path.join(dir, "setup.sh");
     await writeFile(file, text);
     await chmod(file, 0o700);
-    const r = await run(["bash", file], { allowFail: true, cwd: "/root", env: { DEBIAN_FRONTEND: "noninteractive" } });
+    const late = limit();
+    const signal = AbortSignal.any([gone, late]);
+    const r = await run(["bash", file], { allowFail: true, cwd: "/root", env: APT_ENV, signal });
+    if (late.aborted)
+      throw new ToolsError(`its script was stopped after ${times().building / 60_000} minutes:\n${tail(r)}`);
     if (r.code !== 0) throw new ToolsError(`its script failed (exit ${r.code}):\n${tail(r)}`);
   } finally {
     await rm(dir, { recursive: true, force: true });

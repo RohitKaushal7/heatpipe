@@ -2,7 +2,7 @@ import { needMachine } from "../laptop/ask.ts";
 import { archiveLink, type MainBase, mainBase, requestBase } from "../laptop/base.ts";
 import { type Resolved, resolveProject } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
-import type { ProjectLink } from "../laptop/link.ts";
+import { LinkLostError, type ProjectLink } from "../laptop/link.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { raise, say } from "./common.ts";
 
@@ -16,7 +16,7 @@ async function build(link: ProjectLink, p: Resolved, want: MainBase, log: (line:
     const seconds = ((performance.now() - start) / 1000).toFixed(1);
     say(`heatpipe: base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${seconds} s`);
   } catch (e) {
-    db.baseBroke(p.key, want.id, (e as Error).message);
+    if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, (e as Error).message); // (that says nothing about it)
     throw e;
   }
 }
@@ -34,17 +34,13 @@ export async function ensureBase(
   if (!p.project.base || link.hello.base) return false;
   const want = await mainBase(dir, p);
   if (!want) return false;
-  if (
-    openDb(stateRoot())
-      .broken()
-      .some((b) => b.project === p.key && b.base === want.id)
-  )
-    return false;
+  if (openDb(stateRoot()).isBroken(p.key, want.id)) return false;
   if (!log) say(`heatpipe: ${about(p, want)}, which is needed once and takes a minute or so`);
   try {
     await build(link, p, want, log ?? (() => {}));
     return true;
   } catch (e) {
+    if (e instanceof LinkLostError) throw e; // (to be asked for again on another connection)
     say(`heatpipe: ${(e as Error).message}\nheatpipe: so this runs without a base`);
     return false;
   }

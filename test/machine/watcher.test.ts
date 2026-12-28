@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import worker from "../../src/watcher/worker.ts";
 import type { DropletHost } from "../cloud/fake.ts";
-import { write } from "../fixtures.ts";
+import { executable, tempDir, write } from "../fixtures.ts";
 import { terminal } from "../terminal.ts";
 import { wrangler } from "../wrangler.ts";
 import { closeCloudy, cloudy } from "./cloudy.ts";
@@ -110,3 +111,54 @@ test.concurrent("an agent can't set one up", async () => {
     stderr: expect.stringContaining("Only a person"),
   });
 }, 30_000);
+
+test.concurrent("stopped at the question, it is asked the next time; and a token of another team is refused", async () => {
+  const [s, other] = [await cloudy(host, { saves: false }), await cloudy(host)];
+  const w = await wrangler();
+  // One API, as DigitalOcean's: the token says which team's things there are.
+  const api = Bun.serve({
+    ...{ port: 0, hostname: "127.0.0.1" },
+    async fetch(req) {
+      const to = req.headers.get("authorization")?.includes(other.fake.token) ? other.fake : s.fake;
+      const { pathname, search } = new URL(req.url);
+      const body = (await req.text()) || undefined;
+      return fetch(`${to.url}${pathname}${search}`, { method: req.method, headers: req.headers, body });
+    },
+  });
+  sites.push(api);
+  other.fake.next.forbid = ["POST /v2/droplets"]; // (it may read and delete, as asked)
+  const env = { ...s.l.env, HEATPIPE_WRANGLER: w.program[0], HEATPIPE_DO_API: api.url.origin };
+  const first = terminal(env, s.dir, ["init"]);
+  await first.answer("The first command to run?", "true");
+  await first.until("Add it?");
+  first.type("\x03");
+  await first.end();
+  const again = terminal(env, s.dir, ["init"]);
+  await again.answer("The first command to run?", "true");
+  await again.answer("Add it?", "");
+  await again.answer('In the Cloudflare account "Mine"?', "");
+  await again.answer("Token for the watcher (it isn't shown):", other.fake.token);
+  await again.until("another team");
+  again.type("\x03");
+  await again.end();
+  expect(await Bun.file(`${w.kept}/args`).text()).not.toContain("deploy");
+}, 60_000);
+
+test.concurrent("Ctrl-C while it is put in place leaves its token in no file", async () => {
+  const s = await cloudy(host);
+  s.fake.next.forbid = ["POST /v2/droplets"];
+  const bin = await tempDir({
+    wrangler: `#!/bin/sh\ncase "$1" in whoami) echo '{"loggedIn":true,"accounts":[{"id":"abc","name":"Mine"}]}';; deploy) sleep 30;; esac\n`,
+  });
+  await executable(`${bin}/wrangler`);
+  const runtime = await tempDir();
+  const env = { ...s.l.env, HEATPIPE_WRANGLER: `${bin}/wrangler`, XDG_RUNTIME_DIR: runtime };
+  const t = terminal(env, s.dir, ["watcher", "on"]);
+  await t.answer("In the Cloudflare account", "y");
+  await t.answer("Token for the watcher", s.fake.token);
+  for (let i = 0; i < 200 && (await readdir(runtime)).length === 0; i++) await Bun.sleep(25);
+  await Bun.sleep(300);
+  t.type("\x03");
+  expect((await t.end()).code).toBe(130);
+  expect(await readdir(runtime)).toEqual([]);
+}, 40_000);

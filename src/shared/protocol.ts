@@ -93,7 +93,8 @@ export type ToLaptop =
   | { t: "started"; ms: { apply: number; verify: number } }
   | { t: "out"; stream: 1 | 2 }
   | { t: "exit"; code: number; signal: string | null; ms: number }
-  | { t: "error"; code: ErrorCode; message: string }
+  /** `ran`: the command had started, so there may be something to bring back, and to hold. */
+  | { t: "error"; code: ErrorCode; message: string; ran?: boolean }
   /** To `attach`: how much of stdin has arrived here. The laptop goes on from there. */
   | { t: "attached"; stdin: number }
   /** To `attach`: there is no such run here. */

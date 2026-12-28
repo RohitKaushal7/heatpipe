@@ -16,6 +16,7 @@ import { ToolsError } from "./tools.ts";
 type Work = (
   say: (msg: ToLaptop, body?: Uint8Array) => Promise<void>,
   onStart: (r: Running, isCommand: boolean) => void,
+  gone: AbortSignal,
 ) => Promise<Ran>;
 type Laptop = Pick<Wire<unknown, ToLaptop>, "send" | "raw">;
 export type Place = { project: ProjectDirs; store: Store; base: BaseInfo | null };
@@ -41,6 +42,7 @@ export class Run {
   #stopped: { code: ErrorCode; message: string } | null = null;
   /** Ends the wait for work that has no process to stop yet, as a setup script that hangs. */
   readonly #cut = Promise.withResolvers<never>();
+  readonly #gone = new AbortController();
   /** Since when a failed run's folder is held, as performance.now() counts. */
   keptAt = Number.POSITIVE_INFINITY;
   /** How many look into it at the moment. */
@@ -79,20 +81,21 @@ export class Run {
         this.#stop({ code: "time", message }, "SIGTERM");
         clock = setTimeout(() => this.#started.at(-1)?.signal("SIGKILL"), 10_000);
       }, maxMs);
-      this.#working = work(say, (r, isCommand) => {
+      const onStart = (r: Running, isCommand: boolean) => {
         this.#started.push(r);
         if (this.#cancelled || this.#stopped) return r.signal("SIGKILL");
         if (!isCommand) return;
         this.#command = r;
         for (const what of this.#early.splice(0)) what(r);
-      });
+      };
+      this.#working = work(say, onStart, this.#gone.signal);
       this.#ran = await Promise.race([this.#working, this.#cut.promise]);
       last = { t: "exit", ...this.#ran.ended };
     } catch (e) {
       last = { t: "error", ...reasonFor(e as Error) };
     }
     clearTimeout(clock);
-    if (this.#stopped) last = { t: "error", ...this.#stopped };
+    if (this.#stopped) last = { t: "error", ...this.#stopped, ran: this.#ran !== null };
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();
     this.over = true;
@@ -121,6 +124,7 @@ export class Run {
 
   #stop(why: { code: ErrorCode; message: string }, how: "SIGTERM" | "SIGKILL"): void {
     this.#stopped ??= why;
+    this.#gone.abort();
     if (this.#started.length > 0) this.#started.at(-1)!.signal(how);
     else this.#cut.reject(new Error(why.message));
   }
@@ -198,6 +202,7 @@ export class Run {
   /** Stops it if it is still going, and removes everything it left. */
   async drop(): Promise<void> {
     this.#cancelled = true;
+    this.#gone.abort();
     this.#reading?.abort();
     for (const r of this.#started) r.signal("SIGKILL");
     this.#journal.got(Number.POSITIVE_INFINITY); // (a command that waits for a reader waits no longer)
@@ -284,7 +289,7 @@ export class Runs {
       id,
       project.key,
       { maxMs, tty, keep },
-      (dir) => (say, onStart) => runRequest(dir, project, store, base, req, body, say, onStart),
+      (dir) => (say, onStart, gone) => runRequest(dir, project, store, base, req, body, say, onStart, gone),
     );
   }
   /** A command in the folder that a failed run left. */

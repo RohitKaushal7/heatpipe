@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
@@ -134,7 +134,13 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
   );
 }
 /** Adds an account at the end of config.toml, and changes nothing of what is there. */
-export async function addAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
+export const addAccount = (configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> =>
+  alone(configDir, async () => {
+    if ((await readAccounts(configDir)).some((x) => x.name === a.name))
+      throw new Error(`There is an account "${a.name}" by now. Run heatpipe init again to go on with it.`);
+    await appendAccount(configDir, a);
+  });
+async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
   const file = path.join(configDir, "config.toml");
   const before = (await Bun.file(file).exists())
     ? await Bun.file(file).text()
@@ -150,7 +156,6 @@ export async function addAccount(configDir: string, a: Omit<CloudAccount, "cloud
     `idle_minutes = ${a.idleMinutes}   # without use for this long, the machine goes`,
     `max_run_hours = ${a.maxRunHours}`,
   ].join("\n");
-  await mkdir(configDir, { recursive: true });
   const text = `${before === "" || before.endsWith("\n") ? "" : "\n"}\n${block}\n`;
   if (await Bun.file(file).exists())
     await appendFile(file, text); // (it may be a link into someone's dotfiles)
@@ -212,10 +217,34 @@ export async function readAllowed(configDir: string): Promise<AllowedOne[]> {
     throw new Error(`${allowedFile(configDir)} isn't as heatpipe wrote it. Mend it, or delete it and allow again.`);
   return all;
 }
-export async function addAllowed(configDir: string, one: AllowedOne): Promise<void> {
-  const all = [...(await readAllowed(configDir)), one];
+export const addAllowed = (configDir: string, one: AllowedOne): Promise<void> =>
+  alone(configDir, async () => {
+    const all = [...(await readAllowed(configDir)), one];
+    await writeFile(allowedFile(configDir), `[\n${all.map((a) => `  ${JSON.stringify(a)}`).join(",\n")}\n]\n`);
+  });
+
+/** Reads and writes in the configuration's folder with no other heatpipe in between. */
+async function alone<T>(configDir: string, work: () => Promise<T>): Promise<T> {
   await mkdir(configDir, { recursive: true });
-  await writeFile(allowedFile(configDir), `[\n${all.map((a) => `  ${JSON.stringify(a)}`).join(",\n")}\n]\n`);
+  const lock = path.join(configDir, ".lock");
+  for (;;) {
+    const mine = await open(lock, "wx").catch((e) => {
+      if (e.code !== "EEXIST") throw e;
+      return null;
+    });
+    if (mine) {
+      await mine.close();
+      break;
+    }
+    const at = (await stat(lock).catch(() => null))?.mtimeMs;
+    if (at !== undefined && Math.abs(Date.now() - at) > 10_000) await rm(lock, { force: true }); // (whoever had it was killed)
+    await Bun.sleep(20);
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(lock, { force: true });
+  }
 }
 
 /** A repo with an origin goes by its owner alone, or by a permission of its own: a listed folder may hold other people's repos
@@ -259,26 +288,36 @@ async function readTools(t: Table, where: string): Promise<ToolsConfig> {
   const apt = r.list("apt");
   const odd = apt.find((p) => !/^[a-z0-9][a-z0-9+.:-]*$/.test(p));
   if (odd) throw new Error(`${where}, tools: "${odd}" can't be a package of Ubuntu's`);
+  const less = apt.find((p) => p.endsWith("-")); // (to apt that means: remove it)
+  if (less) throw new Error(`${where}, tools: "${less}" would remove a package, and heatpipe only installs them`);
   const name = r.text("script");
   const file = name && path.resolve(path.dirname(where), expand(name));
   if (file && !(await Bun.file(file).exists())) throw new Error(`${where}, tools: there is no script ${file}`);
   return { versions, apt, script: file ? await Bun.file(file).text() : null };
 }
 
+/** Whether a kept folder is where runs may write anyway. Anywhere else it would lie over what belongs to the system. */
+const isPlaceOfRuns = (kept: string) =>
+  !kept.split("/").includes("..") && (/^(~|\/tmp)\/+[^/]/.test(kept) || !/^[~/]/.test(kept));
+
 /** A repo's own file can ask for less than yours: it comes with the code, whoever wrote that. */
 function refuseCarried(t: Table, file: string, mine: string): void {
   const script = (t.tools as Table | undefined)?.script !== undefined;
+  const kept = (t.base as Table | undefined)?.kept;
+  const outside = Array.isArray(kept) ? kept.find((k) => typeof k === "string" && !isPlaceOfRuns(k)) : undefined;
   const what =
     t.env !== undefined
       ? "env, which names what is passed on of your environment,"
       : script
         ? "a script, which runs as root,"
-        : null;
+        : outside !== undefined
+          ? `kept = "${outside}", which lies outside the project, the home folder and /tmp,`
+          : null;
   if (what) throw new Error(`${file} sets ${what} and only your own configuration may. Put it in ${mine}.`);
 }
 
 async function readProject(t: Table, where: string, name: string): Promise<ProjectConfig> {
-  const r = reader(t, where, ["repo", "name", "exclude", "env", "branch", "base", "tools"]);
+  const r = reader(t, where, ["repo", "folder", "name", "exclude", "env", "branch", "base", "tools"]);
   let base: BaseSpec | null = null;
   if (t.base) {
     const b = reader(t.base as Table, `${where}, base`, ["install", "warm", "packages", "kept", "deps"]);
@@ -311,15 +350,22 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
   const carried = path.join(place.root, "heatpipe.toml");
   const own = await readToml(carried);
   const dirOfProjects = path.join(configDir, "projects");
-  if (own) {
-    refuseCarried(own, carried, path.join(dirOfProjects, `${plainName}.toml`));
-    project = await readProject(own, carried, plainName);
-  }
   for (const f of (await readdir(dirOfProjects).catch(() => [])).filter((f) => f.endsWith(".toml"))) {
     const file = path.join(dirOfProjects, f);
     const t = await readToml(file);
-    if (t && place.origin && normalizeOrigin(`${t.repo ?? ""}`) === place.origin)
-      project = await readProject(t, file, path.basename(f, ".toml"));
+    const isIts = place.origin
+      ? normalizeOrigin(`${t?.repo ?? ""}`) === place.origin
+      : typeof t?.folder === "string" && path.resolve(expand(t.folder)) === place.root;
+    if (t && isIts) project = await readProject(t, file, path.basename(f, ".toml"));
+  }
+  // Your own configuration counts alone. So what a repo asks for in vain can be allowed there.
+  if (own && !project.file) {
+    refuseCarried(
+      own,
+      carried,
+      `${path.join(dirOfProjects, `${plainName}.toml`)}${place.origin ? "" : `, with folder = "${place.root}"`}`,
+    );
+    project = await readProject(own, carried, plainName);
   }
   project.name = safeName(project.name);
   const id = new Bun.CryptoHasher("sha256")

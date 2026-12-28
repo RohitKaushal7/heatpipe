@@ -222,3 +222,43 @@ test("a repo's own heatpipe.toml can't ask for your environment, nor for a scrip
     apt: ["jq"],
   });
 });
+
+test("nor can it lay a kept folder over the system's own, or have a package removed", async () => {
+  const refused: [string, string][] = [
+    ['[base]\nkept = ["/usr/local/sbin"]', "/usr/local/sbin"],
+    ['[base]\nkept = ["~/../../usr/bin"]', "usr/bin"],
+    ['[base]\nkept = ["../other"]', "../other"],
+    ['[base]\nkept = ["/tmp/../etc"]', "etc"],
+    ['[base]\nkept = ["/tmp"]', "/tmp"],
+    ['[tools]\napt = ["nftables-"]', "nftables-"],
+  ];
+  for (const [toml, names] of refused) {
+    const dir = await repoOf("git@github.com:acme/other.git", { "heatpipe.toml": `${toml}\n` });
+    await expect(resolveProject(dir, configDir)).rejects.toThrow(names);
+  }
+  const fine = await repoOf("git@github.com:acme/other.git", {
+    "heatpipe.toml": '[base]\nkept = ["~/.cache/x", "/tmp/tsx-7700", "node_modules/.cache"]\n[tools]\napt = ["g++"]\n',
+  });
+  expect((await resolveProject(fine, configDir)).project.base?.kept.length).toBe(3);
+  // A package's removal isn't for anybody's file to ask.
+  const own = await tempDir({
+    "config.toml": '[accounts.work]\nhost = "x"\nowners = ["acme"]\n',
+    "projects/shop.toml": 'repo = "github.com/acme/shop"\n[tools]\napt = ["nftables-"]\n',
+  });
+  await expect(resolveProject(await repoOf("git@github.com:acme/shop.git"), own)).rejects.toThrow("nftables-");
+});
+
+test("what a repo's own file may not say can be said in one's own, which then counts alone", async () => {
+  const repo = await repoOf("git@github.com:acme/app.git", { "heatpipe.toml": 'env = ["TOKEN"]\n' });
+  const plain = await tempRepo({ "a.txt": "a" });
+  const dir = await tempDir({
+    "config.toml": `[accounts.work]\nhost = "x"\nowners = ["acme"]\nfolders = ["${plain}"]\n`,
+  });
+  await expect(resolveProject(repo, dir)).rejects.toThrow("projects/app.toml");
+  await write(dir, {
+    "projects/app.toml": 'repo = "github.com/acme/app"\nenv = ["TOKEN"]\n',
+    "projects/plain.toml": `folder = "${plain}"\nenv = ["OTHER"]\n`, // (one without an origin goes by its folder)
+  });
+  expect((await resolveProject(repo, dir)).project.env).toEqual(["TOKEN"]);
+  expect((await resolveProject(plain, dir)).project).toMatchObject({ name: "plain", env: ["OTHER"] });
+});

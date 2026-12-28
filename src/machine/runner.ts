@@ -86,6 +86,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
   let run: Run | null = null;
   const building: Running[] = [];
   let gone = false;
+  const left = new AbortController();
   const here = () => place ?? raise("say which project it is about first");
   const mine = () => (run?.isFollowedBy(w) ? run : null); // (a later connection may have taken the run over)
   try {
@@ -160,12 +161,14 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
             const last = building.length > 0 ? "" : ", before its first command had started";
             late.reject(new Error(`the build was stopped after ${spell(times().building)}${last}`));
             for (const r of building) r.signal("SIGKILL");
+            left.abort();
           }, times().building);
           const onStart = (r: Running) => {
             building.push(r);
             if (gone || isLate) r.signal("SIGKILL");
           };
-          const made = buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart);
+          const log = (line: string) => void w.send({ t: "log", line });
+          const made = buildBase(project, store, msg.req, body, log, onStart, left.signal);
           void Promise.race([made, late.promise])
             .finally(() => {
               clearTimeout(clock);
@@ -182,6 +185,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
     }
   } finally {
     gone = true;
+    left.abort();
     run?.leave(w);
     for (const r of building) r.signal("SIGKILL");
     w.close();

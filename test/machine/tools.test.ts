@@ -134,3 +134,34 @@ test.concurrent("on a machine made by hand neither runs, and what is missing is 
   expect((await l.heatpipe(dir, ["run", "--", "true"])).stderr).toBe("");
   expect(await hand.sh("ls /usr/local/share/never 2>&1 | grep -c 'No such'")).toBe("1");
 }, 30_000);
+
+test.concurrent("a setup script that hangs ends with its run, and the next one isn't held up", async () => {
+  const s = await cloudy(host, { saves: false });
+  const setup = (script: string) =>
+    write(s.l.configDir, {
+      "projects/app.toml": 'repo = "github.com/acme/app"\n[tools]\nscript = "app.tools.sh"\n',
+      "projects/app.tools.sh": script,
+    });
+  await setup("sleep 4060\n");
+  const first = await s.l.start(s.dir, "echo never");
+  await first.until("setting up", "err");
+  await Bun.sleep(300);
+  const [name] = s.names();
+  expect(await host.sh(name!, "pgrep -fxc 'sleep 4060' || true")).toBe("1");
+  first.proc.kill("SIGKILL");
+  await setup("true\n");
+  const next = await s.l.start(s.dir, "echo mended");
+  expect(await Promise.race([next.end(), Bun.sleep(20_000)])).toMatchObject({ code: 0, stdout: "mended\n" });
+  expect(await host.sh(name!, "pgrep -fxc 'sleep 4060' || true")).toBe("0");
+}, 60_000);
+
+test.concurrent("a setup script that never ends is stopped after a while, and the reason said", async () => {
+  const s = await cloudy(host, { saves: false, machineTimes: { building: 1500 } });
+  await write(s.l.configDir, {
+    "projects/app.toml": 'repo = "github.com/acme/app"\n[tools]\nscript = "app.tools.sh"\n',
+    "projects/app.tools.sh": "echo waiting for a key; sleep 4061\n",
+  });
+  const r = await s.l.heatpipe(s.dir, ["run", "--", "true"]);
+  expect(r.code).toBe(125);
+  expect(r.stderr).toMatch(/script was stopped after[\s\S]*waiting for a key/);
+}, 60_000);

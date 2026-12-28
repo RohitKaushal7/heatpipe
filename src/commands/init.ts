@@ -210,10 +210,15 @@ async function whatIsWrong(account: string, cloud: Cloud): Promise<string | null
     if (e instanceof CloudRefused) return e.message;
     throw e;
   }
-  // Machines there are have to stay within reach.
-  for (const m of openDb(stateRoot()).machines(account))
+  // What is there has to stay within reach: machines, and the images that nobody would know of any more.
+  const db = openDb(stateRoot());
+  const [now, before] = [await cloud.account(), db.team(account)];
+  if (before && before.id !== now.id)
+    return `This token is for team ${now.team}, and "${account}" is in another team, ${before.name}. For another team make an account of its own: heatpipe init --account NAME`;
+  for (const m of db.machines(account))
     if (m.id && m.matchedAt && !(await cloud.get(m.id)))
       return `This token is for another team than the one that ${m.name} is in. heatpipe couldn't delete it any more.`;
+  db.setTeam(account, { id: now.id, name: now.team });
   return null;
 }
 
@@ -231,7 +236,10 @@ async function projectFile(place: Place): Promise<ProjectFile> {
       onlyFiles: false,
       throwErrorOnBrokenSymlink: false,
     })) {
-      const said = Bun.TOML.parse(await Bun.file(f).text()) as { repo?: string };
+      const text = await Bun.file(f)
+        .text()
+        .catch(() => ""); // (a link to nowhere)
+      const said = Bun.TOML.parse(text) as { repo?: string };
       if (said.repo && normalizeOrigin(said.repo) === place.origin) return { file: f, isNew: false, found };
     }
   if (await Bun.file(own).exists()) return { file: own, isNew: false, found };
@@ -275,7 +283,8 @@ async function project(cwd: string, place: Place, asker: Asker): Promise<{ resol
 /** Asked once for each account; heatpipe watcher on does it later. */
 async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> {
   const db = openDb(stateRoot());
-  if (db.watcher(account.name) || !db.sayOnce(`watcher ${account.name}`)) return;
+  const answered = `watcher declined ${account.name}`;
+  if (db.watcher(account.name) || db.wasSaid(answered)) return;
   step(4, "If your laptop stays off");
   const hours = (await digitalOcean((await readToken(account.name))!).sizes()).find((s) => s.slug === account.size);
   const night = hours ? `, which can cost ${dollars(Math.round(hours.price * 14))} for a night` : "";
@@ -289,6 +298,7 @@ async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> 
   } catch (e) {
     line((e as Error).message);
   }
+  db.sayOnce(answered);
   line("Without one for now. heatpipe watcher on adds it later.");
 }
 
@@ -332,10 +342,12 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
   step(5, had ? "First command" : "First machine, about 4 minutes");
   const shown = progress();
   let stopping: Promise<never> | null = null;
+  let asking: { close(): void } | null = null;
   const undo = (): Promise<never> => {
     stopping ??= (async () => {
       shown.end(false);
-      if (!had) await deleteAll(account.name);
+      asking?.close(); // (we don't need it any more, so if it is in use, then by another)
+      if (!had) await deleteOurs(account.name);
       say("heatpipe: stopped. Run heatpipe init again to go on from here.");
       process.exit(130);
     })();
@@ -351,6 +363,7 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
       ...{ account: account.name, project: { key: p.key, name: p.project.name }, dir: cwd, maxMs: 0 },
       ...{ command: "heatpipe init", say: () => {} },
     });
+    asking = machine;
     try {
       const link = await machine.first();
       shown.end();
@@ -359,6 +372,7 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
         else if (text.startsWith("install: ")) shown.begin("packages");
         else if (text.startsWith("warm-up: ")) shown.begin("warm-up");
       });
+      if (stopping) await stopping;
       shown.end();
       link.close();
       break;
@@ -376,7 +390,7 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
   process.off("SIGINT", onInterrupt);
   line(`$ ${proof}`);
   const start = performance.now();
-  const code = await inFolder({ ...parseRun(["--"]), command: ["bash", "-c", proof] }, null);
+  const code = await inFolder({ ...parseRun(["--"]), command: ["bash", "-c", proof] }, false);
   if (code === 130) await undo();
   const took = ((performance.now() - start) / 1000).toFixed(0);
   say(
@@ -412,16 +426,22 @@ async function offerSmaller(a: CloudAccount, e: Error): Promise<boolean> {
   return true;
 }
 
-/** Everything this account has, also what is only being made at this moment. */
-async function deleteAll(account: string): Promise<void> {
+/** The machine that was made for this, also if it is only being made at this moment. Unless another command uses it by now. */
+async function deleteOurs(account: string): Promise<void> {
   const db = openDb(stateRoot());
   say("heatpipe: deleting the machine");
+  let busy = 0;
   for (const end = performance.now() + 10_000; performance.now() < end; await Bun.sleep(200)) {
     const all = db.machines(account).filter((m) => m.state !== "maybe");
-    for (const m of all) {
-      const got = await askOnce({ t: "down", name: m.name, force: true });
-      if (got.t === "down") say(`heatpipe: ${got.message}`);
+    if (all.length === 0) continue; // (perhaps it is being asked for at this moment)
+    const got = await Promise.all(all.map((m) => askOnce({ t: "down", name: m.name, force: false })));
+    if (!got.some((g) => g.t === "down" && g.busy)) {
+      for (const g of got) if (g.t === "down") say(`heatpipe: ${g.message}`);
+      return;
     }
-    if (all.length > 0) return;
+    busy ||= performance.now();
+    if (performance.now() - busy < 2000) continue; // (what we ran there ourselves takes a moment to be over)
+    say("heatpipe: another command uses it by now, so it stays, and goes when nobody needs it");
+    return;
   }
 }

@@ -1,5 +1,6 @@
 # A run's own view of the machine, before its command starts. Root, in new mount and process namespaces, as process 1: when
-# this ends, everything the command started ends too. Arguments: how many mounts, each mount's from and to, then the command.
+# this ends, everything the command started ends too. Arguments: how many mounts there are, how many of them (the first ones) are
+# kept folders, each mount's from and to, then the command. PATH is the system's own here; the command gets its own at the end.
 set -e
 as_hp() { setpriv --reuid hp --regid hp --init-groups --no-new-privs -- "$@"; }
 
@@ -11,8 +12,14 @@ mkdir -p "/w/$HP_NAME"
 mount --bind "$HP_ROOT" "/w/$HP_NAME"
 
 mounts=$1
-shift
+kept=$2
+shift 2
 while [ "$mounts" -gt 0 ]; do
+  # Through a link in the project, a kept folder would lie over the system's own programs, and what is in it would run as root.
+  if [ "$kept" -gt 0 ]; then
+    [ "$(readlink -m -- "$2")" = "$2" ] || { echo "heatpipe: the kept folder $2 leads elsewhere through a link" >&2; exit 1; }
+    kept=$((kept - 1))
+  fi
   [ -d "$2" ] || as_hp mkdir -p "$2" 2>/dev/null || mkdir -p "$2"
   mount --rbind "$1" "$2"
   shift 2
@@ -25,13 +32,14 @@ cd "/w/$HP_NAME/$HP_CWD"
 [ -z "$HP_AT" ] || cd "$HP_AT" # (the same place, by the laptop's name for it)
 : > "$HP_SCRATCH/entered" # (from here on, an exit code is the command's)
 tty=$HP_TTY
-unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD HP_AT HP_TTY
+path=$HP_PATH
+unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD HP_AT HP_TTY HP_PATH
 set +e
 if [ -n "$tty" ]; then
   # A session of its own in here that the terminal belongs to, or a shell couldn't stop and resume what runs in it.
   chown hp "$(tty)"
-  setsid --ctty --wait setpriv --reuid hp --regid hp --init-groups --no-new-privs -- env --default-signal=INT,TERM "$@"
+  setsid --ctty --wait setpriv --reuid hp --regid hp --init-groups --no-new-privs -- env --default-signal=INT,TERM PATH="$path" "$@"
 else
-  as_hp env --default-signal=INT,TERM "$@"
+  as_hp env --default-signal=INT,TERM PATH="$path" "$@"
 fi
 exit $?

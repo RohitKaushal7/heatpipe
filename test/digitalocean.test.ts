@@ -24,7 +24,7 @@ const WANT = {
 
 test("the account, sizes with prices, and regions that are open", async () => {
   const { cloud } = start();
-  expect(await cloud.account()).toEqual({ team: "Acme", machines: 25 });
+  expect(await cloud.account()).toEqual({ id: expect.any(String), team: "Acme", machines: 25 });
   expect((await cloud.sizes()).find((s) => s.slug === "c-16")).toEqual({
     slug: "c-16",
     cpus: 16,
@@ -163,6 +163,10 @@ test("what a token may not do is found out without changing anything, deletion f
   fake.next.forbid = ["GET /v2/account/keys", "DELETE /v2/droplets", "POST /v2/tags"];
   expect(await cloud.missing()).toEqual(["droplet:delete", "tag:create", "ssh_key:read"]);
   expect([fake.machines.size, fake.images.size]).toEqual([1, 0]);
+  fake.next.forbid = undefined;
+  fake.next.refuse = { path: "DELETE", status: 429, message: "too many requests" };
+  await expect(cloud.missing()).rejects.toThrow("too many"); // (that says nothing about what it may)
+  fake.next.refuse = undefined;
   const wrong = digitalOcean("nonsense", { api: fake.url, pause: 1 });
   await expect(wrong.missing()).rejects.toThrow("heatpipe init");
   fake.stop();

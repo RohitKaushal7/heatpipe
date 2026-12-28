@@ -16,16 +16,11 @@ export async function shellCommand(args: string[]): Promise<number> {
   const o = id === null ? parseRun(args, "shell") : null;
   if (o && o.command.length > 0) raise("heatpipe shell takes no command. For one, use: heatpipe run -- <command...>");
   if (!hasTerminal()) raise("heatpipe shell needs a terminal. For a single command use: heatpipe run -- <command...>");
-  const terminal = takeTerminal();
-  try {
-    return id === null ? await inFolder({ ...o!, command: SHELL }, terminal) : await lookInto(id, terminal);
-  } finally {
-    terminal.restore();
-  }
+  return id === null ? inFolder({ ...o!, command: SHELL }, true) : lookInto(id);
 }
 
 /** A shell in the folder that a failed run left. */
-async function lookInto(id: string, terminal: ReturnType<typeof takeTerminal>): Promise<number> {
+async function lookInto(id: string): Promise<number> {
   const none = `There is no folder of a run ${id}. One is held for an hour after a run with --keep has failed.`;
   const row = openDb(stateRoot()).run(id);
   if (!row) throw new Error(none);
@@ -36,16 +31,24 @@ async function lookInto(id: string, terminal: ReturnType<typeof takeTerminal>): 
     ...{ account: "", project, dir: process.cwd(), maxMs, on: row.machine },
     ...{ command: `heatpipe shell --run ${id}`, say: () => {} },
   });
+  const first = await machine.first().catch((e) => {
+    throw e instanceof GoneError ? new Error(none) : e;
+  });
+  const terminal = takeTerminal();
+  let started = false;
   const env = { TERM: process.env.TERM ?? "xterm-256color" };
   const what = { into: id, argv: SHELL, env, tty: terminal.size(), maxMs };
-  const job = runOn(machine, what, {
+  const job = runOn({ ...machine, first: async () => first }, what, {
     out: (_, bytes) => write(process.stdout, bytes),
     log() {},
     file() {},
     stdin: terminal.typed(
-      () => link.away,
+      () => started && !link.away,
       () => process.exit(130),
     ),
+    started() {
+      started = true;
+    },
     lost: link.lost,
     back: link.back,
   });
@@ -58,6 +61,7 @@ async function lookInto(id: string, terminal: ReturnType<typeof takeTerminal>): 
   } catch (e) {
     throw e instanceof GoneError ? new Error(none) : e;
   } finally {
+    terminal.restore();
     link.stop();
     machine.close();
   }

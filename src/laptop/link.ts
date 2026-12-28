@@ -17,6 +17,8 @@ export class RunnerError extends Error {
   constructor(
     message: string,
     readonly code: ErrorCode,
+    /** The command had started. */
+    readonly ran = false,
   ) {
     super(message);
   }

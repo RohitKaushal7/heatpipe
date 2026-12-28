@@ -1,19 +1,19 @@
 import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
-import { needsOf } from "../laptop/base.ts";
+import { needsOf, refuseHidden } from "../laptop/base.ts";
 import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
-import { type ProjectLink, RunnerError } from "../laptop/link.ts";
+import { LinkLostError, type ProjectLink, RunnerError } from "../laptop/link.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
-import type { takeTerminal } from "../laptop/terminal.ts";
+import { takeTerminal } from "../laptop/terminal.ts";
 import { depsKey } from "../shared/deps.ts";
 import { times } from "../shared/times.ts";
 import { ensureBase } from "./base.ts";
-import { raise, say, write } from "./common.ts";
+import { FAILED, raise, say, write } from "./common.ts";
 
 export type RunOptions = {
   with: string[];
@@ -71,7 +71,7 @@ function parseMax(text: string): number {
 export async function runCommand(args: string[]): Promise<number> {
   const o = parseRun(args);
   if (o.command.length === 0) raise("What should it run? heatpipe run -- <command...>");
-  return inFolder(o, null);
+  return inFolder(o, false);
 }
 
 /** What a command has to say when the machine is away. A second or less is nobody's concern. */
@@ -98,11 +98,13 @@ export function losses(what: string) {
   return self;
 }
 
-/** Runs a command in an exact copy of the folder this was called in. */
-export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTerminal> | null): Promise<number> {
+/** Runs a command in an exact copy of the folder this was called in. `asShell`: with this terminal handed over to it. */
+export async function inFolder(o: RunOptions, asShell: boolean): Promise<number> {
   const start = performance.now();
   const began = Date.now();
   const cwd = process.cwd();
+  const leave = () => process.exit(130); // (until there is a run that a Ctrl-C could be for)
+  process.on("SIGINT", leave);
   const p = await resolveProject(cwd, configDir());
   const withs = await Promise.all(
     o.with.map(async (w) => {
@@ -124,15 +126,20 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
     project: { key: p.key, name: p.project.name },
     dir: cwd,
     maxMs,
-    command: terminal ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
+    command: asShell ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
   });
   // A project's first run on a machine has its base built, and then a connection that knows of it.
   const connect = async (): Promise<ProjectLink> => {
-    const link = await machine.first();
-    if (!(await ensureBase(link, cwd, p))) return link;
-    link.close();
-    return machine.first();
+    for (;;) {
+      const link = await machine.first();
+      try {
+        if (!(await ensureBase(link, cwd, p))) return link;
+      } catch (e) {
+        if (!(e instanceof LinkLostError)) throw e;
+      }
+      link.close();
+    }
   };
   const opening = timed("connect", connect());
   opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
@@ -161,8 +168,9 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
   try {
     await opening;
     const spec = p.project.base;
+    await refuseHidden(snapshot!.ctx, snapshot!.tree, spec, { name: p.project.name, root: snapshot!.root });
     const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
-    const rewrite = [1, 2].map(() => (o.raw || terminal ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
+    const rewrite = [1, 2].map(() => (o.raw || asShell ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
     const out = o.out.map((f) => path.resolve(cwd, f));
     const back = receiver(out, snapshots, began);
@@ -173,12 +181,15 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
     let returning = false;
     let first = 0;
     const link = losses(
-      terminal ? "The shell is still there. Ctrl-C ends it." : "The command goes on there, and this waits for it.",
+      asShell ? "The shell is still there. Ctrl-C ends it." : "The command goes on there, and this waits for it.",
     );
     const stop = async (code: number) => {
       await back.drop();
       process.exit(code);
     };
+    // Not before the machine is there: until then Ctrl-C is to end this in the usual way.
+    const terminal = asShell ? takeTerminal() : null;
+    let started = false;
     const job = runOn(
       { ...machine, first: () => (first++ === 0 ? opening : connect()) },
       {
@@ -206,10 +217,13 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
         },
         stdin: terminal
           ? terminal.typed(
-              () => link.away,
+              () => started && !link.away,
               () => void stop(130),
             )
           : Bun.stdin.stream(),
+        started() {
+          started = true;
+        },
         lost: link.lost,
         back: link.back,
       },
@@ -218,6 +232,7 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
     // The first Ctrl-C is the command's, to end in its own way. When it has ended and only results are on their way, or when it
     // is asked again and again, heatpipe stops itself, which takes whatever still runs with it.
     let presses = 0;
+    process.off("SIGINT", leave);
     process.on("SIGINT", () => {
       if (returning || link.away || ++presses > 2) void stop(130);
       else job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
@@ -228,22 +243,26 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
       asked = true;
       job.signal("SIGTERM");
     });
-    const { code, ms } = await job.done.finally(() => {
-      link.stop();
-      terminal?.restore();
-      return back.drop();
-    });
+    let timeUp: RunnerError | null = null;
+    const end = await job.done
+      .catch((e) => {
+        if (!(e instanceof RunnerError && e.ran)) throw e;
+        timeUp = e;
+        return null;
+      })
+      .finally(() => {
+        link.stop();
+        terminal?.restore();
+        return back.drop();
+      });
+    const code = end?.code ?? FAILED;
     await machine.ended(job.id, code);
     for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
     for (const n of back.notes) say(`heatpipe: ${n}`);
-    if (o.timing) {
+    if (o.timing && end) {
+      const { pack, wait, apply, verify, command } = end.ms;
       const parts = {
-        ...took,
-        pack: ms.pack,
-        wait: ms.wait,
-        apply: ms.apply,
-        verify: ms.verify,
-        command: ms.command,
+        ...{ ...took, pack, wait, apply, verify, command },
         total: performance.now() - start,
       };
       say(
@@ -253,12 +272,14 @@ export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTe
       );
     }
     if (o.keep && code !== 0) say(`heatpipe: its folder is held for an hour. To look: heatpipe shell --run ${job.id}`);
+    if (timeUp) throw timeUp;
     return code;
   } catch (e) {
     if (e instanceof RunnerError && e.code === "tools" && p.project.file)
       throw new Error(`${e.message}\nWhat this project needs is set in ${p.project.file}.`);
     throw e;
   } finally {
+    process.off("SIGINT", leave);
     machine.close();
   }
 }

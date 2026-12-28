@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
 import type { DropletHost } from "../cloud/fake.ts";
-import { write } from "../fixtures.ts";
+import { sh, write } from "../fixtures.ts";
 import { terminal } from "../terminal.ts";
 import { closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
@@ -168,3 +168,45 @@ test.concurrent("a kept folder holds the machine for its hour, then both go", as
   const t = terminal(s.l.env, s.dir, ["shell", "--run", id]);
   expect((await t.end()).code).toBe(125);
 }, 90_000);
+
+test.concurrent("Ctrl-C ends it also while it waits for a machine", async () => {
+  const s = await cloudy(host, { saves: false });
+  s.fake.next.listAfter = 600_000; // (a machine that takes its time)
+  const t = terminal(s.l.env, s.dir, ["shell"]);
+  await t.until("starting a machine");
+  t.type("\x03");
+  expect(await Promise.race([t.end(), Bun.sleep(5000)])).toEqual({ code: 130, sameTerminal: true });
+}, 40_000);
+
+test.concurrent("and while its packages are installed, before there is a shell", async () => {
+  const [l, dir] = [await own(), await repo({ "heatpipe.toml": '[base]\ninstall = "sleep 4062"\n' }, "slow")];
+  sh(dir, "git", "update-ref", "-d", "refs/remotes/origin/main"); // (so there is no base to build)
+  const t = terminal(l.env, dir, ["shell"]);
+  await t.until("installed first");
+  t.type("\x03");
+  expect(await Promise.race([t.end(), Bun.sleep(5000)])).toEqual({ code: 130, sameTerminal: true });
+  for (let i = 0; i < 100 && (await m.sh("pgrep -fxc 'sleep 4062' || true")) !== "0"; i++) await Bun.sleep(50);
+  expect(await m.sh("pgrep -fxc 'sleep 4062' || true")).toBe("0");
+}, 40_000);
+
+test.concurrent("closed because nobody typed, it still brings back --out", async () => {
+  const l = await laptop({ config: byHand(m), times: { idle: 4000, here: 200 } });
+  const dir = await repo();
+  const t = terminal(l.env, dir, ["shell", "--out", "report.txt"]);
+  await t.until("$ ");
+  t.type("echo an hour of work > report.txt\r");
+  expect(await t.end()).toEqual({ code: 125, sameTerminal: true });
+  expect(await Bun.file(`${dir}/report.txt`).text()).toBe("an hour of work\n");
+}, 40_000);
+
+test.concurrent("a run stopped by its time limit still brings back --out, and says where --keep holds its folder", async () => {
+  const [l, dir] = [await own(), await repo()];
+  const args = ["run", "--max", "0.03m", "--keep", "--out", "report.txt", "--"];
+  const r = await l.heatpipe(dir, [...args, "sh", "-c", "echo result > report.txt; echo said; sleep 60"]);
+  expect([r.code, r.stdout, await Bun.file(`${dir}/report.txt`).text()]).toEqual([125, "said\n", "result\n"]);
+  expect(r.stderr).toContain("longest it may take");
+  const id = r.stderr.match(/heatpipe shell --run (\w+)/)?.[1];
+  const status = (await l.heatpipe(dir, ["status"])).stdout;
+  expect(status).toContain(`heatpipe shell --run ${id}`);
+  expect(status).not.toContain("\nrunning");
+}, 40_000);

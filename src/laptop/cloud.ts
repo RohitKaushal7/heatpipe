@@ -1,10 +1,14 @@
 /** What heatpipe needs of a cloud. One adapter per provider. */
 export type Cloud = {
-  account(): Promise<{ team: string; machines: number }>;
+  /** `id` tells one team from another, whatever they are called. */
+  account(): Promise<{ id: string; team: string; machines: number }>;
   /** The permissions the token lacks of those heatpipe needs, deletion first. Asking changes nothing in the cloud. */
   missing(): Promise<string[]>;
   sizes(): Promise<Size[]>;
   regions(): Promise<{ slug: string; name: string }[]>;
+  /** Makes a tag, unless it is there. */
+  addTag(name: string): Promise<void>;
+  hasTag(name: string): Promise<boolean>;
   /** Registers a public SSH key, or finds it if it is there already. */
   addKey(name: string, publicKey: string): Promise<string>;
   create(o: NewMachine): Promise<string>;

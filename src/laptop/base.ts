@@ -1,10 +1,11 @@
+import path from "node:path";
 import { baseId } from "../shared/base-id.ts";
 import { depsKey } from "../shared/deps.ts";
-import { type GitCtx, git, gitBytes, gitMaybe } from "../shared/git.ts";
+import { type GitCtx, git, gitBytes, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, BaseSpec, Setup, ToolVersions } from "../shared/protocol.ts";
 import type { Resolved, ToolsConfig } from "./config.ts";
-import type { ProjectLink } from "./link.ts";
+import { LinkLostError, type ProjectLink } from "./link.ts";
 import { packCommit } from "./pack.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { statedVersions, wantedTools } from "./versions.ts";
@@ -32,6 +33,31 @@ export async function wantedBase(
   const ctx: GitCtx = { gitDir };
   const tree = await git(ctx, ["rev-parse", `${commit}^{tree}`]);
   return baseId(commit, tree, await depsKey(ctx, tree, spec.deps, needs.tools), spec, needs.setup);
+}
+
+/** A kept folder is mounted over whatever is there. So none may lie over, or around, a file that is sent: the command would run
+ * on something else than what is on the laptop, and nobody would know. */
+export async function refuseHidden(
+  ctx: GitCtx,
+  tree: string,
+  spec: BaseSpec | null,
+  p: { name: string; root: string },
+): Promise<void> {
+  const inside = (spec?.kept ?? []).flatMap((kept) => {
+    if (kept.startsWith("~/")) return [];
+    for (const home of [`/w/${p.name}`, p.root]) {
+      const rel = path.relative(home, path.resolve(home, kept));
+      if (!rel.startsWith("..")) return [{ kept, rel }];
+    }
+    return [];
+  });
+  for (const { kept, rel } of inside) {
+    const [file] = await gitList(ctx, ["ls-tree", "-r", "-z", "--name-only", tree, ...(rel ? ["--", rel] : [])]);
+    if (file)
+      throw new Error(
+        `kept = "${kept}" would hide ${file}, which is a file of the project: the command wouldn't see yours. Name a folder that holds only a cache.`,
+      );
+  }
 }
 
 export type MainBase = { gitDir: string; commit: string; id: string; spec: BaseSpec } & Needs;
@@ -77,7 +103,7 @@ export async function requestBase(
   const answer = async (): Promise<BaseInfo | string> => {
     for (;;) {
       const next = await c.frames.next();
-      if (next.done) throw new Error("the machine went away while building the base");
+      if (next.done) throw new LinkLostError("the machine went away while building the base");
       const { msg } = next.value;
       if (msg.t === "log") log(msg.line);
       else if (msg.t === "base") return msg.info;

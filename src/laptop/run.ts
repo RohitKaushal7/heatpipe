@@ -37,6 +37,8 @@ export type RunIo = {
   log(line: string): void;
   file(f: Returned): void | Promise<void>;
   stdin: ReadableStream<Uint8Array> | null;
+  /** The command is about to start there. */
+  started?(): void;
   /** The connection broke; the run goes on. */
   lost(): void;
   back(): void;
@@ -110,6 +112,7 @@ export function runOn(
   let at = 0;
   let confirmed = 0;
   let exit: { code: number; signal: string | null; ms: number } | null = null;
+  let stopped: RunnerError | null = null; // by the machine, because its time was up
   const files = new Set<string>();
   let part: { path: string; at: number } | undefined;
 
@@ -151,7 +154,7 @@ export function runOn(
 
   /** From wherever things are to the end. */
   const talk = async (l: Link): Promise<Ended> => {
-    while (!exit) {
+    while (!exit && !stopped) {
       const { msg, body, bytes } = await hear(l);
       if (msg.t === "stdinOk") {
         input.taken(msg.taken);
@@ -160,11 +163,17 @@ export function runOn(
       request = null; // (it speaks of the run, so it has it)
       if (msg.t === "out") await io.out(msg.stream, body);
       else if (msg.t === "log") io.log(msg.line);
-      else if (msg.t === "started") started = { at: performance.now(), ...msg.ms };
-      else if (msg.t === "error") {
-        if (msg.code === "closing") throw new RunnerError(msg.message, msg.code);
-        await l.wire.send({ t: "done" });
-        throw new RunnerError(msg.message, msg.code);
+      else if (msg.t === "started") {
+        started = { at: performance.now(), ...msg.ms };
+        io.started?.();
+      } else if (msg.t === "error") {
+        const error = new RunnerError(msg.message, msg.code, msg.ran);
+        if (msg.code === "closing") throw error;
+        if (!msg.ran) {
+          await l.wire.send({ t: "done" });
+          throw error;
+        }
+        stopped = error; // (what it has made until then comes back all the same)
       } else if (msg.t === "exit") exit = msg;
       at += bytes;
       if (at - confirmed >= CONFIRM) {
@@ -189,6 +198,7 @@ export function runOn(
       }
     }
     await l.wire.send({ t: "done" });
+    if (!exit) throw stopped;
     const { apply, verify } = started;
     const ms = { pack: sent - start, packBytes, apply, verify, command: exit.ms, wait: started.at - sent };
     return { code: exit.code, signal: exit.signal, ms };

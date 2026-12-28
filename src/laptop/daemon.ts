@@ -9,7 +9,7 @@ import { type Contact, contact, StoppedError } from "./contact.ts";
 import { openDb, type RunRow } from "./db.ts";
 import { digitalOcean } from "./digitalocean.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
-import { openProject } from "./link.ts";
+import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon } from "./messages.ts";
 import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
@@ -58,7 +58,13 @@ export async function runDaemon(): Promise<void> {
     changed = Promise.withResolvers();
   };
 
-  const isWaitedFor = (name: string) => [...commands].some((x) => x.machine === name);
+  /** By a command that has it, or by one that waits for whichever its account gets. */
+  const isWaitedFor = (name: string) => {
+    const account = db.machine(name)?.account;
+    return [...commands].some(
+      (x) => x.machine === name || (x.machine === null && !x.need.host && x.need.account === account),
+    );
+  };
 
   /** One for each account on a cloud, from when it is first needed. */
   const keepers = new Map<string, Promise<Kept>>();
@@ -221,7 +227,11 @@ export async function runDaemon(): Promise<void> {
             await outlive(say);
             return stop();
           }
-          commands.add(command);
+          if (!commands.has(command)) {
+            const one = command;
+            commands.add(one);
+            void wire.closed.then(() => commands.delete(one)); // (at once, also while a machine is still being made for it)
+          }
           const gave = await (msg.t === "need" ? give(command, say) : giveAgain(command, msg.machine)).catch(
             (e): FromDaemon =>
               e instanceof GoneError
@@ -388,7 +398,7 @@ export async function runDaemon(): Promise<void> {
         const p = await resolveProject(dir, configDir()).catch(() => null); // (the folder may be gone)
         const want = p && (await mainBase(dir, p));
         if (!want || c.use!.holds.bases[key] === want.id) continue;
-        if (db.broken().some((b) => b.project === key && b.base === want.id)) continue;
+        if (db.isBroken(key, want.id)) continue;
         await buildNow(c, p, want);
       }
     } finally {
@@ -406,7 +416,7 @@ export async function runDaemon(): Promise<void> {
       const { message } = e as Error;
       console.error(`${p.key}: ${message}`);
       // If the connection went with it, that says nothing about the base.
-      if (c.isUp && !/went away|connection/.test(message)) db.baseBroke(p.key, want.id, message);
+      if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, message);
     } finally {
       link.close();
       await c.ask(); // (what the machine holds has changed)

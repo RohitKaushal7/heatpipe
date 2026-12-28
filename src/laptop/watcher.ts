@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,6 +48,9 @@ export async function watcherOn(o: Target & { token: string; say(line: string): 
   const { account, tag, db } = o;
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
   const dir = await mkdtemp(path.join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "heatpipe-watcher-")); // (memory, not a disk)
+  // Also when this is stopped in the middle: the token is in there for a moment.
+  const clear = () => rmSync(dir, { recursive: true, force: true });
+  process.on("exit", clear);
   try {
     const config = {
       name: nameOf(tag, account),
@@ -68,12 +72,20 @@ export async function watcherOn(o: Target & { token: string; say(line: string): 
     db.setWatcher(account, { url, ok: true, message: null, askedAt: Date.now() });
     return url;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    clear();
+    process.off("exit", clear);
   }
 }
 
 export async function watcherOff(o: Target): Promise<void> {
-  await wrangler(o, ["delete", nameOf(o.tag, o.account), "--force"]);
+  // By --name and from an empty folder: some versions take a name without it for a file, and delete what the folder's own
+  // configuration names.
+  const empty = await mkdtemp(path.join(tmpdir(), "heatpipe-"));
+  try {
+    await wrangler(o, ["delete", "--name", nameOf(o.tag, o.account), "--force"], empty);
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+  }
   await deleteToken(keyName(o.account));
   o.db.setWatcher(o.account, null);
 }

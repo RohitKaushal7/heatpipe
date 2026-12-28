@@ -186,7 +186,7 @@ test("watcher on: what Cloudflare gets, with no secret in the configuration, the
   expect(await Bun.file(path.join(state, "tokens", files[0]!)).text()).toBe(KEY);
 
   await watcherOff({ account: "work", tag: TAG, program: w.program, cloudflare: "abc", db });
-  expect((await w.read("args")).trim().split("\n").at(-1)).toBe("delete heatpipe-watcher-12345678-work --force");
+  expect((await w.read("args")).trim().split("\n").at(-1)).toBe("delete --name heatpipe-watcher-12345678-work --force");
   expect([db.watcher("work"), await readdir(path.join(state, "tokens"))]).toEqual([null, []]);
 });
 

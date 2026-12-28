@@ -76,7 +76,7 @@ export async function keptMounts(
   const from = o.building ? path.join(p.dir, "kept", id) : await mountKept(p, id);
   const mounts = spec.kept.map((to): [string, string] => [
     path.join(from, keptName(to)),
-    to.startsWith("~/") ? path.join("/home/hp", to.slice(2)) : path.resolve("/w", p.name, to),
+    to.startsWith("~/") ? path.resolve("/home/hp", `./${to.slice(2)}`) : path.resolve("/w", p.name, to),
   ]);
   for (const [folder] of mounts) {
     if (await mkdir(folder, { recursive: true })) await chown(folder, HP, HP);
@@ -108,6 +108,7 @@ async function build(
   body: Uint8Array,
   log: (line: string) => void,
   onStart: (r: Running) => void,
+  gone: AbortSignal,
 ): Promise<BaseInfo> {
   const work = path.join(p.dir, `building-${crypto.randomUUID().slice(0, 8)}`);
   const root = path.join(work, "root");
@@ -132,7 +133,7 @@ async function build(
     const bases = path.join(p.dir, "bases");
     const packed = path.join(bases, `${id}.sqfs`);
     if (!(await Bun.file(`${bases}/${id}.json`).exists())) {
-      await prepare(p, store, ctx, req, id, work, log, onStart);
+      await prepare(p, store, ctx, req, id, work, log, onStart, gone);
       await mkdir(bases, { recursive: true });
       const pack = async (from: string, to: string) => {
         const how = ["-comp", "lz4", "-noappend", "-no-progress", "-quiet"];
@@ -184,15 +185,16 @@ async function prepare(
   work: string,
   log: (line: string) => void,
   onStart: (r: Running) => void,
+  gone: AbortSignal,
 ): Promise<void> {
   const root = ctx.workTree!;
   await makeRepoView(store, ctx, { head: req.commit, branch: "main", mergeBase: req.commit, mainName: "main" });
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });
-  await ensureSetup(p, req.setup, log);
+  await ensureSetup(p, req.setup, log, gone);
   const env = await toolEnv(req.tools, log);
-  const mounts = await keptMounts(p, id, req.spec, { building: true });
+  const kept = await keptMounts(p, id, req.spec, { building: true });
   for (const [what, command] of [["install", req.spec.install] as const, ["warm-up", req.spec.warm] as const]) {
     if (!command) continue;
     log(`${what}: ${command}`);
@@ -203,8 +205,7 @@ async function prepare(
         name: p.name,
         cwd: "",
         scratch: path.join(work, "scratch"),
-        mounts,
-        env,
+        ...{ kept, mounts: [], env },
         argv: ["bash", "-c", command],
         quiet: req.quiet,
       },

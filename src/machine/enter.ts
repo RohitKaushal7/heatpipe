@@ -7,6 +7,8 @@ import script from "./enter.sh" with { type: "text" };
 /** The user commands run as; machine/setup.sh makes it. */
 export const HP = 7700;
 export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/** Without what projects' scripts and tools put on the machine: for what runs as root. */
+const SYSTEM = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 export type Enter = {
   /** The folder the command works in, seen by it at /w/<name>. */
@@ -15,8 +17,9 @@ export type Enter = {
   cwd: string;
   /** This run's own folder on the machine: its /tmp and what it writes in its home. */
   scratch: string;
-  /** Mounted in this order, after the root. */
+  /** Mounted in this order, after the root and the kept folders. */
   mounts: [from: string, to: string][];
+  kept?: [from: string, to: string][];
   env: Record<string, string>;
   argv: string[];
   cpus?: number;
@@ -39,6 +42,7 @@ export async function makeScratch(dir: string): Promise<void> {
 
 /** To be started `detached`: in a session of its own, a signal can reach all of it as Ctrl-C does in a terminal. */
 export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, string> } {
+  const { kept = [] } = e;
   const cores = availableParallelism();
   const from = e.cpus && e.cpus < cores ? Math.floor(Math.random() * (cores - e.cpus + 1)) : 0;
   const pin = e.cpus && e.cpus < cores ? ["taskset", "-c", `${from}-${from + e.cpus - 1}`] : [];
@@ -62,18 +66,21 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
       "-c",
       script,
       "enter",
-      `${e.mounts.length}`,
+      `${kept.length + e.mounts.length}`,
+      `${kept.length}`,
+      ...kept.flat(),
       ...e.mounts.flat(),
       ...e.argv,
     ],
     env: {
-      PATH,
       HOME: "/home/hp",
       USER: "hp",
       LOGNAME: "hp",
       SHELL: "/bin/bash",
       LANG: "C.UTF-8",
       ...e.env,
+      PATH: SYSTEM,
+      HP_PATH: e.env.PATH ?? PATH,
       HP_ROOT: e.root,
       HP_NAME: e.name,
       HP_CWD: e.cwd,

@@ -56,6 +56,9 @@ export type AccountStatus = {
 };
 export type Keeper = ReturnType<typeof makeKeeper>;
 
+/** A machine that was made and never came up. */
+class NoAnswerError extends Error {}
+
 /** The cloud's plain system, which machine/setup.sh is written for. */
 const PLAIN = "ubuntu-24-04-x64";
 /** While nothing is wrong, the cloud is asked this often whether it still knows the machine. More recent than the minute that
@@ -169,7 +172,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || PLAIN);
       const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys: await keyIds(), fresh: d.fresh };
       const e = await makeMachine(d, want);
-      await bring(e.name);
+      await bring(e.name).catch((error) => {
+        // The next machine starts from the image before, or from plain Ubuntu.
+        const from = error instanceof NoAnswerError && d.db.images(a.name).find((i) => i.id === id);
+        if (from) d.db.changeImage(from.name, { bad: true });
+        throw error;
+      });
     });
     const line = from.then(({ id, tooLarge }) => {
       if (id) return "starting a machine, which takes about 40 s";
@@ -189,7 +197,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const giveUp = new AbortController();
       const late = () => now() - start > times().starting;
       const failed = () =>
-        new Error(
+        new NoAnswerError(
           `The machine didn't answer within ${Math.round(times().starting / MINUTE)} minutes. It is deleted. Try again.`,
         );
       const stillWanted = (): MachineEntry => {
@@ -375,6 +383,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   async function save(e: MachineEntry, r: Reached): Promise<boolean> {
     const { holds } = r.use!;
     const image = imageName(d.tag, now());
+    if ((await lookAt(e, d)) !== "on") return false; // (before it is touched at all: is it still what we made?)
+    let sent = false;
     try {
       await r.prepareSave();
       const minDisk = sizes?.find((s) => s.slug === e.size)?.disk ?? 0;
@@ -391,12 +401,13 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         await d.cloud.off(e.id!);
         if (!(await isOff(e, 60_000))) throw new Error("it doesn't switch off");
       }
+      sent = true;
       await d.cloud.save(e.id!, image);
       return true;
     } catch (error) {
-      // Without an answer it may well be on its way.
-      const asked = d.db.machine(e.name)?.state === "saving";
-      if (asked && !(error instanceof CloudRefused) && (await lookAt(e, d)) === "unreachable") return true;
+      // Without an answer it may well be on its way. If it isn't, the machine goes after a quarter of an hour, and the image's entry
+      // after an hour.
+      if (sent && !(error instanceof CloudRefused)) return true;
       console.error(`${e.name} isn't saved: ${(error as Error).message}`);
       if (d.db.images(a.name).some((i) => i.name === image)) d.db.dropImage(image);
       return false;
@@ -420,7 +431,15 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     d.notify("heatpipe can't delete a machine", `${e.name} costs ${dollars(e.price)} an hour. ${why}. ${page(e)}`);
   }
 
-  return {
+  /** Why a machine shouldn't be deleted unasked, or null. One that can't be asked is as it was when it last answered. */
+  async function isBusy(name: string): Promise<{ use: Use | null; busy: string | null }> {
+    const use = (await reached.get(name)?.ask()) ?? null;
+    const inUse = (use ?? d.db.machine(name)?.heard)?.inUse;
+    if (!inUse && !d.isWaitedFor(name) && d.db.openRuns(name).length === 0) return { use, busy: null };
+    return { use, busy: use ? `${name} is in use.` : `${name} doesn't answer at the moment, and was in use before.` };
+  }
+
+  const self = {
     account: a,
     /** A machine whose runner answers. `say` hears what takes long. */
     async need(o: { maxMs: number; say(line: string): void }): Promise<Reached> {
@@ -520,14 +539,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         });
       }
       const name = e?.name ?? o.name!;
-      const r = reached.get(name);
-      const use = r ? await r.ask() : null;
-      const last = d.db.machine(name)?.heard;
-      const busy = (use ?? last)?.inUse || d.isWaitedFor(name) || d.db.openRuns(name).length > 0;
-      if (!o.force && busy) {
-        const message = use ? `${name} is in use.` : `${name} doesn't answer at the moment, and was in use before.`;
-        return { ok: false, busy: true, message };
-      }
+      const { use, busy } = await isBusy(name);
+      if (!o.force && busy) return { ok: false, busy: true, message: busy };
       closing.add(name);
       sentAway.add(name);
       if (e?.state === "starting") making = null; // (whoever comes from now on wants another)
@@ -550,13 +563,14 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     /** So that the next machine is made from the cloud's plain system: without the images, and without the machine there is,
      * which would be saved as the next one. */
     async rebuild(): Promise<Down> {
-      for (const r of reached.values()) {
-        const use = await r.ask();
-        if (use?.inUse || d.isWaitedFor(r.name)) return { ok: false, busy: true, message: `${r.name} is in use.` };
+      const all = entries().filter((e) => e.state !== "maybe");
+      for (const e of all) {
+        const { busy } = await isBusy(e.name);
+        if (busy) return { ok: false, busy: true, message: busy };
       }
-      for (const e of entries()) {
-        closing.add(e.name);
-        if ((await removeMachine(e.name, d, { why: "rebuild" })) === "gone") forget(e.name);
+      for (const e of all) {
+        const got = await self.down({ name: e.name, force: true });
+        if (!got.ok) return got;
       }
       for (const i of d.db.images(a.name)) {
         const how = await removeImage(i.name, d);
@@ -605,4 +619,5 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       for (const r of reached.values()) r.stop();
     },
   };
+  return self;
 }

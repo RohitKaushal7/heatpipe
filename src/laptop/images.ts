@@ -16,7 +16,7 @@ const newestFirst = (images: ImageEntry[]) =>
 
 /** Whether a machine has anything that the newest image lacks. */
 export function isWorthSaving(holds: Holds, images: ImageEntry[]): boolean {
-  const [newest] = newestFirst(images);
+  const [newest] = newestFirst(images).filter((i) => !i.bad);
   const lacks = (kind: keyof Holds) =>
     Object.entries(holds[kind]).some(([key, what]) => newest?.holds[kind][key] !== what);
   return lacks("bases") || lacks("setup");
@@ -36,7 +36,7 @@ export async function pickImage(
     const image = there.find((t) => t.id === i.id);
     if (!image || image.name !== i.name)
       d.db.dropImage(i.name); // (deleted or renamed in the cloud's own pages)
-    else if (!image.ready || !image.regions.includes(o.region)) continue;
+    else if (i.bad || !image.ready || !image.regions.includes(o.region)) continue;
     else if (image.minDisk > o.size.disk) tooLarge = true;
     else return { id: image.id, tooLarge: false };
   }

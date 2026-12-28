@@ -91,11 +91,13 @@ export function needMachine(
   const { command, say, on, ...rest } = o;
   const need: Need = { ...rest, who: { pid: process.pid, start: identity(process.pid)!, version: version() } };
   let talk: Talk | null = null;
+  let closed = false;
   let name = on ?? "";
   let run = "";
 
   /** Asks, and passes on what there is to say until the answer. Null if the daemon left meanwhile. */
   async function ask(msg: ToDaemon): Promise<Exclude<FromDaemon, { t: "log" }> | null> {
+    if (closed) throw new Error("nobody needs the machine any more");
     talk ??= await askDaemon();
     if (await talk.wire.send(msg))
       for (;;) {
@@ -152,6 +154,9 @@ export function needMachine(
       run = "";
       await talk?.wire.send({ t: "ended", id, code });
     },
-    close: () => talk?.wire.close(),
+    close() {
+      closed = true;
+      talk?.wire.close();
+    },
   };
 }

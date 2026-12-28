@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, stat, symlink } from "node:fs/promises";
 import path from "node:path";
 import type { DropletHost } from "../cloud/fake.ts";
 import { sh, tempDir, write } from "../fixtures.ts";
@@ -109,8 +109,11 @@ test.concurrent("Ctrl-C while the first machine is made deletes it, and running 
   await agree(t, s);
   await t.until("… machine");
   for (let i = 0; i < 200 && s.names().length === 0; i++) await Bun.sleep(50);
+  // (a machine that takes longer to come up than init looks for others that use it)
+  await host.sh(s.names()[0]!, "systemctl stop ssh ssh.socket; (sleep 6; systemctl start ssh) >/dev/null 2>&1 &");
   t.type("\x03");
   expect((await t.end()).code).toBe(130);
+  expect(t.seen()).not.toContain("so it stays");
   for (let i = 0; i < 400 && s.names().length > 0; i++) await Bun.sleep(50);
   expect([
     s.names(),
@@ -204,3 +207,24 @@ test.concurrent("without a terminal it prepares the project, and says what a per
   await s.l.heatpipe(plain, ["init"]);
   expect(await Bun.file(`${plain}/heatpipe.toml`).exists()).toBe(true);
 }, 60_000);
+
+test.concurrent("Ctrl-C leaves another project's run alone, which has come to use the same machine", async () => {
+  const s = await nothing();
+  const t = init(s);
+  await agree(t, s, "sleep 4070");
+  await t.until("$ sleep 4070", 60_000);
+  const other = await s.l.start(await repo({ "b.txt": "b\n" }, "other"), "echo working; sleep 5; echo result");
+  await other.until("working");
+  t.type("\x03");
+  expect((await t.end()).code).toBe(130);
+  expect(t.seen()).toContain("so it stays");
+  expect(await other.end()).toMatchObject({ code: 0, stdout: "working\nresult\n" });
+  expect(s.names().length).toBe(1);
+}, 100_000);
+
+test.concurrent("a link to nowhere among the projects' configurations doesn't stop it", async () => {
+  const s = await nothing();
+  await mkdir(`${s.l.configDir}/projects`, { recursive: true });
+  await symlink("/nowhere/old.toml", `${s.l.configDir}/projects/old.toml`);
+  expect((await s.l.heatpipe(s.dir, ["init"])).stderr).toContain("wrote");
+}, 30_000);

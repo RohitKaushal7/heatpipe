@@ -119,8 +119,9 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
           try {
             await ask(method, path, body);
           } catch (e) {
-            if (!(e instanceof CloudRefused) || e.status === 401) throw e;
-            return e.status === 403 ? [what] : [];
+            if (e instanceof CloudRefused && e.status === 403) return [what];
+            // It got as far as looking at what was asked, so it may. Any other answer says nothing.
+            if (!(e instanceof CloudRefused && (e.status === 404 || e.status === 422))) throw e;
           }
           return [];
         }),
@@ -128,8 +129,16 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
       return lacks.flat();
     },
     async account() {
-      const a = part<{ droplet_limit: number; team?: { name: string } }>(await ask("GET", "/v2/account"), "account");
-      return { team: a.team?.name ?? "your account", machines: a.droplet_limit };
+      type A = { droplet_limit: number; uuid?: string; team?: { name: string; uuid: string } };
+      const a = part<A>(await ask("GET", "/v2/account"), "account");
+      return { id: a.team?.uuid ?? a.uuid ?? "", team: a.team?.name ?? "your account", machines: a.droplet_limit };
+    },
+    async hasTag(name) {
+      return (await ask("GET", `/v2/tags/${encodeURIComponent(name)}`)) !== null;
+    },
+    async addTag(name) {
+      if (await this.hasTag(name)) return;
+      part(await ask("POST", "/v2/tags", { name }), "tag");
     },
     async sizes() {
       type S = {
@@ -192,7 +201,11 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
       await ask("DELETE", `/v2/droplets/${encodeURIComponent(id)}`);
     },
     off: (id) => act(id, { type: "power_off" }),
-    save: (id, name) => act(id, { type: "snapshot", name }),
+    async save(id, name) {
+      // Once: asked again after a lost answer, it is refused because of the first, which would look as if there was none.
+      const path = `/v2/droplets/${encodeURIComponent(id)}/actions`;
+      part(await once("POST", path, { type: "snapshot", name }), "action");
+    },
     async images() {
       type I = {
         id: number;
