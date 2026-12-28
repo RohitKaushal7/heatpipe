@@ -51,7 +51,9 @@ export function verdict(
   const over = (at: number, limit: number) => (since(at) >= limit + o.grace ? "delete" : "keep");
 
   if (seen.cloud === "unreachable") return "keep";
-  if (seen.cloud === "absent") return e.state === "maybe" && since(e.madeAt) < t.maybe ? "keep" : "forget";
+  // A machine just made may not be in the cloud's lists yet.
+  if (seen.cloud === "absent")
+    return since(e.madeAt) < (e.state === "maybe" ? t.maybe : t.unanswered) ? "keep" : "forget";
   if (e.state === "maybe") return "delete";
   if (e.state === "saving") return seen.imageReady ? "delete" : over(e.savingAt ?? e.madeAt, t.saving);
   if (seen.cloud === "off") return "delete";

@@ -44,6 +44,13 @@ test("a machine the cloud no longer has is forgotten", () => {
     expect(says({ state }, { cloud: "absent" })).toBe("forget");
 });
 
+test("a machine made less than 2 minutes ago, which the cloud's lists may not show yet, isn't forgotten", () => {
+  for (const state of ["starting", "up", "saving"] as const) {
+    expect(says({ state, madeAt: ago(1.9) }, { cloud: "absent" })).toBe("keep");
+    expect(says({ state, madeAt: ago(2) }, { cloud: "absent" })).toBe("forget");
+  }
+});
+
 test("one that may still turn up is remembered for an hour, and deleted if it does", () => {
   expect(says({ state: "maybe", madeAt: ago(59.9) }, { cloud: "absent" })).toBe("keep");
   expect(says({ state: "maybe", madeAt: ago(60) }, { cloud: "absent" })).toBe("forget");
