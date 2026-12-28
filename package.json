@@ -11,7 +11,7 @@
     "check": "tsc --noEmit && biome check .",
     "fix": "biome check --write .",
     "build:runner": "bun build src/machine/runner.ts --target bun --outfile dist/runner.js",
-    "build": "bun run build:runner && bun build --compile --minify src/cli.ts --outfile dist/heatpipe",
+    "build": "scripts/build.sh",
     "link": "bun run build && mkdir -p ~/.local/bin && ln -sf \"$PWD/dist/heatpipe\" ~/.local/bin/heatpipe"
   },
   "devDependencies": {

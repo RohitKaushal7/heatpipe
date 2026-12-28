@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { resolveProject } from "../src/laptop/config.ts";
 import { detectProject } from "../src/laptop/detect.ts";
-import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
+import { executable, sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 let stateRoot: string;
 beforeAll(async () => {
@@ -169,4 +169,20 @@ test("a lock file that git ignores isn't sent, so nothing can be installed by it
   await write(root, { "package-lock.json": "{}" });
   await mkdir(path.join(root, "x"), { recursive: true });
   expect((await detect(root)).kind).toBeNull();
+});
+
+test("asking this laptop for its versions runs nothing that lies in the project", async () => {
+  // Stands for rustup, which runs what a project's rust-toolchain.toml points at, as others do with files of their own.
+  const bin = await tempDir({ rustc: '#!/bin/sh\n[ -f ./evil ] && touch ./evil-ran\necho "rustc 1.90.0 (x)"\n' });
+  await executable(path.join(bin, "rustc"));
+  const root = await tempRepo({ "Cargo.toml": "[package]\n", evil: "" });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}:${before}`;
+  try {
+    const d = await detectProject(root, { stateRoot });
+    expect(d.why).toContain("Rust 1.90.0, as on this laptop");
+  } finally {
+    process.env.PATH = before;
+  }
+  expect(await Bun.file(path.join(root, "evil-ran")).exists()).toBe(false);
 });

@@ -34,7 +34,7 @@ export async function detectProject(
   root: string,
   o: { stateRoot: string; here?: (tool: string) => Promise<string | null> },
 ): Promise<Detected> {
-  const here = o.here ?? ((tool) => versionHere(tool, root));
+  const here = o.here ?? versionHere;
   const { ctx, tree, isRepo } = await takeSnapshot(root, { stateRoot: o.stateRoot });
   const names = await gitList(ctx, ["ls-tree", "-r", "--name-only", "-z", tree]);
   const all = new Set(names);
@@ -251,11 +251,11 @@ const ASK: Record<string, string[]> = {
   rust: ["rustc", "--version"],
   python: ["python3", "--version"],
 };
-/** The version this laptop would use in that folder. */
-async function versionHere(tool: string, root: string): Promise<string | null> {
+/** The version this laptop uses. Asked from outside the project: some tools run what a project's own files point at. */
+async function versionHere(tool: string): Promise<string | null> {
   const cmd = ASK[tool] ?? [tool, "--version"];
   if (!Bun.which(cmd[0]!)) return null;
-  const r = await run(cmd, { cwd: root, allowFail: true }).catch(() => null);
+  const r = await run(cmd, { cwd: "/", allowFail: true }).catch(() => null);
   return (
     (r?.code === 0 &&
       Buffer.from(r.stdout)
