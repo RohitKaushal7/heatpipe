@@ -1,0 +1,24 @@
+# A run's own view of the machine, before its command starts. Root, in new mount and process namespaces, as process 1: when
+# this ends, everything the command started ends too. Arguments: how many mounts, each mount's from and to, then the command.
+set -e
+as_hp() { setpriv --reuid hp --regid hp --init-groups --no-new-privs -- "$@"; }
+
+mount --bind "$HP_SCRATCH/tmp" /tmp # (first: the laptop's paths below may be under /tmp)
+mount -t overlay overlay -o "lowerdir=/home/hp,upperdir=$HP_SCRATCH/home,workdir=$HP_SCRATCH/home-work" /home/hp
+mkdir -p "/w/$HP_NAME"
+mount --bind "$HP_ROOT" "/w/$HP_NAME"
+
+mounts=$1
+shift
+while [ "$mounts" -gt 0 ]; do
+  [ -d "$2" ] || as_hp mkdir -p "$2" 2>/dev/null || mkdir -p "$2"
+  mount --rbind "$1" "$2"
+  shift 2
+  mounts=$((mounts - 1))
+done
+
+cd "/w/$HP_NAME/$HP_CWD"
+unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD
+set +e
+as_hp "$@"
+exit $?

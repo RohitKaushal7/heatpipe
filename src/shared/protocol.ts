@@ -4,7 +4,8 @@ import type { Snapshot } from "../laptop/snapshot.ts";
 // What the laptop and a machine's runner say to each other, over one SSH session's stdin and stdout. A frame is two lengths,
 // a JSON header and raw bytes: [u32 header][u32 body][header][body], big-endian.
 
-/** How a project's base is made. Paths are globs from its root, except `kept`: absolute, or under ~. */
+/** How a project's base is made. `packages` and `deps` are globs from its root. `kept` are folders: absolute, under ~, or from
+ * the root. */
 export type BaseSpec = { install?: string; warm?: string; packages: string[]; kept: string[]; deps: string[] };
 export type BaseInfo = { id: string; commit: string; tree: string; depsKey: string; bytes: number };
 /** Body: a pack with the commit alone for an archive, or with everything. */
@@ -37,7 +38,7 @@ export type RunRequest = {
   withs: SentFolder[];
 };
 
-export type ErrorCode = "mismatch" | "install" | "base" | "internal";
+export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "internal";
 export type ToLaptop =
   | { t: "hello"; have: Have; base: BaseInfo | null }
   | { t: "log"; line: string }

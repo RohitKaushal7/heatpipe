@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { encode, FrameReader, type ToLaptop, type ToMachine } from "../shared/protocol.ts";
+import { ArchiveError, buildBase, currentBase } from "./base.ts";
 import { projectDirs } from "./dirs.ts";
 import { openStore } from "./store.ts";
 
@@ -13,11 +14,24 @@ async function serve(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { project: { type: "string" }, name: { type: "string" } } });
   const project = projectDirs(values.project ?? "", values.name ?? "");
   const store = await openStore(path.join(project.dir, "store.git"));
-  await send({ t: "hello", have: await store.have(), base: null });
+  await send({ t: "hello", have: await store.have(), base: await currentBase(project) });
   const reader = new FrameReader<ToMachine>();
+  let parts: Uint8Array[] = [];
   for await (const chunk of Bun.stdin.stream()) {
-    for (const { msg } of reader.push(chunk))
-      await send({ t: "error", code: "internal", message: `${msg.t} isn't known` });
+    for (const { msg, body } of reader.push(chunk)) {
+      if (msg.t === "part") {
+        parts.push(body);
+        continue;
+      }
+      const whole = parts.length > 0 ? Buffer.concat([...parts, body]) : body;
+      parts = [];
+      if (msg.t === "buildBase") {
+        await buildBase(project, store, msg.req, whole, (line) => void send({ t: "log", line })).then(
+          (info) => send({ t: "base", info }),
+          (e) => send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
+        );
+      }
+    }
   }
 }
 

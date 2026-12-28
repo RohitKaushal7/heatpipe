@@ -1,0 +1,63 @@
+import { chmod, chown, mkdir } from "node:fs/promises";
+import { availableParallelism } from "node:os";
+import path from "node:path";
+import script from "./enter.sh" with { type: "text" };
+
+/** The user commands run as; machine/setup.sh makes it. */
+export const HP = 7700;
+export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+export type Enter = {
+  /** The folder the command works in, seen by it at /w/<name>. */
+  root: string;
+  name: string;
+  cwd: string;
+  /** This run's own folder on the machine: its /tmp and what it writes in its home. */
+  scratch: string;
+  /** Mounted in this order, after the root. */
+  mounts: [from: string, to: string][];
+  env: Record<string, string>;
+  argv: string[];
+  cpus?: number;
+};
+
+export async function makeScratch(dir: string): Promise<void> {
+  for (const d of ["tmp", "home", "home-work"]) await mkdir(path.join(dir, d), { recursive: true });
+  await chmod(path.join(dir, "tmp"), 0o1777);
+  await chown(path.join(dir, "home"), HP, HP);
+}
+
+/** A process group of its own, so a signal can reach all of it as Ctrl-C does in a terminal. */
+export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, string> } {
+  const cores = availableParallelism();
+  const from = e.cpus && e.cpus < cores ? Math.floor(Math.random() * (cores - e.cpus + 1)) : 0;
+  const pin = e.cpus && e.cpus < cores ? ["taskset", "-c", `${from}-${from + e.cpus - 1}`] : [];
+  const spaces = ["unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc"];
+  return {
+    cmd: [
+      "setsid",
+      ...pin,
+      ...spaces,
+      "sh",
+      "-c",
+      script,
+      "enter",
+      `${e.mounts.length}`,
+      ...e.mounts.flat(),
+      ...e.argv,
+    ],
+    env: {
+      PATH,
+      HOME: "/home/hp",
+      USER: "hp",
+      LOGNAME: "hp",
+      SHELL: "/bin/bash",
+      LANG: "C.UTF-8",
+      ...e.env,
+      HP_ROOT: e.root,
+      HP_NAME: e.name,
+      HP_CWD: e.cwd,
+      HP_SCRATCH: e.scratch,
+    },
+  };
+}
