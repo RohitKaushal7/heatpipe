@@ -25,6 +25,9 @@ One machine, which you make yourself. Creating and deleting machines, and spread
 
 `heatpipe help` lists the options. Exit code 125 means heatpipe couldn't run the command; anything else is the command's own.
 
+A run's `/tmp` and home start empty every time. If a tool keeps a cache there (tsx uses `/tmp/tsx-<user id>`), name it under
+`kept`, or it is rebuilt on every run.
+
 ## What it never sends
 
 New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Your git

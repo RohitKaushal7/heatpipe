@@ -8,5 +8,5 @@ env = ["CI"]                   # environment variables to pass on
 install = "pnpm install --frozen-lockfile"
 warm = "pnpm typecheck"        # fills the kept folders
 packages = ["node_modules", "*/*/node_modules"]
-kept = ["~/.local/share/pnpm", "~/.cache/shop"]
+kept = ["~/pnpm-store", "~/.cache/shop", "/tmp/tsx-7700"]  # caches runs may share; 7700 is the user commands run as
 deps = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "*/*/package.json"]

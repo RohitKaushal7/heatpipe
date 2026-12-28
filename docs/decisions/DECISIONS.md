@@ -8,6 +8,11 @@ the core of a 363,000-line Go program that moves fast. We build a small core and
 **Stop rule:** if the first working slice doesn't get from an edit to a finished test in at most half of Crabbox's time on the
 same machine, we stop and use Crabbox.
 
+**Result, 28 Dec 2026: we go on.** Ten rounds each, taking turns, on one 16-CPU machine 77 ms away, with a private 7,300-file pnpm
+monorepo: change a line, run a small test. heatpipe's median was 4.68 s, Crabbox 0.85.1's 11.96 s (2.6 times). Afterwards one more
+cache folder was named in the project's config, which made heatpipe's 2.94 s. The test alone takes 2.27 s on the machine. Most of
+Crabbox's time goes into checking the full file list over the network on every run. `bench/edit-loop.ts` is the measurement.
+
 ## D-2: A folder's identity is its git tree hash
 
 28 Dec 2026, active. The laptop takes it with a private index and object store, in about 50 ms for 7,300 files, and never touches the
