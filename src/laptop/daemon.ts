@@ -199,8 +199,14 @@ export async function runDaemon(): Promise<void> {
           .catch((e) => ({ account: a.name, error: (e as Error).message })),
       ),
     );
+    await Promise.all([...contacts.values()].map((c) => c.ask()));
     const hands = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
-    return { accounts, hands, broken: db.broken(), running: db.openRuns(), last: db.lastRuns(10) };
+    const kept = (await all()).flatMap((c) =>
+      (c.use?.runs ?? [])
+        .filter((r) => r.state === "kept")
+        .map((r) => ({ id: r.id, command: db.run(r.id)?.command ?? "", for: r.for })),
+    );
+    return { accounts, hands, kept, broken: db.broken(), running: db.openRuns(), last: db.lastRuns(10) };
   }
   async function down(o: Extract<ToDaemon, { t: "down" }>): Promise<FromDaemon> {
     const accounts = await cloudAccounts();

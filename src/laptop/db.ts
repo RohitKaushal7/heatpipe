@@ -128,6 +128,10 @@ export function openDb(stateRoot: string) {
       const all = db.query<RunRow, []>("select * from runs where endedAt is null order by at, id").all();
       return (machine === undefined ? all : all.filter((r) => r.machine === machine)).map((r) => ({ ...r }));
     },
+    run(id: string): RunRow | null {
+      const row = db.query<RunRow, { id: string }>("select * from runs where id = $id").get({ id });
+      return row && { ...row };
+    },
     lastRuns(n: number): RunRow[] {
       const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
       return rows.map((r) => ({ ...r }));

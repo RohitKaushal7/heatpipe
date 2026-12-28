@@ -1,4 +1,4 @@
-import { lstat, open, readdir, readlink } from "node:fs/promises";
+import { lstat, open, readdir, readlink, rm } from "node:fs/promises";
 import path from "node:path";
 import type { BaseInfo, RunRequest, ToLaptop } from "../shared/protocol.ts";
 import { keptMounts } from "./base.ts";
@@ -16,6 +16,8 @@ export type Known = { skip: Set<string>; part?: { path: string; at: number } };
 export type Ran = {
   ended: { code: number; signal: string | null; ms: number };
   sendFiles(known: Known, send: Send): Promise<void>;
+  /** How another command gets into the same folder. */
+  enter: Omit<Enter, "argv">;
 };
 export class InstallError extends Error {}
 
@@ -84,15 +86,9 @@ export async function runRequest(
   }
 
   await send({ t: "started", ms: layer!.ms });
-  const start = performance.now();
-  const command = startCommand({ ...enter, cpus: req.cpus, argv: req.argv }, (stream, b) =>
-    send({ t: "out", stream }, b),
-  );
-  onStart(command, true);
-  const { code, signal } = await command.done;
-  const ms = performance.now() - start;
-  if (!(await Bun.file(path.join(scratch, "entered")).exists()))
-    throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
+  const { argv, cpus, tty } = req;
+  const here = path.join(req.folder.laptopPath, req.cwd); // (what a person expects to see in a shell)
+  const ended = await runIn({ ...enter, argv, cpus, tty, at: tty ? here : undefined }, send, onStart);
   const sent = [layer!, ...others].map(
     (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
   );
@@ -104,11 +100,29 @@ export async function runRequest(
   const same = new Map<Place, Promise<Set<string>>>();
   const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
   return {
-    ended: { code, signal, ms },
+    ended,
+    enter: { ...enter, at: here },
     async sendFiles(known, send) {
       for (const file of req.out) await sendBack(file, places, same, packages, known, send);
     },
   };
+}
+
+/** One command in a folder that is ready, from its start to its end. */
+export async function runIn(
+  e: Enter,
+  send: Send,
+  onStart: (r: Running, isCommand: boolean) => void,
+): Promise<Ran["ended"]> {
+  const start = performance.now();
+  const mark = path.join(e.scratch, "entered");
+  await rm(mark, { force: true });
+  const command = startCommand(e, (stream, b) => send({ t: "out", stream }, b));
+  onStart(command, true);
+  const { code, signal } = await command.done;
+  if (!(await Bun.file(mark).exists()))
+    throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
+  return { code, signal, ms: performance.now() - start };
 }
 
 type Place = { laptop: string; here: string; layer?: Layer & { isProject: boolean } };

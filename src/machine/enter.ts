@@ -1,6 +1,7 @@
 import { chmod, chown, mkdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
+import type { Size } from "../shared/protocol.ts";
 import script from "./enter.sh" with { type: "text" };
 
 /** The user commands run as; machine/setup.sh makes it. */
@@ -21,6 +22,10 @@ export type Enter = {
   cpus?: number;
   /** Runs only when nothing else wants the CPUs or the disk. */
   quiet?: boolean;
+  /** With a terminal of this size. */
+  tty?: Size | null;
+  /** Starts here instead: the laptop's own path of the folder. */
+  at?: string;
 };
 /** Put before a program. */
 export const QUIET = ["chrt", "--idle", "0", "ionice", "-c", "3"];
@@ -73,6 +78,8 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
       HP_NAME: e.name,
       HP_CWD: e.cwd,
       HP_SCRATCH: e.scratch,
+      HP_AT: e.at ?? "",
+      HP_TTY: e.tty ? "1" : "",
     },
   };
 }

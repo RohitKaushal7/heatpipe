@@ -9,12 +9,13 @@ import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
+import type { takeTerminal } from "../laptop/terminal.ts";
 import { depsKey } from "../shared/deps.ts";
 import { times } from "../shared/times.ts";
 import { ensureBase } from "./base.ts";
 import { raise, say, write } from "./common.ts";
 
-type RunOptions = {
+export type RunOptions = {
   with: string[];
   out: string[];
   cpus?: number;
@@ -23,11 +24,13 @@ type RunOptions = {
   timing: boolean;
   host?: string;
   maxMs?: number;
+  keep: boolean;
   command: string[];
 };
 
-function parseRun(args: string[]): RunOptions {
-  const o: RunOptions = { with: [], out: [], raw: false, allowLarge: false, timing: false, command: [] };
+/** `what` is the subcommand the options are for. */
+export function parseRun(args: string[], what = "run"): RunOptions {
+  const o: RunOptions = { with: [], out: [], raw: false, allowLarge: false, timing: false, keep: false, command: [] };
   let i = 0;
   const value = (flag: string) => args[++i] ?? raise(`${flag} needs a value`);
   for (; i < args.length; i++) {
@@ -40,6 +43,7 @@ function parseRun(args: string[]): RunOptions {
     if (a === "--with") o.with.push(value(a));
     else if (a === "--out") o.out.push(value(a));
     else if (a === "--host") o.host = value(a);
+    else if (a === "--keep" && what === "run") o.keep = true;
     else if (a === "--max") o.maxMs = parseMax(value(a));
     else if (a === "--raw") o.raw = true;
     else if (a === "--allow-large") o.allowLarge = true;
@@ -47,10 +51,12 @@ function parseRun(args: string[]): RunOptions {
     else if (a === "--cpus") {
       o.cpus = Number(value(a));
       if (!Number.isInteger(o.cpus) || o.cpus < 1) raise("--cpus needs a whole number");
-    } else raise(`${a} isn't an option of heatpipe run. Put -- before the command if it is the command's.`);
+    } else
+      raise(
+        `${a} isn't an option of heatpipe ${what}.${what === "run" ? " Put -- before the command if it is the command's." : ""}`,
+      );
   }
   o.command = args.slice(i);
-  if (o.command.length === 0) raise("What should it run? heatpipe run -- <command...>");
   return o;
 }
 
@@ -64,6 +70,36 @@ function parseMax(text: string): number {
 
 export async function runCommand(args: string[]): Promise<number> {
   const o = parseRun(args);
+  if (o.command.length === 0) raise("What should it run? heatpipe run -- <command...>");
+  return inFolder(o, null);
+}
+
+/** What a command has to say when the machine is away. A second or less is nobody's concern. */
+export function losses(what: string) {
+  let telling: Timer | undefined;
+  let told = false;
+  const self = {
+    away: false,
+    lost() {
+      self.away = true;
+      telling = setTimeout(() => {
+        told = true;
+        say(`heatpipe: the connection to the machine is gone. ${what}`);
+      }, 1000);
+    },
+    back() {
+      self.away = false;
+      clearTimeout(telling);
+      if (told) say("heatpipe: connected again");
+      told = false;
+    },
+    stop: () => clearTimeout(telling),
+  };
+  return self;
+}
+
+/** Runs a command in an exact copy of the folder this was called in. */
+export async function inFolder(o: RunOptions, terminal: ReturnType<typeof takeTerminal> | null): Promise<number> {
   const start = performance.now();
   const began = Date.now();
   const cwd = process.cwd();
@@ -88,7 +124,7 @@ export async function runCommand(args: string[]): Promise<number> {
     project: { key: p.key, name: p.project.name },
     dir: cwd,
     maxMs,
-    command: o.command.join(" ").slice(0, 200),
+    command: terminal ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
   });
   // A project's first run on a machine has its base built, and then a connection that knows of it.
@@ -126,7 +162,7 @@ export async function runCommand(args: string[]): Promise<number> {
     await opening;
     const spec = p.project.base;
     const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
-    const rewrite = [1, 2].map(() => (o.raw ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
+    const rewrite = [1, 2].map(() => (o.raw || terminal ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
     const out = o.out.map((f) => path.resolve(cwd, f));
     const back = receiver(out, snapshots, began);
@@ -136,9 +172,13 @@ export async function runCommand(args: string[]): Promise<number> {
     if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
     let returning = false;
     let first = 0;
-    let away = false;
-    let told = false;
-    let telling: Timer | undefined;
+    const link = losses(
+      terminal ? "The shell is still there. Ctrl-C ends it." : "The command goes on there, and this waits for it.",
+    );
+    const stop = async (code: number) => {
+      await back.drop();
+      process.exit(code);
+    };
     const job = runOn(
       { ...machine, first: () => (first++ === 0 ? opening : connect()) },
       {
@@ -153,6 +193,8 @@ export async function runCommand(args: string[]): Promise<number> {
         depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps, needs.tools)),
         ...needs,
         maxBytes,
+        tty: terminal?.size() ?? null,
+        keep: o.keep,
       },
       {
         out: (n, bytes) => write(streams[n - 1]!, rewrite[n - 1]?.push(bytes) ?? bytes),
@@ -162,42 +204,33 @@ export async function runCommand(args: string[]): Promise<number> {
           if (f.kind === "missing") say(`heatpipe: ${f.path} wasn't there when the command ended`);
           else await back.put(f);
         },
-        stdin: Bun.stdin.stream(),
-        lost() {
-          away = true;
-          // (a short one is nobody's concern)
-          telling = setTimeout(() => {
-            told = true;
-            say("heatpipe: the connection to the machine is gone. The command goes on there, and this waits for it.");
-          }, 1000);
-        },
-        back() {
-          away = false;
-          clearTimeout(telling);
-          if (told) say("heatpipe: connected again");
-          told = false;
-        },
+        stdin: terminal
+          ? terminal.typed(
+              () => link.away,
+              () => void stop(130),
+            )
+          : Bun.stdin.stream(),
+        lost: link.lost,
+        back: link.back,
       },
     );
+    terminal?.onResize(job.resize);
     // The first Ctrl-C is the command's, to end in its own way. When it has ended and only results are on their way, or when it
     // is asked again and again, heatpipe stops itself, which takes whatever still runs with it.
     let presses = 0;
-    const stop = async (code: number) => {
-      await back.drop();
-      process.exit(code);
-    };
     process.on("SIGINT", () => {
-      if (returning || away || ++presses > 2) void stop(130);
+      if (returning || link.away || ++presses > 2) void stop(130);
       else job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
     });
     let asked = false;
     process.on("SIGTERM", () => {
-      if (returning || away || asked) void stop(143);
+      if (returning || link.away || asked || terminal) void stop(143);
       asked = true;
       job.signal("SIGTERM");
     });
     const { code, ms } = await job.done.finally(() => {
-      clearTimeout(telling);
+      link.stop();
+      terminal?.restore();
       return back.drop();
     });
     await machine.ended(job.id, code);
@@ -219,6 +252,7 @@ export async function runCommand(args: string[]): Promise<number> {
           .join(", ")}`,
       );
     }
+    if (o.keep && code !== 0) say(`heatpipe: its folder is held for an hour. To look: heatpipe shell --run ${job.id}`);
     return code;
   } catch (e) {
     if (e instanceof RunnerError && e.code === "tools" && p.project.file)

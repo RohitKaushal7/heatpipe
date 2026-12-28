@@ -44,6 +44,8 @@ export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | 
   shallow: string[];
   packBytes: number;
 };
+/** Of a terminal, in characters. */
+export type Size = { cols: number; rows: number };
 /** Body: the folder's pack, then each of `withs`'. */
 export type RunRequest = {
   folder: SentFolder;
@@ -55,6 +57,10 @@ export type RunRequest = {
   out: string[];
   /** The longest it may take. */
   maxMs: number;
+  /** Give it a terminal of this size, as a shell needs one. */
+  tty: Size | null;
+  /** If it fails, hold its folder for an hour. */
+  keep: boolean;
   /** The laptop's deps key, and how to install when the base's differs. */
   depsKey: string | null;
   spec: BaseSpec | null;
@@ -107,6 +113,16 @@ export type ToLaptop =
 export type ToMachine =
   | { t: "open"; project: { key: string; name: string } }
   | { t: "run"; id: string; req: RunRequest }
+  /** A command in the folder that a failed run left, as another run with a name of its own. */
+  | {
+      t: "look";
+      id: string;
+      into: string;
+      argv: string[];
+      env: Record<string, string>;
+      tty: Size | null;
+      maxMs: number;
+    }
   /** `from`: how many bytes of the journal the laptop has. */
   | { t: "attach"; id: string; from: number }
   | { t: "got"; to: number }
@@ -118,6 +134,7 @@ export type ToMachine =
   | { t: "buildBase"; req: BaseRequest }
   | { t: "stdin" }
   | { t: "stdinEnd" }
+  | ({ t: "resize" } & Size)
   | { t: "signal"; name: "SIGINT" | "SIGTERM" }
   /** The daemon says this every few seconds; without it the machine takes the laptop for gone. `busy`: a command is there that
    * the machine doesn't know of yet. The rest is what to do alone: go after `idle`, hold results for `lost`, both in ms. */

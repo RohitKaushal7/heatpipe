@@ -42,6 +42,8 @@ export async function statusCommand(args: string[]): Promise<number> {
       `! the base of ${b.project.replace(/-[0-9a-f]{8}$/, "")} can't be built, so an older one or none is used: ${last(b.error)}`,
     );
   if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
+  if (s.kept.length > 0) lines.push("", "held for a look");
+  for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${k.command}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");
   for (const r of s.running) lines.push(`  ${r.id}  ${r.command}  (${project(r)}, ${span(now - r.at)})`);
   const ended = s.last.filter((r) => r.endedAt !== null);

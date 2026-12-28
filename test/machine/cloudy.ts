@@ -17,13 +17,18 @@ export async function cloudy(
   host: DropletHost,
   o: {
     times?: Record<string, number>;
+    /** What its machines go by, where a test needs them to be shorter too. */
+    machineTimes?: Record<string, number>;
     more?: string;
     image?: string;
     token?: string;
     env?: Record<string, string>;
   } = {},
 ) {
-  const fake = fakeCloud({ host });
+  const { machineTimes } = o;
+  const fake = fakeCloud({
+    host: machineTimes ? { ...host, create: (c) => host.create({ ...c, times: machineTimes }) } : host,
+  });
   fakes.push(fake);
   const env = { HEATPIPE_DO_API: fake.url, HEATPIPE_PLAIN_IMAGE: o.image ?? UBUNTU_READY, ...o.env };
   const l = await laptop({ config: CONFIG + (o.more ?? ""), times: o.times, env });

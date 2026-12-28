@@ -8,6 +8,8 @@ export type DropletHost = {
     image: string;
     userData: string;
     key: string;
+    /** What heatpipe's service on it goes by instead of its own times. */
+    times?: Record<string, number>;
   }): Promise<{ address: string }>;
   status(name: string): Promise<"active" | "off">;
   off(name: string): Promise<void>;

@@ -1,4 +1,4 @@
-import type { BaseSpec, RunRequest, SentFolder, Setup, ToMachine, ToolVersions } from "../shared/protocol.ts";
+import type { BaseSpec, RunRequest, SentFolder, Setup, Size, ToMachine, ToolVersions } from "../shared/protocol.ts";
 import { type Link, LinkLostError, type ProjectLink, RunnerError } from "./link.ts";
 import type { Have } from "./pack.ts";
 import { makePack } from "./pack.ts";
@@ -19,7 +19,11 @@ export type RunOn = {
   /** The longest it may take. */
   maxMs: number;
   maxBytes?: number;
+  tty?: Size | null;
+  keep?: boolean;
 };
+/** A command in the folder that a failed run left on the machine. */
+export type LookInto = { into: string; argv: string[]; env: Record<string, string>; tty: Size | null; maxMs: number };
 /** Something that comes back, or a piece of it: a large file arrives in several, the last without `more`. */
 export type Returned = {
   path: string;
@@ -70,12 +74,12 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
       ...{ laptopPath: root, shallow, packBytes },
     };
   });
-  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs } = r;
+  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs, tty = null, keep = false } = r;
   const req = {
     folder: folders[0]!,
     withs: folders.slice(1),
     cwd: r.snapshot.cwd,
-    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs },
+    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs, tty, keep },
   };
   return { req, body: Buffer.concat(packs.map((p) => p.bytes)) };
 }
@@ -88,9 +92,9 @@ const CONFIRM = 4_000_000;
  * connections as it takes. */
 export function runOn(
   dial: Dial,
-  r: RunOn,
+  r: RunOn | LookInto,
   io: RunIo,
-): { id: string; done: Promise<Ended>; signal(n: "SIGINT" | "SIGTERM"): void } {
+): { id: string; done: Promise<Ended>; signal(n: "SIGINT" | "SIGTERM"): void; resize(size: Size): void } {
   const id = newId();
   const input = new Input(io.stdin);
   let link: Link | null = null;
@@ -99,7 +103,9 @@ export function runOn(
 
   // What the machine has of us, and we of it.
   let runner = "";
-  let request: { req: RunRequest; body: Uint8Array } | null = null; // until it is known to have arrived
+  let request: { msg: ToMachine; body: Uint8Array } | null = null; // until it is known to have arrived
+  let size: Size | null = null; // the terminal's, once it has changed
+  const out = "out" in r ? r.out : [];
   let packBytes = 0;
   let at = 0;
   let confirmed = 0;
@@ -120,7 +126,7 @@ export function runOn(
     return next.value;
   };
   const sendRun = async (l: Link) => {
-    await tell(l, { t: "run", id, req: request!.req }, request!.body);
+    await tell(l, request!.msg, request!.body);
     sent ||= performance.now();
     started.at ||= sent;
   };
@@ -167,7 +173,7 @@ export function runOn(
       }
     }
     ended = true;
-    if (r.out.length > 0) {
+    if (out.length > 0) {
       await tell(l, { t: "fetch", skip: [...files], part });
       for (;;) {
         const { msg, body } = await hear(l);
@@ -191,7 +197,11 @@ export function runOn(
   const overOneMachine = async (first: ProjectLink): Promise<Ended> => {
     ({ runner } = first.hello);
     project = first.project;
-    request = await packRun(r, first.hello.have);
+    if ("into" in r) request = { msg: { t: "look", id, ...r }, body: new Uint8Array() };
+    else {
+      const { req, body } = await packRun(r, first.hello.have);
+      request = { msg: { t: "run", id, req }, body };
+    }
     packBytes = request.body.length;
     let l: Link = first;
     let since = 0;
@@ -209,6 +219,7 @@ export function runOn(
         if (again) io.back();
         input.goOn(l, stdin);
         for (const name of signals.splice(0)) await tell(l, { t: "signal", name });
+        if (size) await tell(l, { t: "resize", ...size });
         return await talk(l);
       } catch (e) {
         if (!(e instanceof LinkLostError)) throw e;
@@ -244,6 +255,10 @@ export function runOn(
       if (ended) return;
       if (link) void link.wire.send({ t: "signal", name });
       else signals.push(name);
+    },
+    resize(to) {
+      size = to;
+      if (link && !ended) void link.wire.send({ t: "resize", ...to });
     },
   };
 }

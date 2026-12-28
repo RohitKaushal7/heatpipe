@@ -38,7 +38,7 @@ const isBuilding = () => [...builds].some((b) => performance.now() - b.since < t
 async function use(): Promise<Use> {
   const list = runs.list().map((r) => ({
     id: r.id,
-    project: r.place.project.key,
+    project: r.project,
     state: r.state,
     for: Date.now() - r.since,
   }));
@@ -67,6 +67,10 @@ async function lookAround(): Promise<void> {
     { running, held: list.some((r) => r.over), idleFor: runs.idleFor },
     { ...laptop, silentFor: now - laptop.heardAt },
   );
+  for (const r of list) {
+    r.closeIfQuiet(laptop.idle);
+    if (now - r.keptAt > times().keep && r.visitors === 0) void runs.drop(r.id).catch(console.error);
+  }
   for (const r of list) if (now - r.endedAt > times().forget) void runs.drop(r.id).catch(console.error);
   if (what === "stop runs") for (const r of list) r.over || r.giveUp();
   if (what !== "off" || now - refusedAt < 60_000) return;
@@ -115,6 +119,9 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
         } else if (msg.t === "run") {
           run = runs.start(msg.id, here(), msg.req, body);
           run.follow(w, 0);
+        } else if (msg.t === "look") {
+          run = runs.look(msg);
+          run.follow(w, 0);
         } else if (msg.t === "attach") {
           run = runs.get(msg.id);
           if (!run) await w.send({ t: "unknown", id: msg.id, runner });
@@ -126,6 +133,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
         } else if (msg.t === "got") mine()?.got(msg.to);
         else if (msg.t === "stdin") mine()?.stdin(body);
         else if (msg.t === "stdinEnd") mine()?.stdinEnd();
+        else if (msg.t === "resize") mine()?.resize(msg);
         else if (msg.t === "signal") {
           if (run) mine()?.signal(msg.name);
           else for (const r of building) r.signal(msg.name);
@@ -133,7 +141,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           await mine()?.sendFiles({ skip: new Set(msg.skip), part: msg.part }, w);
           await w.send({ t: "sent" });
         } else if (msg.t === "done") {
-          if (mine()) void runs.drop(run!.id).catch(console.error);
+          if (mine() && !run!.hold()) void runs.drop(run!.id).catch(console.error);
           run = null;
         } else if (msg.t === "cancel") void runs.drop(msg.id).catch(console.error);
         else if (msg.t === "buildBase") {

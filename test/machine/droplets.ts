@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ownKey } from "../../src/laptop/make.ts";
 import { installRunner, openTunnel, type SshTarget } from "../../src/laptop/tunnel.ts";
@@ -13,6 +13,8 @@ import { addressOf, buildImages, docker, inside, machineArgs, PLAIN, READY, RUN,
 export const UBUNTU = "ubuntu-24-04-x64";
 export const UBUNTU_READY = "ubuntu-ready";
 
+const timesUnit = (times: Record<string, number>) =>
+  `[Service]\nEnvironment='HEATPIPE_TIMES=${JSON.stringify(times)}'\n`;
 let ids = 0;
 /** Containers as a cloud's machines: they get their name, tags, key and user data as from a cloud, can be switched off and
  * still be there, and be saved with everything on them. */
@@ -42,6 +44,12 @@ export async function dockerDroplets(): Promise<DropletHost> {
       const file = path.join(await tempDir(), "meta.json");
       await writeFile(file, JSON.stringify(meta));
       await docker("cp", file, `${name}:/etc/heatpipe-test/meta.json`);
+      if (o.times) {
+        const dir = path.join(await tempDir(), "heatpipe-runner.service.d");
+        await mkdir(dir);
+        await writeFile(path.join(dir, "times.conf"), timesUnit(o.times));
+        await docker("cp", dir, `${name}:/etc/systemd/system/`);
+      }
       await docker("start", name);
       return { address: await addressOf(name) };
     },
@@ -56,7 +64,13 @@ export async function dockerDroplets(): Promise<DropletHost> {
     },
     async remove(name) {
       await docker("rm", "-f", box(name));
-      await docker("volume", "rm", box(name));
+      // (Docker may hold on to it for a moment, with everything else going on)
+      for (let i = 0; ; i++) {
+        const r = await run(["docker", "volume", "rm", "-f", box(name)], { allowFail: true });
+        if (r.code === 0) break;
+        if (i > 50) throw new Error(`${box(name)} can't be removed: ${r.stderr}`);
+        await Bun.sleep(100);
+      }
     },
     removeAll: () => removeAll(mine),
     sh: (name, cmd) => inside(box(name), cmd),
@@ -97,8 +111,7 @@ export async function droplet(host: DropletHost, o: { name?: string; tags?: stri
     /** With the runner on it, and its clock running as `times` says. */
     async tunnel(times: Record<string, number> = {}) {
       const dir = "/etc/systemd/system/heatpipe-runner.service.d";
-      const env = `Environment='HEATPIPE_TIMES=${JSON.stringify(times)}'`;
-      await sh(`mkdir -p ${dir}; cat > ${dir}/times.conf <<'EOF'\n[Service]\n${env}\nEOF\nsystemctl daemon-reload`);
+      await sh(`mkdir -p ${dir}; cat > ${dir}/times.conf <<'EOF'\n${timesUnit(times)}EOF\nsystemctl daemon-reload`);
       await installRunner(target);
       return openTunnel(target, path.join(await tempDir(), "s"));
     },

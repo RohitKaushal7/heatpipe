@@ -1,15 +1,22 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { BaseInfo, ErrorCode, RunRequest, ToLaptop } from "../shared/protocol.ts";
+import type { BaseInfo, ErrorCode, RunRequest, Size, ToLaptop, ToMachine } from "../shared/protocol.ts";
+
+import { times } from "../shared/times.ts";
 import type { Wire } from "../shared/wire.ts";
 import type { ProjectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { dropRunDir, MismatchError, RUNS } from "./layer.ts";
-import { InstallError, type Known, type Ran, runRequest } from "./run.ts";
+import { InstallError, type Known, type Ran, runIn, runRequest } from "./run.ts";
 import type { Store } from "./store.ts";
 import { ToolsError } from "./tools.ts";
 
+/** What a run does, up to its command's end. */
+type Work = (
+  say: (msg: ToLaptop, body?: Uint8Array) => Promise<void>,
+  onStart: (r: Running, isCommand: boolean) => void,
+) => Promise<Ran>;
 type Laptop = Pick<Wire<unknown, ToLaptop>, "send" | "raw">;
 export type Place = { project: ProjectDirs; store: Store; base: BaseInfo | null };
 
@@ -32,37 +39,46 @@ export class Run {
   #reading: AbortController | null = null;
   #cancelled = false;
   #stopped: { code: ErrorCode; message: string } | null = null;
+  /** Since when a failed run's folder is held, as performance.now() counts. */
+  keptAt = Number.POSITIVE_INFINITY;
+  /** How many look into it at the moment. */
+  visitors = 0;
+  /** When something was last typed or printed, if it has a terminal. */
+  #movedAt = performance.now();
+  #warned = false;
   readonly #work: Promise<void>;
 
   constructor(
     readonly id: string,
-    readonly place: Place,
+    readonly project: string,
     readonly dir: string,
-    req: RunRequest,
-    body: Uint8Array,
+    readonly how: { maxMs: number; tty: Size | null; keep: boolean },
+    work: Work,
   ) {
     this.#journal = openJournal(path.join(dir, "journal"));
-    this.#work = this.#go(req, body);
+    this.#work = this.#go(work);
   }
 
-  async #go(req: RunRequest, body: Uint8Array): Promise<void> {
-    const { project, store, base } = this.place;
+  async #go(work: Work): Promise<void> {
+    const { maxMs } = this.how;
     let clock: Timer | undefined;
-    const say = (msg: ToLaptop, bytes?: Uint8Array) =>
-      this.#journal.add(msg, bytes).catch((e) => this.#stop(reasonFor(e), "SIGKILL"));
+    const say = (msg: ToLaptop, bytes?: Uint8Array) => {
+      if (msg.t === "out") this.#moved();
+      return this.#say(msg, bytes);
+    };
     let last: ToLaptop;
     try {
-      this.#ran = await runRequest(this.dir, project, store, base, req, body, say, (r, isCommand) => {
+      this.#ran = await work(say, (r, isCommand) => {
         this.#started.push(r);
         if (this.#cancelled || this.#stopped) return r.signal("SIGKILL");
         if (!isCommand) return;
         this.#command = r;
         for (const what of this.#early.splice(0)) what(r);
         clock = setTimeout(() => {
-          const message = `The command was stopped after ${spell(req.maxMs)}, the longest it may take. Allow more with --max, or max_run_hours in the account's config.`;
+          const message = `The command was stopped after ${spell(maxMs)}, the longest it may take. Allow more with --max, or max_run_hours in the account's config.`;
           this.#stop({ code: "time", message }, "SIGTERM");
           clock = setTimeout(() => r.signal("SIGKILL"), 10_000);
-        }, req.maxMs);
+        }, maxMs);
       });
       last = { t: "exit", ...this.#ran.ended };
     } catch (e) {
@@ -76,13 +92,44 @@ export class Run {
     this.endedAt = performance.now();
   }
 
+  #say = (msg: ToLaptop, bytes?: Uint8Array) =>
+    this.#journal.add(msg, bytes).catch((e) => this.#stop(reasonFor(e), "SIGKILL"));
+  #moved(): void {
+    this.#movedAt = performance.now();
+    this.#warned = false;
+  }
+  /** Closes a shell that somebody has forgotten, `idle` ms after the last key or the last thing it printed. */
+  closeIfQuiet(idle: number): void {
+    if (!this.how.tty || this.over || !this.#command) return;
+    const quiet = performance.now() - this.#movedAt;
+    if (quiet >= idle) {
+      const message = `The shell was closed: nothing was typed or printed for ${spell(idle)}.`;
+      this.#stop({ code: "time", message }, "SIGKILL");
+    } else if (quiet >= idle - times().shellWarn && !this.#warned) {
+      this.#warned = true;
+      const text = `\r\nheatpipe: nothing has happened here for a while. This closes in ${spell(times().shellWarn)}.\r\n`;
+      void this.#say({ t: "out", stream: 1 }, Buffer.from(text));
+    }
+  }
+
   #stop(why: { code: ErrorCode; message: string }, how: "SIGTERM" | "SIGKILL"): void {
     this.#stopped ??= why;
     this.#started.at(-1)?.signal(how);
   }
 
-  get state(): "running" | "waiting" {
+  get state(): "running" | "waiting" | "kept" {
+    if (this.keptAt !== Number.POSITIVE_INFINITY) return "kept";
     return this.over ? "waiting" : "running";
+  }
+  /** The laptop has everything. True if the folder is to stay all the same: it was asked for, and the command failed. */
+  hold(): boolean {
+    if (!this.how.keep || !this.#ran || this.#ran.ended.code === 0) return false;
+    this.keptAt = performance.now();
+    this.#laptop = null;
+    return true;
+  }
+  get enter(): Ran["enter"] | null {
+    return this.state === "kept" ? this.#ran!.enter : null;
   }
   /** Stops the command; what it said and why it ended stay for the laptop. */
   giveUp(): void {
@@ -116,6 +163,7 @@ export class Run {
     else this.#early.push(what);
   }
   stdin(body: Uint8Array): void {
+    this.#moved();
     this.stdinGot += body.length;
     this.#tell(
       (r) =>
@@ -125,6 +173,7 @@ export class Run {
         }),
     );
   }
+  resize = (size: Size) => this.#tell((r) => r.resize(size));
   stdinEnd = () => this.#tell((r) => r.stdinEnd());
   /** To what runs now, be it still the install. */
   signal(name: "SIGINT" | "SIGTERM"): void {
@@ -191,15 +240,45 @@ export class Runs {
   }
 
   /** Knows it at once, with nothing in between: a connection that broke right after this asks for it on the next. */
-  start(id: string, place: Place, req: RunRequest, body: Uint8Array): Run {
+  #add(id: string, project: string, how: Run["how"], work: (dir: string) => Work): Run {
     if (!/^[a-z0-9]{4,12}$/.test(id)) throw new Error(`"${id}" can't be a run's name`);
     if (this.closing) throw new ClosingError();
     if (this.#all.has(id)) throw new Error(`There is a run ${id} already.`);
     const dir = path.join(this.root, id);
     mkdirSync(dir, { recursive: true });
-    const run = new Run(id, place, dir, req, body);
+    const run = new Run(id, project, dir, how, work(dir));
     this.#all.set(id, run);
     return run;
+  }
+  start(id: string, place: Place, req: RunRequest, body: Uint8Array): Run {
+    const { project, store, base } = place;
+    const { maxMs, tty, keep } = req;
+    return this.#add(
+      id,
+      project.key,
+      { maxMs, tty, keep },
+      (dir) => (say, onStart) => runRequest(dir, project, store, base, req, body, say, onStart),
+    );
+  }
+  /** A command in the folder that a failed run left. */
+  look(msg: Extract<ToMachine, { t: "look" }>): Run {
+    const { id, into, argv, env, tty, maxMs } = msg;
+    const kept = this.get(into);
+    const enter = kept?.enter;
+    if (!kept || !enter)
+      throw new Error(
+        `There is no folder of a run ${into} here. One is held for an hour after a run with --keep has failed.`,
+      );
+    return this.#add(id, kept.project, { maxMs, tty, keep: false }, () => async (say, onStart) => {
+      kept.visitors++;
+      try {
+        await say({ t: "started", ms: { apply: 0, verify: 0 } });
+        const ended = await runIn({ ...enter, env: { ...enter.env, ...env }, argv, tty }, say, onStart);
+        return { ended, enter, sendFiles: async () => {} };
+      } finally {
+        kept.visitors--;
+      }
+    });
   }
   get = (id: string): Run | null => this.#all.get(id) ?? null;
   list = (): Run[] => [...this.#all.values()];

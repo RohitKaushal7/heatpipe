@@ -5,6 +5,7 @@ import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { imageCommand } from "./commands/image.ts";
 import { runCommand } from "./commands/run.ts";
+import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 
@@ -17,8 +18,14 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       --raw            leave the machine's own paths in the output
       --allow-large    send more than 50 MB
       --timing         say where the time went
+      --keep           if it fails, hold its folder on the machine for an hour, for heatpipe shell --run
       --max TIME       let it take this long, as 12h or 90m (6 hours, unless the account says otherwise)
       --host HOST      another machine than the account's
+
+  heatpipe shell [--with PATH] [--out PATH] [--cpus N]
+      a terminal on the machine, in an exact copy of the folder you're in. It closes after ten quiet minutes
+  heatpipe shell --run RUN
+      the same in the folder that a failed run with --keep left
 
   heatpipe status [--json]
       the machine, what runs on it, what this month has cost, and anything that needs you
@@ -37,6 +44,7 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
   if (first === "run") return runCommand(args.slice(1));
+  if (first === "shell") return shellCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
   if (first === "image") return imageCommand(args.slice(1));

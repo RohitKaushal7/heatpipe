@@ -71,11 +71,18 @@ export type Machine = Dial & {
 };
 
 /** A machine for a command, for as long as it lives. The daemon is asked for it, and asked again whenever something breaks. */
-export function needMachine(o: Omit<Need, "who"> & { command: string; say(line: string): void }): Machine {
-  const { command, say, ...rest } = o;
+export function needMachine(
+  o: Omit<Need, "who"> & {
+    command: string;
+    say(line: string): void;
+    /** This machine and no other: it has something. */
+    on?: string;
+  },
+): Machine {
+  const { command, say, on, ...rest } = o;
   const need: Need = { ...rest, who: { pid: process.pid, start: processStart(process.pid)!, version: version() } };
   let talk: Talk | null = null;
-  let name = "";
+  let name = on ?? "";
   let run = "";
 
   /** Asks, and passes on what there is to say until the answer. Null if the daemon left meanwhile. */
@@ -96,14 +103,15 @@ export function needMachine(o: Omit<Need, "who"> & { command: string; say(line: 
   return {
     async first() {
       for (let tries = 0; ; tries++) {
-        const got = await ask({ t: "need", ...need });
-        if (got?.t === "refused" || got?.t === "gone") throw new Error(got.message);
+        const got = await ask(on ? { t: "again", machine: on, ...need } : { t: "need", ...need });
+        if (got?.t === "gone") throw new GoneError(got.message);
+        if (got?.t === "refused") throw new Error(got.message);
         if (got?.t !== "machine") continue;
         ({ name } = got);
         try {
           return await openProject(got.socket, need.project);
         } catch (e) {
-          const closing = e instanceof RunnerError && e.code === "closing";
+          const closing = !on && e instanceof RunnerError && e.code === "closing";
           if (!closing && (!(e instanceof LinkLostError) || tries > 20)) throw e;
           await Bun.sleep(100);
         }

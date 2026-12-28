@@ -25,6 +25,8 @@ const TIMES = {
   forget: 24 * HOUR,
   /** How long a failed run's folder is held with --keep. */
   keep: HOUR,
+  /** A shell that is about to be closed says so this long before. */
+  shellWarn: MINUTE,
   /** The separate check is this much more patient than the daemon. */
   grace: 2 * MINUTE,
   maxRun: 6 * HOUR,

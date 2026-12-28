@@ -46,6 +46,8 @@ export type Status = {
   hands: { name: string; up: boolean; use: Use | null }[];
   /** Bases that couldn't be built. */
   broken: { project: string; error: string }[];
+  /** Folders of failed runs that are held for a look, and for how long they have been, in ms. */
+  kept: { id: string; command: string; for: number }[];
   running: RunRow[];
   last: RunRow[];
 };

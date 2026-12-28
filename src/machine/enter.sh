@@ -22,8 +22,16 @@ done
 # git doesn't carry empty folders, and the command may start in one.
 [ -d "/w/$HP_NAME/$HP_CWD" ] || as_hp mkdir -p "/w/$HP_NAME/$HP_CWD"
 cd "/w/$HP_NAME/$HP_CWD"
+[ -z "$HP_AT" ] || cd "$HP_AT" # (the same place, by the laptop's name for it)
 : > "$HP_SCRATCH/entered" # (from here on, an exit code is the command's)
-unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD
+tty=$HP_TTY
+unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD HP_AT HP_TTY
 set +e
-as_hp env --default-signal=INT,TERM "$@"
+if [ -n "$tty" ]; then
+  # A session of its own in here that the terminal belongs to, or a shell couldn't stop and resume what runs in it.
+  chown hp "$(tty)"
+  setsid --ctty --wait setpriv --reuid hp --regid hp --init-groups --no-new-privs -- env --default-signal=INT,TERM "$@"
+else
+  as_hp env --default-signal=INT,TERM "$@"
+fi
 exit $?
