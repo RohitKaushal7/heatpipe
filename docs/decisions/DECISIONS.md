@@ -19,10 +19,15 @@ Crabbox's time goes into checking the full file list over the network on every r
 user's index, stash or branches. The machine works out its own and refuses to start on a mismatch. Folders that aren't git
 repos get a private git store, so there is one mechanism.
 
+Files are taken byte for byte: .gitattributes and autocrlf are switched off for this, or a CRLF file would arrive as LF with a
+matching fingerprint. The price is that the tree can differ from HEAD's in repos that convert. All of it happens in a git dir of
+heatpipe's own that only reads the repo's objects, so the repo's settings and hooks can't change what is sent.
+
 ## D-3: The base is one packed file, and each run gets its own layer
 
 28 Dec 2026, active. A squashfs file with overlay layers: 1.5-2 s from disk where copying the files took 26 s, and a new layer in 8 ms.
-A run can't be changed by later edits or by other runs. An older base is never wrong, only slower.
+A run can't be changed by later edits or by other runs. An older base is never wrong, only slower. A folder that doesn't come out
+right on the base, or a damaged base, is made once more from nothing.
 
 ## D-4: Every run sees the same path
 

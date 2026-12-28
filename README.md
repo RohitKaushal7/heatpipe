@@ -30,8 +30,15 @@ A run's `/tmp` and home start empty every time. If a tool keeps a cache there (t
 
 ## What it never sends
 
-New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Your git
-index, stash and branches are never touched.
+New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Nothing is ever
+written in your `.git`.
+
+Files arrive byte for byte, line endings included. Submodules, Git LFS and content filters aren't supported yet and are refused.
+
+## What comes back
+
+With `--out`, whatever the command made or changed at that path. If you edited one of those files while the command ran, yours
+stays and the run's version is put beside it as `<name>.from-heatpipe`.
 
 ## Working on it
 

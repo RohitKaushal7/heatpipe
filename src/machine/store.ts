@@ -58,10 +58,10 @@ export async function fingerprint(ctx: GitCtx): Promise<string> {
   return git(ctx, ["write-tree"]);
 }
 
-export type View = Pick<Snapshot, "head" | "branch" | "mergeBase">;
+export type View = Pick<Snapshot, "head" | "branch" | "mergeBase" | "mainName">;
 
 /** Gives the folder a .git that answers as the laptop's does: the same HEAD and branch, the same uncommitted changes, and
- * `origin/main` at the merge base, where history is cut. Written by hand: `git init` and friends would be six processes. */
+ * origin's main branch at the merge base, where history is cut. Written by hand: `git init` and friends would be six processes. */
 export async function makeRepoView(store: Store, ctx: GitCtx, view: View): Promise<void> {
   const dir = path.join(ctx.workTree!, ".git");
   const put = async (file: string, text: string) => {
@@ -78,7 +78,7 @@ export async function makeRepoView(store: Store, ctx: GitCtx, view: View): Promi
   await put("HEAD", view.branch || !view.head ? `ref: refs/heads/${view.branch ?? "main"}\n` : `${view.head}\n`);
   if (!view.head) return;
   await put("shallow", (await store.have()).shallow.map((c) => `${c}\n`).join(""));
-  if (view.mergeBase) await put("refs/remotes/origin/main", `${view.mergeBase}\n`);
+  if (view.mergeBase) await put(`refs/remotes/origin/${view.mainName}`, `${view.mergeBase}\n`);
   if (view.branch) await put(`refs/heads/${view.branch}`, `${view.head}\n`);
   // Reading HEAD into the index this way keeps the files' saved times, so the first `git status` has nothing to re-read.
   const own: GitCtx = { gitDir: dir, workTree: ctx.workTree, machine: true, index: ctx.index };

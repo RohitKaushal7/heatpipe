@@ -187,3 +187,61 @@ test("mistakes in how it's called are explained, with exit code 125", async () =
     expect(r.stderr).toContain(want);
   }
 });
+
+// From here: what the first review found.
+
+test("Ctrl-C in a terminal, which reaches every process in the group, still lets the command clean up", async () => {
+  const dir = path.join(scratch, "group");
+  await write(dir, { "a.txt": "a\n" });
+  const script = "trap 'echo saved > out.txt; echo bye; exit 9' INT; echo ready; sleep 3066 & wait";
+  const proc = Bun.spawn(["bun", CLI, "run", "--out", "out.txt", "--", "sh", "-c", script], {
+    cwd: dir,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: true,
+  });
+  let text = "";
+  for await (const chunk of proc.stdout) {
+    text += Buffer.from(chunk).toString();
+    if (text === "ready\n") process.kill(-proc.pid, "SIGINT");
+  }
+  expect([text, await proc.exited]).toEqual(["ready\nbye\n", 9]);
+  expect(await Bun.file(path.join(dir, "out.txt")).text()).toBe("saved\n");
+});
+
+test("--out . leaves the repo's own .git and newer edits alone", async () => {
+  const dir = await repo({ "a.txt": "a\n", "notes.md": "old\n" });
+  const head = sh(dir, "git", "rev-parse", "HEAD");
+  const running = heatpipe(dir, [
+    "run",
+    "--out",
+    ".",
+    "--",
+    "sh",
+    "-c",
+    "sleep 1; echo made > made.txt; echo from-run >> notes.md",
+  ]);
+  await Bun.sleep(900);
+  await write(dir, { "notes.md": "my newer words\n", "a.txt": "edited meanwhile\n" });
+  const r = await running;
+  expect(r.code).toBe(0);
+  expect(r.stderr).toContain("notes.md");
+  expect(await Bun.file(path.join(dir, "made.txt")).text()).toBe("made\n");
+  expect(await Bun.file(path.join(dir, "notes.md")).text()).toBe("my newer words\n");
+  expect(await Bun.file(path.join(dir, "a.txt")).text()).toBe("edited meanwhile\n");
+  expect([sh(dir, "git", "rev-parse", "HEAD"), sh(dir, "git", "config", "remote.origin.url")]).toEqual([
+    head,
+    "git@github.com:acme/app.git",
+  ]);
+});
+
+test("--with a project's folder honours that project's excludes", async () => {
+  const dir = path.join(scratch, "user");
+  await write(dir, { "a.txt": "a\n" });
+  const other = await repo({ "tools/x.js": "x\n" });
+  await write(other, { "dump.json": "private\n", "tools/y.js": "y\n" });
+  const r = await heatpipe(dir, ["run", "--with", other, "--", "sh", "-c", `ls ${other} ${other}/tools`]);
+  expect(r.stdout).toContain("y.js");
+  expect(r.stdout).not.toContain("dump.json");
+});

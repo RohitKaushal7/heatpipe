@@ -16,6 +16,8 @@ export type Snapshot = {
   head: string | null;
   branch: string | null;
   mergeBase: string | null;
+  /** The main branch's name, "main" when the repo doesn't say. */
+  mainName: string;
   isRepo: boolean;
   /** New files that aren't sent: likely secrets, the project's excludes, nested repos. */
   leftOut: string[];
@@ -131,18 +133,29 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
     const theirs: GitCtx | null = repo && { gitDir: repo.gitDir };
     const commitOf = (ref: string) =>
       theirs ? gitMaybe(theirs, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]) : null;
-    const mainOf = async () => (await commitOf("refs/remotes/origin/HEAD")) ?? commitOf("refs/remotes/origin/main");
+    // origin/HEAD says which branch is the main one, "main" or an older repo's "master".
+    const said = theirs && !o.mainRef && (await gitMaybe(theirs, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]));
+    const mainRef = o.mainRef ?? (said || "refs/remotes/origin/main");
     const [tree, head, branch, main] = await Promise.all([
       git(ctx, ["write-tree"]),
       commitOf("HEAD"),
       theirs && gitMaybe(theirs, ["symbolic-ref", "-q", "--short", "HEAD"]),
-      o.mainRef ? commitOf(o.mainRef) : mainOf(),
+      commitOf(mainRef),
     ]);
     const mergeBase = theirs && head && main ? await gitMaybe(theirs, ["merge-base", head, main]) : null;
     const commit = await git(ctx, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", "heatpipe snapshot"]);
     await rename(index, kept);
     const own = { root, cwd: path.relative(root, real), isRepo: repo !== null, leftOut: leftOut.sort(), ignoreText };
-    return { ...own, tree, commit, head, branch, mergeBase, ctx: { ...ctx, index: kept } };
+    return {
+      ...own,
+      mainName: mainRef.replace("refs/remotes/origin/", ""),
+      tree,
+      commit,
+      head,
+      branch,
+      mergeBase,
+      ctx: { ...ctx, index: kept },
+    };
   } finally {
     await rm(index, { force: true });
   }

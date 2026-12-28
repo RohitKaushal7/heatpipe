@@ -121,15 +121,6 @@ function accountFor(place: Place, accounts: Account[], configDir: string): Accou
   );
 }
 
-/** Throws unless this folder may go to the same machine. */
-export async function allowedOn(account: Account, dir: string, configDir: string): Promise<void> {
-  const other = accountFor(await placeOf(dir), await readAccounts(configDir), configDir);
-  if (other.name !== account.name)
-    throw new NoAccountError(
-      `${dir} belongs on [accounts.${other.name}], not on [accounts.${account.name}] with the rest.`,
-    );
-}
-
 function readProject(t: Table, where: string, name: string): ProjectConfig {
   const r = reader(t, where, ["repo", "name", "exclude", "env", "branch", "base"]);
   let base: BaseSpec | null = null;
@@ -175,4 +166,14 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
     .digest("hex")
     .slice(0, 8);
   return { key: `${project.name}-${id}`, account, project, origin: place.origin };
+}
+
+/** What a folder sent along must leave out by its own project's settings. Throws unless it may go to the same machine. */
+export async function allowedOn(account: Account, dir: string, configDir: string): Promise<string[]> {
+  const its = await resolveProject(dir, configDir);
+  if (its.account.name !== account.name)
+    throw new NoAccountError(
+      `${dir} belongs on [accounts.${its.account.name}], not on [accounts.${account.name}] with the rest.`,
+    );
+  return its.project.exclude;
 }

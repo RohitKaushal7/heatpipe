@@ -60,7 +60,9 @@ export async function connect(
 }
 
 async function open(cmd: string[]): Promise<Connection | { code: number; stderr: string }> {
-  const proc = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  // In a session of its own: Ctrl-C in a terminal goes to every process there, and would cut the line to the command before it
+  // could clean up. We pass it on ourselves. When heatpipe ends, so does ssh, since its stdin closes.
+  const proc = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
   const stderr = new Response(proc.stderr).text();
   const frames = readFrames(proc.stdout);
   const first = await frames.next().catch(async (e) => {

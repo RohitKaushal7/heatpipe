@@ -1,6 +1,6 @@
-import { chown, copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
+import { chown, copyFile, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { GitCtx } from "../shared/git.ts";
+import { type GitCtx, gitList } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, SentFolder } from "../shared/protocol.ts";
 import { mountBase, savedIndex } from "./base.ts";
@@ -12,7 +12,13 @@ const RUNS = path.join(HOME, "runs");
 
 export class MismatchError extends Error {}
 
-export type Layer = { root: string; ms: { apply: number; verify: number } };
+export type Layer = {
+  root: string;
+  ctx: GitCtx;
+  /** The base under it. None if the folder doesn't fit on it. */
+  base: BaseInfo | null;
+  ms: { apply: number; verify: number };
+};
 
 /** A folder for one run and everything in it. Named by this process, so that the next one can tell what a killed one left. */
 export async function makeRunDir(): Promise<string> {
@@ -42,31 +48,51 @@ export async function sweepRuns(): Promise<void> {
   }
 }
 
-/** The laptop's folder in a layer of its own, checked. Tried twice; a command must never start in a copy that differs. */
+/** The laptop's folder in a layer of its own, checked. If it doesn't come out right on the base (a branch may ignore other
+ * files than main does), it is made once more from nothing. A command must never start in a copy that differs. */
 export async function openLayer(
   p: ProjectDirs,
   store: Store,
   sent: SentFolder,
-  base: BaseInfo | null,
+  wanted: BaseInfo | null,
   dir: string,
 ): Promise<Layer> {
-  let got = "";
-  for (const attempt of [1, 2]) {
-    const at = path.join(dir, `${attempt}`);
+  let differs = "";
+  for (const base of wanted ? [wanted, null] : [null]) {
+    const at = path.join(dir, base ? "on-base" : "from-nothing");
     const start = performance.now();
     const ctx = await fill(p, store, sent, base, at);
     const applied = performance.now();
-    got = await fingerprint(ctx);
-    if (got !== sent.tree) continue;
+    const got = await fingerprint(ctx);
+    if (got !== sent.tree) {
+      const files = await gitList(ctx, ["diff-tree", "-r", "-z", "--name-only", sent.tree, got]);
+      differs = `${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
+      continue;
+    }
     if (sent.isRepo) {
       await makeRepoView(store, ctx, sent);
       await run(["chown", "-R", "hp:hp", path.join(ctx.workTree!, ".git")]);
     }
-    return { root: ctx.workTree!, ms: { apply: applied - start, verify: performance.now() - applied } };
+    return { root: ctx.workTree!, ctx, base, ms: { apply: applied - start, verify: performance.now() - applied } };
   }
   throw new MismatchError(
-    `The machine's copy of ${sent.laptopPath} isn't what's on your laptop (${got.slice(0, 12)}, not ${sent.tree.slice(0, 12)}), so the command didn't start.`,
+    `The machine's copy of ${sent.laptopPath} isn't what's on your laptop, so the command didn't start. Different: ${differs}`,
   );
+}
+
+/** Which of the sent files the command left as they were. */
+export async function untouched(layer: Layer): Promise<Set<string>> {
+  // Whole seconds can't tell a file sent just now from one changed right after. With an index that looks older than all of
+  // them, git compares those few by content.
+  const before = Math.floor(Date.now() / 1000) - 7 * 24 * 3600;
+  await utimes(layer.ctx.index!, before, before);
+  const [all, changed] = await Promise.all([
+    gitList(layer.ctx, ["ls-files", "-z"]),
+    gitList(layer.ctx, ["diff-files", "--name-only", "-z"]),
+  ]);
+  const same = new Set(all);
+  for (const f of changed) same.delete(f);
+  return same;
 }
 
 async function fill(

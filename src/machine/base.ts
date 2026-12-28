@@ -5,7 +5,8 @@ import { type GitCtx, git, gitList } from "../shared/git.ts";
 import { ProcError, run } from "../shared/proc.ts";
 import type { BaseInfo, BaseRequest, BaseSpec } from "../shared/protocol.ts";
 import type { ProjectDirs } from "./dirs.ts";
-import { enterCommand, HP, makeScratch } from "./enter.ts";
+import { HP, makeScratch } from "./enter.ts";
+import { type Running, startCommand } from "./exec.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
 
 /** The archive didn't come, or isn't the tree the laptop has: it can still send the files itself. */
@@ -30,10 +31,13 @@ export async function mountBase(p: ProjectDirs, id: string): Promise<string> {
 
 export const savedIndex = (p: ProjectDirs, id: string) => path.join(p.dir, "bases", `${id}.index`);
 
+/** By its path, never by its place in the list: someone may add a folder at the top. */
+const keptName = (to: string) => `${to.replace(/[^\w.-]+/g, "-").slice(-40)}-${Bun.hash(to).toString(16).slice(0, 8)}`;
+
 /** Kept folders as mounts: this base's copy on the machine, and where a run finds it. */
 export async function keptMounts(p: ProjectDirs, id: string, spec: BaseSpec): Promise<[string, string][]> {
-  const mounts = spec.kept.map((to, i): [string, string] => [
-    path.join(p.dir, "kept", id, `${i}`),
+  const mounts = spec.kept.map((to): [string, string] => [
+    path.join(p.dir, "kept", id, keptName(to)),
     to.startsWith("~/") ? path.join("/home/hp", to.slice(2)) : path.resolve("/w", p.name, to),
   ]);
   for (const [from] of mounts) {
@@ -48,6 +52,7 @@ export async function buildBase(
   req: BaseRequest,
   body: Uint8Array,
   log: (line: string) => void,
+  onStart: (r: Running) => void,
 ): Promise<BaseInfo> {
   const work = path.join(p.dir, `building-${crypto.randomUUID().slice(0, 8)}`);
   const root = path.join(work, "root");
@@ -75,7 +80,7 @@ export async function buildBase(
     const bases = path.join(p.dir, "bases");
     const packed = path.join(bases, `${id}.sqfs`);
     if (!(await Bun.file(`${bases}/${id}.json`).exists())) {
-      await prepare(p, store, ctx, req, id, work, log);
+      await prepare(p, store, ctx, req, id, work, log, onStart);
       await mkdir(bases, { recursive: true });
       const quiet = ["-comp", "lz4", "-noappend", "-no-progress", "-quiet"];
       await run(["mksquashfs", root, `${work}/base.sqfs`, ...quiet]);
@@ -101,7 +106,8 @@ export async function buildBase(
 }
 
 async function fetchArchive(url: string, root: string): Promise<void> {
-  const get = 'set -o pipefail; curl -fsSL --retry 2 "$0" | tar -xz --strip-components=1 --no-same-owner -C "$1"';
+  const get =
+    'set -o pipefail; curl -fsSL --retry 2 --connect-timeout 10 --max-time 600 "$0" | tar -xz --strip-components=1 --no-same-owner -C "$1"';
   await run(["bash", "-c", get, url, root]).catch((e) => {
     throw new ArchiveError(`the archive didn't arrive: ${e instanceof ProcError ? e.stderr.trim() : e}`);
   });
@@ -116,9 +122,10 @@ async function prepare(
   id: string,
   work: string,
   log: (line: string) => void,
+  onStart: (r: Running) => void,
 ): Promise<void> {
   const root = ctx.workTree!;
-  await makeRepoView(store, ctx, { head: req.commit, branch: "main", mergeBase: req.commit });
+  await makeRepoView(store, ctx, { head: req.commit, branch: "main", mergeBase: req.commit, mainName: "main" });
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });
@@ -126,17 +133,23 @@ async function prepare(
   for (const [what, command] of [["install", req.spec.install] as const, ["warm-up", req.spec.warm] as const]) {
     if (!command) continue;
     log(`${what}: ${command}`);
-    const e = enterCommand({
-      root,
-      name: p.name,
-      cwd: "",
-      scratch: path.join(work, "scratch"),
-      mounts,
-      env: {},
-      argv: ["bash", "-c", command],
-    });
-    const last = await stream(e, log);
-    if (last) throw new Error(`the ${what} failed (exit ${last.code}):\n${last.lines.join("\n")}`);
+    const lines = lineByLine(log);
+    const running = startCommand(
+      {
+        root,
+        name: p.name,
+        cwd: "",
+        scratch: path.join(work, "scratch"),
+        mounts,
+        env: {},
+        argv: ["bash", "-c", command],
+      },
+      async (_, bytes) => lines.push(bytes),
+    );
+    running.stdinEnd();
+    onStart(running);
+    const { code } = await running.done;
+    if (code !== 0) throw new Error(`the ${what} failed (exit ${code}):\n${lines.last().join("\n")}`);
   }
 
   await rm(path.join(root, ".git"), { recursive: true, force: true });
@@ -155,31 +168,23 @@ async function prepare(
   await run(["chown", "-R", "hp:hp", root]);
 }
 
-/** Runs a command, passing its lines on. Null when it went well, otherwise its code and last lines. */
-async function stream(
-  e: { cmd: string[]; env: Record<string, string> },
-  log: (line: string) => void,
-): Promise<{ code: number; lines: string[] } | null> {
-  const proc = Bun.spawn(["sh", "-c", 'exec "$@" 2>&1', "sh", ...e.cmd], {
-    env: e.env,
-    stdin: "ignore",
-    stdout: "pipe",
-  });
-  const lines: string[] = [];
-  let rest = "";
+/** Passes output on a line at a time, and remembers the last ones. */
+function lineByLine(log: (line: string) => void) {
+  const kept: string[] = [];
   const decoder = new TextDecoder();
-  for await (const chunk of proc.stdout) {
-    const parts = (rest + decoder.decode(chunk, { stream: true })).split("\n");
-    rest = parts.pop()!;
-    for (const line of parts) {
-      log(line);
-      lines.push(line);
-      if (lines.length > 40) lines.shift();
-    }
-  }
-  if (rest) lines.push(rest);
-  const code = await proc.exited;
-  return code === 0 ? null : { code, lines };
+  let rest = "";
+  return {
+    push(bytes: Uint8Array) {
+      const parts = (rest + decoder.decode(bytes, { stream: true })).split("\n");
+      rest = parts.pop()!;
+      for (const line of parts) {
+        log(line);
+        kept.push(line);
+        if (kept.length > 40) kept.shift();
+      }
+    },
+    last: () => (rest ? [...kept, rest] : kept),
+  };
 }
 
 /** Deletes what git ignores, but for the named packages, also when they sit inside an ignored folder. */

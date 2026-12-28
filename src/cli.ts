@@ -92,13 +92,13 @@ const open = (p: Resolved, host?: string): Promise<Connection> =>
 async function runCommand(args: string[]): Promise<number> {
   const o = parseRun(args);
   const start = performance.now();
+  const began = Date.now();
   const cwd = process.cwd();
   const p = await resolveProject(cwd, configDir());
   const withs = await Promise.all(
     o.with.map(async (w) => {
       const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: there is no such folder`));
-      await allowedOn(p.account, dir, configDir());
-      return dir;
+      return { dir, exclude: await allowedOn(p.account, dir, configDir()) };
     }),
   );
   const maxBytes = o.allowLarge ? Number.POSITIVE_INFINITY : undefined;
@@ -119,7 +119,7 @@ async function runCommand(args: string[]): Promise<number> {
         mainRef: `refs/remotes/origin/${p.project.branch}`,
         maxBytes,
       }),
-      ...withs.map((w) => takeSnapshot(w, { stateRoot: stateRoot(), plain: true, maxBytes })),
+      ...withs.map((w) => takeSnapshot(w.dir, { stateRoot: stateRoot(), exclude: w.exclude, plain: true, maxBytes })),
     ]),
   ).catch(async (e) => {
     await opening.then((c) => c.close()).catch(() => {});
@@ -137,7 +137,7 @@ async function runCommand(args: string[]): Promise<number> {
     const rewrite = [1, 2].map(() => (o.raw ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
     const out = o.out.map((f) => path.resolve(cwd, f));
-    const put = receiver(out);
+    const back = receiver(out, snapshots, began);
     const env = Object.fromEntries(
       p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])),
     );
@@ -160,7 +160,7 @@ async function runCommand(args: string[]): Promise<number> {
         log: (line) => say(`heatpipe: ${line}`),
         async file(f) {
           if (f.kind === "missing") say(`heatpipe: ${f.path} wasn't there when the command ended`);
-          else await put(f);
+          else await back.put(f);
         },
         stdin: Bun.stdin.stream(),
       },
@@ -171,8 +171,9 @@ async function runCommand(args: string[]): Promise<number> {
       job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
     });
     process.on("SIGTERM", () => job.signal("SIGTERM"));
-    const { code, ms } = await job.done;
+    const { code, ms } = await job.done.finally(back.drop);
     for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
+    for (const n of back.notes) say(`heatpipe: ${n}`);
     if (o.timing) {
       const parts = {
         ...took,

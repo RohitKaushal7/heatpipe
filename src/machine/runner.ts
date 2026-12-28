@@ -53,7 +53,7 @@ async function serve(args: string[]): Promise<void> {
       }
       const whole = parts.length > 0 ? Buffer.concat([...parts, body]) : body;
       parts = [];
-      if (msg.t === "stdin") tell((r) => r.stdin(body));
+      if (msg.t === "stdin") tell((r) => void r.stdin(body).then(() => send({ t: "stdinOk", bytes: body.length })));
       else if (msg.t === "stdinEnd") tell((r) => r.stdinEnd());
       else if (msg.t === "signal") {
         if (started.length > 0) started.at(-1)!.signal(msg.name);
@@ -67,7 +67,14 @@ async function serve(args: string[]): Promise<void> {
           }),
         );
       else if (msg.t === "buildBase")
-        job = buildBase(project, store, msg.req, whole, (line) => void send({ t: "log", line })).then(
+        job = buildBase(
+          project,
+          store,
+          msg.req,
+          whole,
+          (line) => void send({ t: "log", line }),
+          (r) => onStart(r, false),
+        ).then(
           (info) => send({ t: "base", info }),
           (e) => send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),
         );

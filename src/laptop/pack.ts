@@ -1,4 +1,4 @@
-import { type GitCtx, git, gitBytes } from "../shared/git.ts";
+import { type GitCtx, git, gitBytes, gitList } from "../shared/git.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 /** What a machine says it holds: commits with everything under them, and where its history is cut off. */
@@ -58,19 +58,38 @@ export async function packCommit(ctx: GitCtx, commit: string, o: { cutAt: string
 }
 
 export async function makePack(s: Snapshot, have: Have, o: { maxBytes?: number } = {}): Promise<Pack> {
-  const pack = await packCommit(s.ctx, s.commit, { cutAt: s.mergeBase ?? s.head, have });
-  if (pack.bytes.length > (o.maxBytes ?? MAX_SEND)) throw new LargePackError(pack.bytes.length, await sizes(s, have));
-  return pack;
+  await refuseLarge(s, have, o.maxBytes ?? MAX_SEND);
+  return packCommit(s.ctx, s.commit, { cutAt: s.mergeBase ?? s.head, have });
 }
 
-/** The snapshot's files that the machine's newest copy doesn't have as they are, with their sizes. */
-async function sizes(s: Snapshot, have: Have): Promise<{ path: string; bytes: number }[]> {
-  const list = async (tree: string) =>
-    (await git(s.ctx, ["ls-tree", "-r", "-l", "-z", tree]))
-      .split("\0")
-      .filter(Boolean)
-      .map((l) => ({ blob: l.split(/\s+/)[2]!, bytes: Number(l.split(/\s+/)[3]), path: l.slice(l.indexOf("\t") + 1) }));
-  const [from] = await known(s.ctx, have.commits);
-  const held = new Set(from ? (await list(from)).map((f) => f.blob) : []);
-  return (await list(s.tree)).filter((f) => !held.has(f.blob)).map(({ path, bytes }) => ({ path, bytes }));
+/** Adds up what the machine lacks from the sizes git already knows, compressed as they'd be sent. Packing first would take all
+ * of it into memory. */
+async function refuseLarge(s: Snapshot, have: Have, max: number): Promise<void> {
+  if (max === Number.POSITIVE_INFINITY || have.commits.includes(s.commit)) return;
+  const held = await known(s.ctx, have.commits);
+  let files = await sizes(s, held.slice(0, 1));
+  if (sum(files) > max && held.length > 1) files = await sizes(s, held);
+  if (sum(files) > max) throw new LargePackError(sum(files), files);
+}
+const sum = (files: { bytes: number }[]) => files.reduce((n, f) => n + f.bytes, 0);
+
+/** The snapshot's files whose contents aren't in any of these commits. */
+async function sizes(s: Snapshot, commits: string[]): Promise<{ path: string; bytes: number }[]> {
+  const lines = async (...ask: string[]) => gitList(s.ctx, ask);
+  const files = new Map<string, string>(); // content's id -> a path that has it
+  if (commits.length === 1) {
+    const [from] = commits; // the usual case, and quick: only what differs
+    const changes = await lines("diff-tree", "-r", "-z", "--raw", "--no-renames", from!, s.commit);
+    for (let i = 0; i + 1 < changes.length; i += 2) files.set(changes[i]!.split(" ")[3]!, changes[i + 1]!);
+  } else {
+    const list = async (c: string) =>
+      (await lines("ls-tree", "-r", "-z", c)).map((l) => [l.split(/\s/)[2]!, l.slice(l.indexOf("\t") + 1)] as const);
+    for (const [id, file] of await list(s.commit)) files.set(id, file);
+    for (const c of commits) for (const [id] of await list(c)) files.delete(id);
+  }
+  files.delete("0".repeat(40)); // (a file that went away)
+  if (files.size === 0) return [];
+  const asked = `${[...files.keys()].join("\n")}\n`;
+  const known = await git(s.ctx, ["cat-file", "--batch-check=%(objectname) %(objectsize:disk)"], asked);
+  return known.split("\n").map((l) => ({ path: files.get(l.split(" ")[0]!)!, bytes: Number(l.split(" ")[1]) }));
 }

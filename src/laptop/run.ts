@@ -15,7 +15,14 @@ export type RunOn = {
   depsKey: string | null;
   maxBytes?: number;
 };
-export type Returned = { path: string; kind: "file" | "link" | "missing"; mode: number; bytes: Uint8Array };
+/** Something that comes back, or a piece of it: a large file arrives in several, the last without `more`. */
+export type Returned = {
+  path: string;
+  kind: "file" | "link" | "missing";
+  mode: number;
+  bytes: Uint8Array;
+  more?: boolean;
+};
 export type RunIo = {
   out(stream: 1 | 2, bytes: Uint8Array): void | Promise<void>;
   log(line: string): void;
@@ -36,7 +43,7 @@ export function runOn(
     const have = c.hello.have;
     const packs = await Promise.all([r.snapshot, ...r.withs].map((s) => makePack(s, have, { maxBytes: r.maxBytes })));
     const folders = [r.snapshot, ...r.withs].map((s, i): SentFolder => {
-      const { tree, commit, head, branch, mergeBase, isRepo, ignoreText, root } = s;
+      const { tree, commit, head, branch, mergeBase, isRepo, mainName, ignoreText, root } = s;
       const { bytes, shallow } = packs[i]!;
       return {
         tree,
@@ -45,6 +52,7 @@ export function runOn(
         branch,
         mergeBase,
         isRepo,
+        mainName,
         ignoreText,
         laptopPath: root,
         shallow,
@@ -66,20 +74,18 @@ export function runOn(
     const body = Buffer.concat(packs.map((p) => p.bytes));
     c.send({ t: "run", req }, body);
     const sent = performance.now();
-    if (io.stdin) void passStdin(c, io.stdin, () => ended);
+    let taken: (bytes: number) => void = () => {};
+    if (io.stdin) taken = passStdin(c, io.stdin, () => ended);
     else c.send({ t: "stdinEnd" });
 
     let started = { at: sent, apply: 0, verify: 0 };
-    let parts: Uint8Array[] = [];
     for await (const { msg, body } of c.messages()) {
       if (msg.t === "out") await io.out(msg.stream, body);
       else if (msg.t === "log") io.log(msg.line);
       else if (msg.t === "started") started = { at: performance.now(), ...msg.ms };
+      else if (msg.t === "stdinOk") taken(msg.bytes);
       else if (msg.t === "file") {
-        parts.push(body);
-        if (msg.more) continue;
-        await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: Buffer.concat(parts) });
-        parts = [];
+        await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: body, more: msg.more });
       } else if (msg.t === "error") throw new Error(msg.message);
       else if (msg.t === "exit") {
         const { apply, verify } = started;
@@ -105,10 +111,31 @@ export function runOn(
   return { done, signal: (name) => void (ended || c.send({ t: "signal", name })) };
 }
 
-async function passStdin(c: Connection, from: ReadableStream<Uint8Array>, ended: () => boolean): Promise<void> {
-  for await (const chunk of from) {
-    if (ended()) return;
-    c.send({ t: "stdin" }, chunk);
-  }
-  if (!ended()) c.send({ t: "stdinEnd" });
+/** How far stdin may run ahead of the command, so that a command that doesn't read can't fill the memory on either side. */
+const AHEAD = 4_000_000;
+const PIECE = 256 * 1024;
+
+/** Passes stdin on. The answer is told whenever the machine says how much the command has taken. */
+function passStdin(c: Connection, from: ReadableStream<Uint8Array>, ended: () => boolean): (bytes: number) => void {
+  let ahead = 0;
+  let wake: () => void = () => {};
+  void (async () => {
+    for await (const chunk of from) {
+      for (let at = 0; at < chunk.length; at += PIECE) {
+        while (ahead >= AHEAD)
+          await new Promise<void>((go) => {
+            wake = go;
+          });
+        if (ended()) return;
+        const piece = chunk.subarray(at, at + PIECE);
+        ahead += piece.length;
+        c.send({ t: "stdin" }, piece);
+      }
+    }
+    if (!ended()) c.send({ t: "stdinEnd" });
+  })();
+  return (bytes) => {
+    ahead -= bytes;
+    wake();
+  };
 }

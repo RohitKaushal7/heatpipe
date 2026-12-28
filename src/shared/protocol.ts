@@ -19,6 +19,8 @@ export type BaseRequest = {
 /** A folder as the laptop sees it. `packBytes` is its share of the request's body. */
 export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | "mergeBase" | "ignoreText"> & {
   isRepo: boolean;
+  /** The main branch's name, for origin/<name>. */
+  mainName: string;
   /** Its path on the laptop, where the command can also find it. */
   laptopPath: string;
   shallow: string[];
@@ -48,6 +50,8 @@ export type ToLaptop =
   | { t: "out"; stream: 1 | 2 }
   /** Something to bring back. A file's body may come in several frames, the last without `more`. */
   | { t: "file"; path: string; kind: "file" | "link" | "missing"; mode: number; more?: boolean }
+  /** The command took this much more of its stdin. The laptop stays only a little ahead of it. */
+  | { t: "stdinOk"; bytes: number }
   | { t: "exit"; code: number; signal: string | null; ms: number }
   | { t: "error"; code: ErrorCode; message: string };
 export type ToMachine =

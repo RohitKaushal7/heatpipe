@@ -19,7 +19,10 @@ while [ "$mounts" -gt 0 ]; do
   mounts=$((mounts - 1))
 done
 
+# git doesn't carry empty folders, and the command may start in one.
+[ -d "/w/$HP_NAME/$HP_CWD" ] || as_hp mkdir -p "/w/$HP_NAME/$HP_CWD"
 cd "/w/$HP_NAME/$HP_CWD"
+: > "$HP_SCRATCH/entered" # (from here on, an exit code is the command's)
 unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD
 set +e
 as_hp env --default-signal=INT,TERM "$@"

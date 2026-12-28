@@ -178,3 +178,15 @@ test("a large change to a tracked file stops too, and can be allowed", async () 
     (await makePack(s, { commits: [], shallow: [] }, { maxBytes: Number.POSITIVE_INFINITY })).bytes.length,
   ).toBeGreaterThan(50_000);
 });
+
+test("a large file is refused by its size, before it is packed", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const bytes = Buffer.concat(Array.from({ length: 80 }, () => crypto.getRandomValues(new Uint8Array(65_536))));
+  await Bun.write(path.join(dir, "data.bin"), Buffer.concat(Array.from({ length: 20 }, () => bytes))); // 105 MB
+  sh(dir, "git", "add", "data.bin"); // tracked, so only the pack's own check stands in the way
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const start = performance.now();
+  const e = await makePack(s, { commits: [], shallow: [] }).catch((e) => e);
+  expect(e).toBeInstanceOf(LargePackError);
+  expect(performance.now() - start).toBeLessThan(500);
+});

@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { symlink } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { requestBase } from "../../src/laptop/base.ts";
 import { type Connection, connect } from "../../src/laptop/connect.ts";
@@ -22,13 +22,14 @@ type Project = ReturnType<typeof newProject>;
 type Extra = Partial<Omit<RunOn, "snapshot" | "withs">> & {
   withs?: string[];
   stdin?: string | null;
+  stream?: ReadableStream<Uint8Array>;
   during?: (c: Connection, signal: (n: "SIGINT" | "SIGTERM") => void) => void;
 };
 async function go(project: Project, dir: string, argv: string[], o: Extra = {}) {
   const c = await connect(m.host, project, m);
   const got = { stdout: "", stderr: "", log: [] as string[], files: {} as Record<string, string> };
   try {
-    const { withs, stdin, during, ...rest } = o;
+    const { withs, stdin, stream, during, ...rest } = o;
     const snapshot = await takeSnapshot(dir, { stateRoot });
     const run = runOn(
       c,
@@ -48,9 +49,10 @@ async function go(project: Project, dir: string, argv: string[], o: Extra = {}) 
         },
         log: (l) => void got.log.push(l),
         file(f) {
-          got.files[f.path] = f.kind === "missing" ? "(missing)" : Buffer.from(f.bytes).toString();
+          got.files[f.path] =
+            f.kind === "missing" ? "(missing)" : (got.files[f.path] ?? "") + Buffer.from(f.bytes).toString();
         },
-        stdin: stdin ? new Response(stdin).body! : null,
+        stdin: stream ?? (stdin ? new Response(stdin).body! : null),
       },
     );
     during?.(c, run.signal);
@@ -99,19 +101,28 @@ test("runs the folder as edited, not the base", async () => {
   expect(r).toMatchObject({ code: 0, stdout: "edited\nn\n1\n", stderr: "", log: [] });
 });
 
-test("a copy that isn't what the laptop has never starts the command", async () => {
+test("a copy that can't be made right never starts the command, and the difference is named", async () => {
+  const dir = await tempDir({ "a.txt": "a\n" });
+  await m.sh("mkdir -p /var/lib/heatpipe/empty && touch /var/lib/heatpipe/empty/stray.txt"); // so every new folder has it
+  try {
+    const run = go(newProject(), dir, ["sh", "-c", "echo x > /w/app/ran; echo ran"], { out: [`${dir}/ran`] });
+    const e = await run.catch((e) => e);
+    expect(e.message).toContain("isn't what's on your laptop");
+    expect(e.message).toContain("stray.txt");
+  } finally {
+    await m.sh("rm /var/lib/heatpipe/empty/stray.txt");
+  }
+});
+
+test("a damaged base is noticed, and the run starts from nothing instead", async () => {
   const p = await projectWithBase();
-  // A base whose file isn't what its index says, as a damaged disk would leave it.
   await m.sh(
     `cd /var/lib/heatpipe/projects/${p.project.key}/bases && umount /run/heatpipe/bases/${p.project.key}/${p.info.id} && ` +
       `rm -rf /tmp/x && unsquashfs -q -d /tmp/x ${p.info.id}.sqfs >/dev/null && echo damaged-longer > /tmp/x/sub/s.txt && ` +
       `mksquashfs /tmp/x ${p.info.id}.sqfs -comp lz4 -noappend -quiet -no-progress >/dev/null && rm -rf /tmp/x`,
   );
-  const e = await go(p.project, p.dir, ["touch", "/tmp/kept/ran"], { spec: SPEC, depsKey: p.info.depsKey }).catch(
-    (e) => e,
-  );
-  expect(e.message).toContain("isn't what's on your laptop");
-  expect(await m.sh(`ls /var/lib/heatpipe/projects/${p.project.key}/kept/*/*/`)).toBe("w"); // (a run would have left "ran")
+  const r = await go(p.project, p.dir, ["cat", "sub/s.txt"], { spec: SPEC, depsKey: p.info.depsKey });
+  expect(r).toMatchObject({ code: 0, stdout: "s\n" });
 });
 
 test("git gives the laptop's answers", async () => {
@@ -307,4 +318,103 @@ test("environment: only what was asked for", async () => {
   expect(r.stdout).toContain("HOME=/home/hp\n");
   expect(r.stdout).not.toContain("HP_");
   expect(r.stdout).not.toContain("SSH_");
+});
+
+// From here: what the first review found.
+
+test("--out of the whole folder brings back what the command made or changed, and never .git", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "docs/b.md": "b\n", "c.txt": "123\n" });
+  const r = await go(
+    newProject(),
+    dir,
+    lines("echo changed > docs/b.md", "echo new > made", "echo 456 > c.txt", "git status >/dev/null"),
+    { out: [dir] },
+  );
+  expect(r.files).toEqual({ [`${dir}/docs/b.md`]: "changed\n", [`${dir}/made`]: "new\n", [`${dir}/c.txt`]: "456\n" });
+});
+
+test("a folder sent along from inside the project is where the command looks for it", async () => {
+  const dir = await tempRepo({ ".gitignore": "assets/\n", "a.txt": "a\n" });
+  await write(dir, { "assets/logo.svg": "logo\n", "assets/more/x": "x\n" });
+  const r = await go(newProject(), dir, lines("cat assets/logo.svg", `cat ${dir}/assets/more/x`), {
+    withs: [`${dir}/assets`],
+  });
+  expect(r.stdout).toBe("logo\nx\n");
+});
+
+test("kept folders stay themselves when the list changes", async () => {
+  const p = await projectWithBase();
+  const spec = { ...SPEC, kept: ["/tmp/first", ...SPEC.kept] };
+  const r = await go(p.project, p.dir, lines("ls /tmp/first | wc -l", "cat /tmp/kept/w"), {
+    spec,
+    depsKey: p.info.depsKey,
+  });
+  expect(r.stdout).toBe("0\nwarm\n");
+});
+
+test("a base build ends when the laptop goes away", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  const c = await connect(m.host, newProject(), m);
+  const spec = { ...SPEC, install: "sleep 3055" };
+  const building = requestBase(
+    c,
+    { gitDir: path.join(dir, ".git"), commit: sh(dir, "git", "rev-parse", "main"), spec },
+    () => {},
+  );
+  building.catch(() => {});
+  expect(await until("1", 3055)).toBe("1");
+  await c.close();
+  expect(await until("0", 3055)).toBe("0");
+});
+
+test("a branch whose ignore rules no longer fit the base runs without the base", async () => {
+  const p = await projectWithBase();
+  await write(p.dir, { ".gitignore": "/only-this\n" }); // so the base's node_modules would show up as new files
+  const r = await go(p.project, p.dir, ["cat", "a.txt"], {
+    spec: { ...SPEC, install: "true" },
+    depsKey: p.info.depsKey,
+  });
+  expect(r).toMatchObject({ code: 0, stdout: "edited\n" });
+});
+
+test("stdin the command doesn't read isn't piled up in memory", async () => {
+  const dir = await tempDir();
+  let read = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(q) {
+      read += 1_000_000;
+      if (read > 200_000_000) q.close();
+      else q.enqueue(new Uint8Array(1_000_000));
+    },
+  });
+  await go(newProject(), dir, ["sleep", "2"], { stream: endless });
+  expect(read).toBeLessThan(20_000_000);
+  expect((await go(newProject(), dir, ["wc", "-c"], { stdin: "x".repeat(30_000_000) })).stdout).toBe("30000000\n");
+});
+
+test("a folder git can't carry, because it is empty, is still where the command starts", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  await mkdir(path.join(dir, "empty/deep"), { recursive: true });
+  expect((await go(newProject(), path.join(dir, "empty/deep"), ["pwd"])).stdout).toBe("/w/app/empty/deep\n");
+});
+
+test("a run that can't be set up is heatpipe's failure, not the command's", async () => {
+  const dir = await tempDir({ "a.txt": "a\n", "deep/b.txt": "b\n" });
+  await rm(path.join(dir, "deep"), { recursive: true });
+  await write(dir, { deep: "a file now\n" });
+  const c = await connect(m.host, newProject(), m);
+  const snapshot = { ...(await takeSnapshot(dir, { stateRoot })), cwd: "deep" }; // as if the folder went away meanwhile
+  const io = { out() {}, log() {}, file() {}, stdin: null };
+  const run = runOn(c, { snapshot, withs: [], argv: ["true"], env: {}, out: [], spec: null, depsKey: null }, io);
+  await expect(run.done).rejects.toThrow("couldn't prepare");
+  await c.close();
+});
+
+test("the main branch keeps its name", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  sh(dir, "git", "branch", "-m", "master");
+  sh(dir, "git", "update-ref", "refs/remotes/origin/master", "master");
+  sh(dir, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
+  const r = await go(newProject(), dir, ["git", "merge-base", "HEAD", "origin/master"]);
+  expect(r.stdout.trim()).toBe(sh(dir, "git", "rev-parse", "HEAD"));
 });
