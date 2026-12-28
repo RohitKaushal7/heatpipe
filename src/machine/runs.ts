@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { BaseInfo, ErrorCode, RunRequest, ToLaptop } from "../shared/protocol.ts";
 import type { Wire } from "../shared/wire.ts";
@@ -178,6 +178,7 @@ export class Runs {
   #usedAt = performance.now();
   /** The machine is about to go. */
   closing = false;
+  constructor(readonly root = RUNS) {}
 
   get inUse(): boolean {
     return this.#all.size > 0;
@@ -189,25 +190,19 @@ export class Runs {
     this.#usedAt = performance.now();
   }
 
-  async start(id: string, place: Place, req: RunRequest, body: Uint8Array): Promise<Run> {
+  /** Knows it at once, with nothing in between: a connection that broke right after this asks for it on the next. */
+  start(id: string, place: Place, req: RunRequest, body: Uint8Array): Run {
     if (!/^[a-z0-9]{4,12}$/.test(id)) throw new Error(`"${id}" can't be a run's name`);
     if (this.closing) throw new ClosingError();
     if (this.#all.has(id)) throw new Error(`There is a run ${id} already.`);
-    const dir = path.join(RUNS, id);
-    this.#all.set(id, null as unknown as Run); // (taken from now on)
-    try {
-      await mkdir(dir, { recursive: true });
-      const run = new Run(id, place, dir, req, body);
-      this.#all.set(id, run);
-      return run;
-    } catch (e) {
-      this.#all.delete(id);
-      this.used();
-      throw e;
-    }
+    const dir = path.join(this.root, id);
+    mkdirSync(dir, { recursive: true });
+    const run = new Run(id, place, dir, req, body);
+    this.#all.set(id, run);
+    return run;
   }
   get = (id: string): Run | null => this.#all.get(id) ?? null;
-  list = (): Run[] => [...this.#all.values()].filter(Boolean);
+  list = (): Run[] => [...this.#all.values()];
   /** Forgets it at once, so that nobody can ask for it again, and clears it away. */
   async drop(id: string): Promise<void> {
     const run = this.get(id);

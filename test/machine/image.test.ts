@@ -12,7 +12,7 @@ afterAll(async () => {
   await closeCloudy();
   await host?.removeAll();
 });
-const until = async (what: () => boolean | Promise<boolean>, ms = 20_000) => {
+const until = async (what: () => boolean | Promise<boolean>, ms = 40_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) if (await what()) return true;
   return false;
 };

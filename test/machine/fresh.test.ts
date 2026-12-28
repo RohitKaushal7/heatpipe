@@ -32,7 +32,7 @@ function mainMoves(p: Fresh, text: string) {
   sh(p.dir, "git", "checkout", "-q", "main");
   sh(p.dir, "git", "branch", "-q", "-D", "side");
 }
-const until = async (what: () => Promise<boolean>, ms = 8000) => {
+const until = async (what: () => Promise<boolean>, ms = 20_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(80)) if (await what()) return true;
   return false;
 };

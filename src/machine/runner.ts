@@ -113,7 +113,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           place = rest;
           await w.send(hello);
         } else if (msg.t === "run") {
-          run = await runs.start(msg.id, here(), msg.req, body);
+          run = runs.start(msg.id, here(), msg.req, body);
           run.follow(w, 0);
         } else if (msg.t === "attach") {
           run = runs.get(msg.id);

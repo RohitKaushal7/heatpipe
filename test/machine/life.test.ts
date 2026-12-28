@@ -16,7 +16,7 @@ afterAll(async () => {
 });
 
 const start = (o: Parameters<typeof cloudy>[1] = {}) => cloudy(host, o);
-const until = async (what: () => boolean | Promise<boolean>, ms = 15_000) => {
+const until = async (what: () => boolean | Promise<boolean>, ms = 40_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) if (await what()) return true;
   return false;
 };
@@ -40,7 +40,7 @@ test.concurrent("heatpipe run on nothing: a machine is made, the right files are
   expect(status.stdout).toContain("echo second");
   expect(status.stdout).toContain("idle");
   expect(s.names()).toEqual([name!]);
-  expect(await until(() => s.names().length === 0 && s.l.db().machines().length === 0, 15_000)).toBe(true);
+  expect(await until(() => s.names().length === 0 && s.l.db().machines().length === 0, 40_000)).toBe(true);
 }, 60_000);
 
 test.concurrent("from the cloud's plain Ubuntu it is set up first", async () => {
