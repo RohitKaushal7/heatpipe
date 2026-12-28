@@ -1,11 +1,12 @@
 import path from "node:path";
 import { type Asked, check } from "../laptop/check.ts";
-import { isCloud, readAccounts } from "../laptop/config.ts";
+import { type Account, isCloud, readAccounts } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { digitalOcean } from "../laptop/digitalocean.ts";
 import { openLink } from "../laptop/link.ts";
 import { ownKey } from "../laptop/make.ts";
 import { configDir, socketDir, stateRoot } from "../laptop/places.ts";
+import { whereIs } from "../laptop/process.ts";
 import type { MachineEntry } from "../laptop/rules.ts";
 import { readToken } from "../laptop/token.ts";
 import { openTunnel } from "../laptop/tunnel.ts";
@@ -16,13 +17,18 @@ import { realClock, times } from "../shared/times.ts";
 export async function checkCommand(): Promise<number> {
   const db = openDb(stateRoot());
   if (db.machines().length === 0) return 0;
-  const accounts = (await readAccounts(configDir())).filter(isCloud);
+  // A mistake in the configuration is for a command to tell: the machines have to go all the same.
+  const accounts = (await readAccounts(configDir()).catch((): Account[] => [])).filter(isCloud);
   const key = await ownKey(stateRoot());
   const said = await check({
     ...{ db, clock: realClock, reach: (e) => reach(e, key.file) },
+    hasDaemon() {
+      const daemon = db.daemon();
+      return daemon !== null && whereIs(daemon.pid, daemon.start) !== "gone";
+    },
     async cloudFor(name) {
       const token = await readToken(name);
-      const idle = (accounts.find((a) => a.name === name)?.idleMinutes ?? 10) * times().minute;
+      const idle = ((accounts.find((a) => a.name === name) ?? db.account(name))?.idleMinutes ?? 10) * times().minute;
       return token ? { cloud: digitalOcean(token), idle } : null;
     },
   });
@@ -48,7 +54,16 @@ async function reach(e: MachineEntry, keyFile: string): Promise<Asked | null> {
     tunnel.close();
   };
   const answer = await ask({ t: "how" }, "use");
-  if (answer) return { use: answer.use, close: async () => (await ask({ t: "close" }, "closed"))?.ok ?? false, stop };
+  const say = async (msg: ToMachine) => void (await link?.wire.send(msg));
+  if (answer)
+    return {
+      use: answer.use,
+      close: async () => (await ask({ t: "close", check: true }, "closed"))?.ok ?? false,
+      reopen: () => say({ t: "reopen" }),
+      cancel: (id) => say({ t: "cancel", id }),
+      off: () => say({ t: "off" }),
+      stop,
+    };
   stop();
   return null;
 }

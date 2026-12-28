@@ -49,7 +49,8 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
     if (typeof said.id !== "string" || typeof said.message !== "string" || res.status >= 500 || res.status < 400)
       throw unreachable(`it answered ${res.status}`);
     if (res.status === 404 && said.id === "not_found") return null;
-    throw new CloudRefused(clean(`DigitalOcean says: ${said.message}`), res.status);
+    const hint = res.status === 401 ? ". It no longer accepts this token. Run heatpipe init for a new one." : "";
+    throw new CloudRefused(clean(`DigitalOcean says: ${said.message}${hint}`), res.status);
   }
 
   async function ask(method: string, path: string, body?: Json): Promise<Json | null> {

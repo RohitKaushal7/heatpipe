@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Holds } from "../shared/protocol.ts";
+import type { CloudAccount } from "./config.ts";
 import type { MachineEntry } from "./rules.ts";
 
 export type ImageEntry = {
@@ -56,6 +57,7 @@ export function openDb(stateRoot: string) {
     "create table if not exists daemon (one integer primary key check (one = 1), pid integer not null, start text not null)",
   );
 
+  db.run("create table if not exists accounts (name text primary key, settings text not null)");
   db.run("create table if not exists said (what text primary key)");
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
 
@@ -89,6 +91,13 @@ export function openDb(stateRoot: string) {
     addMachine(e: MachineEntry): void {
       db.query(
         "insert into machines (name, account, price, made_at, entry) values ($name, $account, $price, $madeAt, $entry)",
+      ).run({ name: e.name, account: e.account, price: e.price, madeAt: e.madeAt, entry: JSON.stringify(e) });
+    },
+    /** One that is known again, after it was taken for gone. */
+    reviveMachine(e: MachineEntry): void {
+      db.query(
+        `insert into machines (name, account, price, made_at, entry) values ($name, $account, $price, $madeAt, $entry)
+         on conflict (name) do update set gone_at = null, why = null, account = $account, price = $price, entry = $entry`,
       ).run({ name: e.name, account: e.account, price: e.price, madeAt: e.madeAt, entry: JSON.stringify(e) });
     },
     changeMachine: (name: string, c: Partial<MachineEntry>): void => change<MachineEntry>("machines", name, c),
@@ -135,6 +144,20 @@ export function openDb(stateRoot: string) {
     lastRuns(n: number): RunRow[] {
       const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
       return rows.map((r) => ({ ...r }));
+    },
+
+    /** An account's settings as they were when they were last used. Its machines are looked after by them when the configuration
+     * can't be read, or doesn't have the account any more. */
+    account(name: string): CloudAccount | null {
+      const row = db
+        .query<{ settings: string }, { name: string }>("select settings from accounts where name = $name")
+        .get({ name });
+      return row && JSON.parse(row.settings);
+    },
+    keepAccount(a: CloudAccount): void {
+      db.query("insert or replace into accounts (name, settings) values ($name, $settings)").run({
+        ...{ name: a.name, settings: JSON.stringify(a) },
+      });
     },
 
     /** True the first time for this text, whichever process asks. */

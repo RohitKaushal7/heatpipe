@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { openDb } from "../../src/laptop/db.ts";
-import { sh, tempDir, tempRepo } from "../fixtures.ts";
+import { executable, sh, tempDir, tempRepo } from "../fixtures.ts";
 import type { Machine } from "./machine.ts";
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
@@ -16,12 +16,16 @@ export type Laptop = Awaited<ReturnType<typeof laptop>>;
 export async function laptop(o: { config: string; times?: Record<string, number>; env?: Record<string, string> }) {
   const [configDir, state] = await Promise.all([tempDir({ "config.toml": o.config }), tempDir()]);
   const sockets = path.join(await tempDir(), "s");
+  // Stands in for notify-send, so that nothing of this shows up on the desktop of whoever runs the tests.
+  const notes = path.join(await tempDir({ notify: '#!/bin/sh\nprintf "%s\\n" "$*" >> "$0.said"\n' }), "notify");
+  await executable(notes);
   const env: Record<string, string | undefined> = {
     ...process.env,
     HEATPIPE_CONFIG: configDir,
     HEATPIPE_STATE: state,
     HEATPIPE_SOCKETS: sockets,
     HEATPIPE_KEYCHAIN: "off",
+    HEATPIPE_NOTIFY: notes,
     HEATPIPE_TIMES: JSON.stringify(o.times ?? {}),
     ...o.env,
   };
@@ -42,6 +46,8 @@ export async function laptop(o: { config: string; times?: Record<string, number>
   const self = {
     ...{ env, configDir, state, sockets, spawn, daemon },
     db: () => openDb(state),
+    /** What the person was notified of. */
+    notes: async () => ((await Bun.file(`${notes}.said`).exists()) ? await Bun.file(`${notes}.said`).text() : ""),
     async heatpipe(cwd: string, args: string[], more: { stdin?: string; env?: Record<string, string> } = {}) {
       const proc = spawn(cwd, args, more.env, more.stdin);
       const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);

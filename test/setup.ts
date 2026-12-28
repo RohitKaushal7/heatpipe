@@ -7,4 +7,6 @@ import path from "node:path";
 // end; one in a shared file would only run for the first test file, and a process's exit event isn't sent.
 const all = mkdtempSync(path.join(realpathSync(tmpdir()), "heatpipe-test-"));
 process.env.HEATPIPE_TEST_DIR = all;
+// No test talks to the desktop of whoever runs it.
+process.env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nowhere";
 afterAll(() => rmSync(all, { recursive: true, force: true }));

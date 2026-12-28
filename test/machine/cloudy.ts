@@ -20,6 +20,8 @@ export async function cloudy(
     /** What its machines go by, where a test needs them to be shorter too. */
     machineTimes?: Record<string, number>;
     more?: string;
+    /** False: the cloud refuses to make images, which spares a test that isn't about them the time it takes. */
+    saves?: boolean;
     image?: string;
     token?: string;
     env?: Record<string, string>;
@@ -30,6 +32,7 @@ export async function cloudy(
     host: machineTimes ? { ...host, create: (c) => host.create({ ...c, times: machineTimes }) } : host,
   });
   fakes.push(fake);
+  if (o.saves === false) fake.next.noImages = true;
   const env = { HEATPIPE_DO_API: fake.url, HEATPIPE_PLAIN_IMAGE: o.image ?? UBUNTU_READY, ...o.env };
   const l = await laptop({ config: CONFIG + (o.more ?? ""), times: o.times, env });
   await mkdir(path.join(l.state, "tokens"), { mode: 0o700 });

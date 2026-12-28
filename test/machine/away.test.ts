@@ -38,7 +38,8 @@ async function daemon(socket: string, o: Partial<Extract<ToMachine, { t: "here" 
   return {
     ...l,
     async use(more: typeof o = {}): Promise<Use> {
-      await l.wire.send({ t: "here", idle: 600_000, lost: 3_600_000, watcher: false, busy: false, ...o, ...more });
+      const word = { idle: 600_000, lost: 3_600_000, watcher: false, busy: false, closing: false };
+      await l.wire.send({ t: "here", ...word, ...o, ...more });
       const msg = await hear(l, "use");
       if (msg?.t !== "use") throw new Error(`no answer: ${JSON.stringify(msg)}`);
       return msg.use;
@@ -108,6 +109,30 @@ test("close is agreed to only when nothing is in use, and then a new command is 
   await d.wire.send({ t: "reopen" });
   (await openProject(socket, newProject())).close();
   for (const x of [d, l, late]) x.close();
+});
+
+test("a closed machine opens again when the daemon doesn't mean to delete it, or when nothing comes of it", async () => {
+  const { socket } = await (await droplet(host)).tunnel({ closed: 1500 });
+  const d = await patiently(() => daemon(socket));
+  const isOpen = async () => {
+    const l = await openProject(socket, newProject()).catch(() => null);
+    l?.close();
+    return l !== null;
+  };
+  // The daemon says every few seconds what it means to do. A new one doesn't know that the last had closed it.
+  expect(await d.close_()).toBe(true);
+  await d.use({ closing: true });
+  expect(await isOpen()).toBe(false);
+  await d.use({ closing: false });
+  expect(await isOpen()).toBe(true);
+  // Closed by the check, the daemon's word is none on the matter.
+  await d.wire.send({ t: "close", check: true });
+  expect(await hear(d, "closed")).toMatchObject({ ok: true });
+  await d.use({ closing: false });
+  expect(await isOpen()).toBe(false);
+  await Bun.sleep(1800);
+  expect(await isOpen()).toBe(true);
+  d.close();
 });
 
 test("a run that arrives together with close gets one of two answers, and never silence", async () => {

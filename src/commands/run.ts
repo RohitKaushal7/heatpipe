@@ -60,11 +60,11 @@ export function parseRun(args: string[], what = "run"): RunOptions {
   return o;
 }
 
-/** "12h" or "90m". Up to 23 hours: no machine gets older than a day. */
+/** "12h" or "90m". Up to 22 hours: a machine takes new runs like that for an hour, and doesn't get older than a day. */
 function parseMax(text: string): number {
   const [, n, unit] = text.match(/^(\d+(?:\.\d+)?)(h|m)$/) ?? [];
   const ms = Number(n) * (unit === "h" ? 3_600_000 : 60_000);
-  if (!(ms > 0 && ms <= times().oldAge)) raise('--max needs a time like "12h" or "90m", at most 23h');
+  if (!(ms > 0 && ms <= times().oldAge - times().young)) raise('--max needs a time like "12h" or "90m", at most 22h');
   return ms;
 }
 

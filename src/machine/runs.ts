@@ -39,6 +39,8 @@ export class Run {
   #reading: AbortController | null = null;
   #cancelled = false;
   #stopped: { code: ErrorCode; message: string } | null = null;
+  /** Ends the wait for work that has no process to stop yet, as a setup script that hangs. */
+  readonly #cut = Promise.withResolvers<never>();
   /** Since when a failed run's folder is held, as performance.now() counts. */
   keptAt = Number.POSITIVE_INFINITY;
   /** How many look into it at the moment. */
@@ -47,6 +49,8 @@ export class Run {
   #movedAt = performance.now();
   #warned = false;
   readonly #work: Promise<void>;
+  /** What is done for it, which can go on for a while after a cut. */
+  #working: Promise<Ran> | null = null;
 
   constructor(
     readonly id: string,
@@ -55,6 +59,7 @@ export class Run {
     readonly how: { maxMs: number; tty: Size | null; keep: boolean },
     work: Work,
   ) {
+    this.#cut.promise.catch(() => {});
     this.#journal = openJournal(path.join(dir, "journal"));
     this.#work = this.#go(work);
   }
@@ -68,18 +73,20 @@ export class Run {
     };
     let last: ToLaptop;
     try {
-      this.#ran = await work(say, (r, isCommand) => {
+      // From here, because an install before the command can hang too.
+      clock = setTimeout(() => {
+        const message = `The command was stopped after ${spell(maxMs)}, the longest it may take. Allow more with --max, or max_run_hours in the account's config.`;
+        this.#stop({ code: "time", message }, "SIGTERM");
+        clock = setTimeout(() => this.#started.at(-1)?.signal("SIGKILL"), 10_000);
+      }, maxMs);
+      this.#working = work(say, (r, isCommand) => {
         this.#started.push(r);
         if (this.#cancelled || this.#stopped) return r.signal("SIGKILL");
         if (!isCommand) return;
         this.#command = r;
         for (const what of this.#early.splice(0)) what(r);
-        clock = setTimeout(() => {
-          const message = `The command was stopped after ${spell(maxMs)}, the longest it may take. Allow more with --max, or max_run_hours in the account's config.`;
-          this.#stop({ code: "time", message }, "SIGTERM");
-          clock = setTimeout(() => r.signal("SIGKILL"), 10_000);
-        }, maxMs);
       });
+      this.#ran = await Promise.race([this.#working, this.#cut.promise]);
       last = { t: "exit", ...this.#ran.ended };
     } catch (e) {
       last = { t: "error", ...reasonFor(e as Error) };
@@ -114,7 +121,8 @@ export class Run {
 
   #stop(why: { code: ErrorCode; message: string }, how: "SIGTERM" | "SIGKILL"): void {
     this.#stopped ??= why;
-    this.#started.at(-1)?.signal(how);
+    if (this.#started.length > 0) this.#started.at(-1)!.signal(how);
+    else this.#cut.reject(new Error(why.message));
   }
 
   get state(): "running" | "waiting" | "kept" {
@@ -194,6 +202,7 @@ export class Run {
     for (const r of this.#started) r.signal("SIGKILL");
     this.#journal.got(Number.POSITIVE_INFINITY); // (a command that waits for a reader waits no longer)
     await this.#work;
+    await this.#working?.catch(() => {}); // (it would make the folder again)
     await this.#journal.close();
     await dropRunDir(this.dir);
   }
@@ -205,7 +214,7 @@ export class ClosingError extends Error {
   }
 }
 
-const spell = (ms: number) =>
+export const spell = (ms: number) =>
   ms >= 3_600_000 ? `${Number((ms / 3_600_000).toFixed(1))} hours` : `${Math.max(1, Math.round(ms / 60_000))} min`;
 
 export function reasonFor(e: Error): { code: ErrorCode; message: string } {
@@ -225,12 +234,30 @@ export function reasonFor(e: Error): { code: ErrorCode; message: string } {
 export class Runs {
   readonly #all = new Map<string, Run>();
   #usedAt = performance.now();
-  /** The machine is about to go. */
-  closing = false;
+  /** The machine is about to go, by whose word, and since when. */
+  #closed: { by: "daemon" | "check" | "itself"; at: number } | null = null;
   constructor(readonly root = RUNS) {}
 
   get inUse(): boolean {
     return this.#all.size > 0;
+  }
+  get closing(): boolean {
+    return this.#closed !== null;
+  }
+  get closedFor(): number {
+    return this.#closed ? performance.now() - this.#closed.at : 0;
+  }
+  close(by: "daemon" | "check" | "itself"): void {
+    this.#closed = { by, at: performance.now() };
+  }
+  reopen(): void {
+    this.#closed = null;
+  }
+  /** What the daemon says about it every few seconds. */
+  daemonIsClosing(yes: boolean): void {
+    if (this.#closed?.by !== "daemon") return;
+    if (yes) this.close("daemon");
+    else this.reopen();
   }
   get idleFor(): number {
     return this.inUse ? 0 : performance.now() - this.#usedAt;

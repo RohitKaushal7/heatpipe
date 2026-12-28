@@ -50,6 +50,8 @@ type Next = {
   /** This many calls get a 503 first. */
   busy?: number;
   saveTakes?: number;
+  /** It makes no images. */
+  noImages?: boolean;
 };
 
 const SIZES = [
@@ -196,6 +198,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
     if (sub === "actions") {
       if (req.method === "GET") return paged(url, "actions", [...m.actions].reverse());
       if (clock.now() < m.busyUntil) return said("unprocessable_entity", "Droplet already has a pending event.", 422);
+      if (body.type === "snapshot" && next.noImages) return said("unprocessable_entity", "no images today", 422);
       const takes = body.type === "snapshot" ? (next.saveTakes ?? 0) : 0;
       if (body.type === "power_off") {
         await o.host?.off(m.name);

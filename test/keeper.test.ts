@@ -788,3 +788,297 @@ test("a daemon killed at any step of making or deleting leaves nothing the next 
   expect(reached).toBeGreaterThan(18);
 });
 class Dead extends Error {}
+
+// What an independent review found, each of which left a machine running, a run lost or a command waiting.
+
+test("a command that may take 23 hours gets one machine, not one after the other", async () => {
+  const s = await start();
+  s.slow.reach = 40_000;
+  s.fake.hooks.before = (call) => {
+    if (call === "POST /v2/droplets" && s.creates() > 5)
+      s.fake.next.refuse = { path: "POST /v2/droplets", status: 422, message: "enough of this test" };
+  };
+  await s.need(23 * HOUR).catch(() => {});
+  expect(s.creates()).toBe(1);
+});
+
+test("a token that isn't accepted any more: a command goes on, the person hears of it hourly, and an idle machine is told to go off", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  s.fake.next.refuse = { path: "", status: 401, message: "Unable to authenticate you", id: "Unauthorized" };
+  await s.pass(30 * MIN);
+  expect([s.notes.length, s.boxes.get(m.name)!.toldOff]).toEqual([1, 0]);
+  expect((await s.need()).name).toBe(m.name);
+  expect(s.said.at(-1)).toContain("heatpipe init");
+  s.boxes.get(m.name)!.work(false);
+  await s.pass(23.5 * HOUR, 5 * MIN);
+  expect([s.names().length, s.notes.length, s.boxes.get(m.name)!.toldOff]).toEqual([1, 24, 1]);
+  expect((await s.keeper.status()).needsYou).toEqual([expect.stringContaining("heatpipe init")]);
+  s.fake.next.refuse = undefined;
+  await s.pass(2 * MIN);
+  expect([s.names(), (await s.keeper.status()).needsYou]).toEqual([[], []]);
+});
+
+test("a token for another team doesn't make heatpipe forget a machine that is up", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  await s.pass(5 * MIN);
+  const other = await start();
+  const keeper = makeKeeper(account(), {
+    ...{ cloud: other.cloud, db: s.db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
+    fresh: async () => ({ hostKey: "", userData: "" }),
+    reach: async (e) => s.boxes.get(e.name)!,
+    isWaitedFor: () => false,
+    notify: (_, t) => void s.notes.push(t),
+  });
+  for (let i = 0; i < 30; i++) {
+    s.clock.pass(10_000);
+    await keeper.tick();
+  }
+  expect([s.names(), s.db.machines().map((x) => x.name), s.notes.length]).toEqual([[m.name], [m.name], 1]);
+  expect(await keeper.down({ force: true })).toMatchObject({ ok: false, message: expect.stringContaining("team") });
+  expect(s.db.machines().length).toBe(1);
+});
+
+test("down without --force asks first when the machine can't be asked and was in use", async () => {
+  const s = await start();
+  const m = await s.need();
+  const box = s.boxes.get(m.name)!;
+  box.busy = true;
+  s.waiting.add(m.name);
+  await s.pass(MIN);
+  box.silentFor = 12_000; // (the Wi-Fi changed a moment ago)
+  expect(await s.keeper.down({ force: false })).toMatchObject({ ok: false, busy: true });
+  s.waiting.clear();
+  expect(await s.keeper.down({ force: false })).toMatchObject({ ok: false, busy: true });
+  s.keeper = s.build(); // (a new daemon, which is still connecting)
+  expect(await s.keeper.down({ force: false })).toMatchObject({ ok: false, busy: true });
+  expect(s.names()).toEqual([m.name]);
+});
+
+test("after the sleep signal's delete no command gets that machine", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.pass(MIN);
+  await s.keeper.leaving();
+  expect(s.names()).toEqual([]);
+  expect((await s.need()).name).not.toBe(m.name);
+});
+
+test("a sleep signal's delete that never got out: the machine goes on waking, and isn't used", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.pass(MIN);
+  s.fake.next.portal = "ok";
+  await s.keeper.leaving();
+  s.fake.next.portal = undefined;
+  expect(s.names()).toEqual([m.name]);
+  expect((await s.need()).name).not.toBe(m.name);
+  await s.pass(MIN);
+  expect(s.names()).not.toContain(m.name);
+});
+
+test("a delete whose answer was lost: no command gets that machine any more", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.pass(9.5 * MIN);
+  s.clock.pass(30_000);
+  let n = 0;
+  s.fake.hooks.before = (call) => {
+    if (!call.startsWith("DELETE")) return;
+    if (++n === 1) s.fake.next.loseAnswer = "DELETE";
+    else s.fake.next.busy = 1;
+  };
+  await s.keeper.tick();
+  expect([n, s.names()]).toEqual([4, []]);
+  expect((await s.need()).name).not.toBe(m.name);
+});
+
+test("a network outage of 70 minutes with the laptop awake: the result is fetched, not deleted", async () => {
+  const s = await start();
+  const m = await s.need();
+  const box = s.boxes.get(m.name)!;
+  box.busy = true; // (a run; later its result, which the machine holds for as long as it takes)
+  s.waiting.add(m.name);
+  await s.pass(MIN);
+  s.fake.next.portal = "ok";
+  for (let i = 0; i < 70 * 6; i++) {
+    box.silentFor += 10_000;
+    await s.pass(10_000);
+  }
+  expect(s.names()).toEqual([m.name]);
+  s.fake.next.portal = undefined; // the network is back; ssh needs a few seconds longer than one HTTPS request
+  box.silentFor += 2000;
+  await s.pass(2000, 2000);
+  await s.pass(10_000);
+  expect(s.names()).toEqual([m.name]);
+  for (let i = 0; i < 15; i++) {
+    box.silentFor += 10_000;
+    await s.pass(10_000);
+  }
+  expect(s.names()).toEqual([]); // (asked in vain for 2 minutes with a network, and last heard over an hour ago)
+});
+
+test("a machine that is dropped from the record by the check isn't held on to", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.db.dropMachine(m.name, "check", s.clock.now());
+  expect(s.keeper.isUsable(m.name)).toBe(false);
+  await s.pass(1000, 1000);
+  expect([s.boxes.get(m.name)!.stopped, s.keeper.reachedOne(m.name)]).toEqual([true, null]);
+});
+
+test("down by name also deletes a stray that was in the record before", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.db.dropMachine(m.name, "the cloud doesn't know it any more", s.clock.now());
+  s.keeper = s.build();
+  expect((await s.keeper.status()).strays).toEqual([m.name]);
+  expect(await s.keeper.down({ name: m.name, force: true, stray: true })).toMatchObject({ ok: true });
+  expect(s.names()).toEqual([]);
+});
+
+test("a new daemon doesn't lose sight of a run it has only just taken over", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  await s.pass(MIN);
+  s.build();
+  for (let i = 0; i < 50; i++) await Bun.sleep(1);
+  expect(s.db.machine(m.name)!.heard!.inUse).toBe(true);
+});
+
+test("a second account at the same team doesn't call this one's machine a stray", async () => {
+  const s = await start();
+  await s.need();
+  const second = makeKeeper(
+    { ...account(), name: "second" },
+    {
+      ...{ cloud: s.cloud, db: s.db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
+      fresh: async () => ({ hostKey: "", userData: "" }),
+      reach: async (e) => new Box(e.name, s.clock),
+      isWaitedFor: () => false,
+      notify: () => {},
+    },
+  );
+  expect((await second.status()).needsYou).toEqual([]);
+});
+
+test("down while the machine is being made: it goes as soon as it turns up, and the command hears why", async () => {
+  const s = await start();
+  s.slow.reach = 40_000;
+  s.fake.next.listAfter = 5000;
+  let asked: Promise<unknown> | undefined;
+  s.fake.hooks.before = (call) => {
+    if (call === "POST /v2/droplets") asked ??= s.keeper.down({ force: true });
+  };
+  const command = s.need().then(
+    () => "got one",
+    (e) => e.message,
+  );
+  for (let i = 0; i < 300 && !asked; i++) await Bun.sleep(1);
+  await asked;
+  expect(await command).toContain("heatpipe down");
+  await s.pass(MIN);
+  expect([s.names(), s.creates()]).toEqual([[], 1]);
+});
+
+test("leaving: a machine the check deleted doesn't keep the others from going", async () => {
+  const s = await start();
+  await s.need();
+  s.db.dropMachine(s.db.machines()[0]!.name, "check", s.clock.now());
+  const m = await s.need();
+  await s.pass(1000, 1000);
+  s.db.changeMachine(m.name, { matchedAt: s.clock.now() });
+  await s.keeper.leaving();
+  expect(s.names()).not.toContain(m.name);
+});
+
+test("a new token and other settings are used from then on", async () => {
+  const s = await start();
+  s.fake.next.refuse = { path: "", status: 401, message: "Unable to authenticate you", id: "Unauthorized" };
+  expect(await s.need().catch((e) => e.message)).toContain("heatpipe init");
+  const other = fakeCloud({ clock: s.clock });
+  fakes.push(other);
+  s.keeper.renew({ ...account(), idleMinutes: 3 }, digitalOcean(other.token, { api: other.url, pause: 1 }));
+  await s.need();
+  expect(other.machines.size).toBe(1);
+  await s.pass(3 * MIN);
+  expect(other.machines.size).toBe(0);
+});
+
+test("a machine the cloud doesn't list yet isn't taken for gone, so no second one is made", async () => {
+  const s = await start();
+  s.slow.reach = 40_000;
+  s.fake.next.listAfter = 5000;
+  let done = false;
+  const got = s.need().finally(() => {
+    done = true;
+  });
+  const unusable: string[] = [];
+  while (!done) {
+    await s.keeper.tick();
+    for (const e of s.db.machines()) if (!s.keeper.isUsable(e.name)) unusable.push(e.name);
+    await Bun.sleep(0);
+  }
+  await got;
+  expect([unusable, s.creates()]).toEqual([[], 1]);
+});
+
+test("a machine that is just going away, by someone else's doing, is no reason to worry anybody", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.pass(MIN);
+  s.fake.machines.clear();
+  await s.pass(50_000); // (the cloud has forgotten it already, and it still answers)
+  s.boxes.get(m.name)!.silentFor = 5000;
+  await s.pass(10_000);
+  expect(s.keeper.isUsable(m.name)).toBe(false); // (a command would wait in vain)
+  expect(s.db.machines().length).toBe(1);
+  s.boxes.get(m.name)!.silentFor = 40_000;
+  await s.pass(10_000);
+  expect([s.db.machines(), s.notes]).toEqual([[], []]);
+});
+
+test("without a token that works, a machine that was used a moment ago isn't told to go off yet", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.fake.next.refuse = { path: "", status: 403, message: "forbidden" };
+  await s.pass(9 * MIN);
+  expect([s.notes.length, s.boxes.get(m.name)!.toldOff]).toEqual([1, 0]);
+  await s.pass(2 * MIN);
+  expect(s.boxes.get(m.name)!.toldOff).toBe(1);
+});
+
+test("down --force whose answer is lost goes on until the machine is gone, though a run is on it", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  await s.pass(MIN);
+  s.fake.hooks.before = (call) => {
+    if (call.startsWith("DELETE")) s.fake.next.busy = 1; // (none of them arrives)
+  };
+  expect(await s.keeper.down({ force: true })).toMatchObject({ ok: true, message: expect.stringContaining("lost") });
+  expect(s.names()).toEqual([m.name]);
+  s.fake.hooks.before = undefined;
+  await s.pass(20_000);
+  expect(s.names()).toEqual([]);
+});
+
+test("a delete that the cloud takes its time with: the machine is never handed out again", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.fake.next.loseAnswer = undefined;
+  const planted = [...s.fake.machines.values()][0]!;
+  s.fake.hooks.before = (call) => {
+    if (call.startsWith("GET")) s.fake.machines.set(`${planted.id}`, planted); // (still shown for a while)
+  };
+  expect(await s.keeper.down({ force: true })).toMatchObject({ ok: true, message: expect.stringContaining("being") });
+  s.keeper = s.build();
+  s.fake.hooks.before = undefined;
+  expect((await s.need()).name).not.toBe(m.name);
+  await s.pass(20_000);
+  expect(s.names()).not.toContain(m.name);
+});

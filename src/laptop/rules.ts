@@ -15,7 +15,8 @@ export type MachineEntry = {
   price: number;
   region: string;
   madeAt: number;
-  /** maybe: the answer to "create" was lost, and the machine wasn't found. It may still turn up. */
+  /** maybe: nobody wants it and it may still be there, because the answer to "create" or to "delete" was lost, or it was deleted
+   * before the cloud listed it. It is deleted should it turn up. */
   state: "starting" | "up" | "saving" | "maybe";
   /** What its runner said last. */
   heard: { at: number; inUse: boolean; usedAt: number } | null;
@@ -30,10 +31,11 @@ export type MachineEntry = {
 
 /** What is known about a machine at this moment. */
 export type Seen = {
-  cloud: "on" | "off" | "absent" | "unreachable";
+  /** denied: it doesn't accept the token. */
+  cloud: "on" | "off" | "absent" | "unreachable" | "denied";
   /** Its runner's answer, if it gave one. It counts the idle time itself, so the laptop's clock doesn't matter. */
   runner: { inUse: boolean; idleFor: number } | null;
-  /** How long the runner has been asked in vain. */
+  /** How long the runner has been asked in vain, with a network. */
   silentFor: number;
   imageReady: boolean;
 };
@@ -50,10 +52,13 @@ export function verdict(
   const since = (at: number) => (now >= at ? now - at : seen.silentFor);
   const over = (at: number, limit: number) => (since(at) >= limit + o.grace ? "delete" : "keep");
 
-  if (seen.cloud === "unreachable") return "keep";
-  // A machine just made may not be in the cloud's lists yet.
-  if (seen.cloud === "absent")
-    return since(e.madeAt) < (e.state === "maybe" ? t.maybe : t.unanswered) ? "keep" : "forget";
+  if (seen.cloud === "unreachable" || seen.cloud === "denied") return "keep";
+  if (seen.cloud === "absent") {
+    // One that answers is there, whatever the cloud says: the token must be another team's.
+    if (seen.runner || (e.state === "up" && seen.silentFor < t.unknown)) return "keep";
+    // A machine just made may not be in the cloud's lists yet.
+    return since(e.madeAt) < (e.id === null && e.state === "maybe" ? t.maybe : t.unanswered) ? "keep" : "forget";
+  }
   if (e.state === "maybe") return "delete";
   if (e.state === "saving") return seen.imageReady ? "delete" : over(e.savingAt ?? e.madeAt, t.saving);
   if (seen.cloud === "off") return "delete";

@@ -47,13 +47,21 @@ export const executable = (file: string) => chmod(file, 0o755);
 /** A clock that only moves when it is told to, or slept on. */
 export function movedClock(start = Date.parse("2027-01-15T12:00:00Z")) {
   let now = start;
+  let awake = 0;
   return {
     now: () => now,
+    steady: () => awake,
     async sleep(ms: number) {
       now += ms;
+      awake += ms;
       await Bun.sleep(0);
     },
     pass(ms: number) {
+      now += ms;
+      awake += ms;
+    },
+    /** The laptop sleeps for this long. */
+    asleep(ms: number) {
       now += ms;
     },
   };

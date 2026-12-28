@@ -41,19 +41,32 @@ test("an unreachable cloud never deletes or forgets", () => {
 
 test("a machine the cloud no longer has is forgotten", () => {
   for (const state of ["starting", "up", "saving"] as const)
-    expect(says({ state }, { cloud: "absent" })).toBe("forget");
+    expect(says({ state }, { cloud: "absent", silentFor: silent })).toBe("forget");
+});
+
+test("a machine the cloud doesn't know isn't forgotten while its runner answers, or may still", () => {
+  expect(says({}, { cloud: "absent", runner: { inUse: false, idleFor: 600 * MIN }, silentFor: silent })).toBe("keep");
+  expect(says({}, { cloud: "absent", silentFor: 0.4 * MIN })).toBe("keep");
+  expect(says({}, { cloud: "absent", silentFor: 0.5 * MIN })).toBe("forget");
+});
+
+test("a cloud that doesn't accept the token never deletes or forgets", () => {
+  for (const state of ["starting", "up", "saving", "maybe"] as const)
+    expect(says({ state, madeAt: ago(9999), heard: null }, { cloud: "denied", silentFor: 9999 * MIN })).toBe("keep");
 });
 
 test("a machine made less than 2 minutes ago, which the cloud's lists may not show yet, isn't forgotten", () => {
   for (const state of ["starting", "up", "saving"] as const) {
-    expect(says({ state, madeAt: ago(1.9) }, { cloud: "absent" })).toBe("keep");
-    expect(says({ state, madeAt: ago(2) }, { cloud: "absent" })).toBe("forget");
+    expect(says({ state, madeAt: ago(1.9) }, { cloud: "absent", silentFor: silent })).toBe("keep");
+    expect(says({ state, madeAt: ago(2) }, { cloud: "absent", silentFor: silent })).toBe("forget");
   }
 });
 
 test("one that may still turn up is remembered for an hour, and deleted if it does", () => {
-  expect(says({ state: "maybe", madeAt: ago(59.9) }, { cloud: "absent" })).toBe("keep");
-  expect(says({ state: "maybe", madeAt: ago(60) }, { cloud: "absent" })).toBe("forget");
+  expect(says({ state: "maybe", id: null, madeAt: ago(59.9) }, { cloud: "absent" })).toBe("keep");
+  expect(says({ state: "maybe", id: null, madeAt: ago(60) }, { cloud: "absent" })).toBe("forget");
+  // One whose delete got no answer had an id, and then the cloud's word is enough.
+  expect(says({ state: "maybe", id: "7", madeAt: ago(3) }, { cloud: "absent" })).toBe("forget");
   expect(says({ state: "maybe", madeAt: ago(1) }, { cloud: "on" })).toBe("delete");
   expect(says({ state: "maybe", madeAt: ago(1) }, { cloud: "off" })).toBe("delete");
 });

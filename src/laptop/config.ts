@@ -128,7 +128,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         size: need("size"),
         monthlyLimit: r.number("monthly_limit", 1, 1_000_000) ?? 50,
         idleMinutes: r.number("idle_minutes", 1, 600) ?? 10,
-        maxRunHours: r.number("max_run_hours", 0.1, 23) ?? 6, // (a machine doesn't get older than a day)
+        maxRunHours: r.number("max_run_hours", 0.1, 22) ?? 6, // (a machine takes one for an hour, and doesn't get older than a day)
       };
     }),
   );

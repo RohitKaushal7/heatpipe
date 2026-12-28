@@ -18,4 +18,5 @@ for run in $( (docker ps -a --format '{{.Names}}'; docker volume ls -q; docker i
 done
 bun run build:runner >/dev/null || exit 1
 [ $# -gt 0 ] || set -- ./test/machine/*.test.ts
-bun test --parallel=4 --timeout ${HEATPIPE_TEST_TIMEOUT:-60000} "$@"
+# (each file's concurrent tests may each have a machine: more at once than this only makes all of them late)
+bun test --parallel=4 --max-concurrency=${HEATPIPE_TEST_AT_ONCE:-5} --timeout ${HEATPIPE_TEST_TIMEOUT:-60000} "$@"

@@ -7,7 +7,7 @@ import { openDb } from "./db.ts";
 import { LinkLostError, openLink, openProject, RunnerError } from "./link.ts";
 import type { FromDaemon, Need, ToDaemon } from "./messages.ts";
 import { stateRoot } from "./places.ts";
-import { processStart } from "./process.ts";
+import { identity, whereIs } from "./process.ts";
 import { type Dial, GoneError } from "./run.ts";
 import { startService } from "./service.ts";
 import { ownCommand, version } from "./version.ts";
@@ -28,7 +28,7 @@ export async function askDaemon(): Promise<Talk> {
       wire.close();
       if (first === "hangs") {
         const d = openDb(stateRoot()).daemon();
-        if (d && processStart(d.pid) === d.start) process.kill(d.pid, "SIGKILL");
+        if (d && whereIs(d.pid, d.start) === "running") process.kill(d.pid, "SIGKILL");
       }
     } else if (!started) {
       if (!(await throughSystemd())) startDaemon();
@@ -80,7 +80,7 @@ export function needMachine(
   },
 ): Machine {
   const { command, say, on, ...rest } = o;
-  const need: Need = { ...rest, who: { pid: process.pid, start: processStart(process.pid)!, version: version() } };
+  const need: Need = { ...rest, who: { pid: process.pid, start: identity(process.pid)!, version: version() } };
   let talk: Talk | null = null;
   let name = on ?? "";
   let run = "";
@@ -102,6 +102,7 @@ export function needMachine(
 
   return {
     async first() {
+      const start = performance.now();
       for (let tries = 0; ; tries++) {
         const got = await ask(on ? { t: "again", machine: on, ...need } : { t: "need", ...need });
         if (got?.t === "gone") throw new GoneError(got.message);
@@ -113,6 +114,8 @@ export function needMachine(
         } catch (e) {
           const closing = !on && e instanceof RunnerError && e.code === "closing";
           if (!closing && (!(e instanceof LinkLostError) || tries > 20)) throw e;
+          if (closing && performance.now() - start > 2 * times().closed)
+            throw new Error("The machine is closed to commands and isn't deleted either. Try heatpipe down.");
           await Bun.sleep(100);
         }
       }

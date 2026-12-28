@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { type Asked, check } from "../src/laptop/check.ts";
+import type { Cloud } from "../src/laptop/cloud.ts";
 import { type ImageEntry, openDb } from "../src/laptop/db.ts";
 import { digitalOcean } from "../src/laptop/digitalocean.ts";
 import { makeMachine } from "../src/laptop/make.ts";
+import { identity } from "../src/laptop/process.ts";
 import type { Use } from "../src/shared/protocol.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
 import { movedClock, tempDir } from "./fixtures.ts";
@@ -25,7 +27,10 @@ async function start() {
   const want = { account: "work", tag: TAG, size: SIZE, region: "blr1", image: "ubuntu-24-04-x64", keys: ["7"], fresh };
   const e = await makeMachine({ cloud, db, clock }, want);
   // What its runner would say; null is silence.
-  const runner = { says: null as Partial<Use> | null, agrees: true, asked: 0, closed: 0 };
+  const runner = {
+    ...{ says: null as Partial<Use> | null, agrees: true, asked: 0, closed: 0 },
+    ...{ reopened: 0, cancelled: [] as string[], off: 0 },
+  };
   const reach = async (): Promise<Asked | null> => {
     runner.asked++;
     if (!runner.says) return null;
@@ -36,6 +41,12 @@ async function start() {
         runner.closed++;
         return runner.agrees;
       },
+      reopen: async () => void runner.reopened++,
+      cancel: async (id) => {
+        runner.cancelled.push(id);
+        runner.says = { idleFor: 0 };
+      },
+      off: async () => void runner.off++,
       stop() {},
     };
   };
@@ -44,10 +55,15 @@ async function start() {
     ...s,
     up: (heard: { inUse: boolean; ago: number }) =>
       db.changeMachine(e.name, {
-        state: "up",
+        ...{ state: "up", address: "192.0.2.77" },
         heard: { at: clock.now() - heard.ago, inUse: heard.inUse, usedAt: clock.now() - heard.ago },
       }),
-    check: () => check({ cloudFor: async () => ({ cloud, idle: 10 * MIN }), db, clock, reach }),
+    reach,
+    check: (o: { cloud?: Cloud; reach?: () => Promise<Asked | null>; daemon?: boolean } = {}) =>
+      check({
+        cloudFor: async () => ({ cloud: o.cloud ?? cloud, idle: 10 * MIN }),
+        ...{ db, clock, reach: o.reach ?? reach, hasDaemon: () => o.daemon ?? false },
+      }),
     left: () => [...fake.machines.values()].map((m) => m.name),
   };
 }
@@ -177,9 +193,98 @@ test("without a token, or with a refused delete, it says so", async () => {
   const s = await start();
   s.up({ inUse: false, ago: 60 * MIN });
   const reach = async () => null;
-  const said = await check({ cloudFor: async () => null, db: s.db, clock: s.clock, reach });
+  const said = await check({ cloudFor: async () => null, db: s.db, clock: s.clock, reach, hasDaemon: () => false });
   expect(said).toEqual([expect.stringContaining("token")]);
   s.runner.says = { idleFor: 60 * MIN };
   s.fake.next.refuse = { path: "DELETE", status: 403, message: "not today" };
   expect(await s.check()).toEqual([expect.stringContaining("not today")]);
+});
+
+test("a run whose command is gone is ended, so that its result doesn't hold the machine while there is no daemon", async () => {
+  const s = await start();
+  s.up({ inUse: true, ago: 0 });
+  const run = { machine: s.e.name, project: "p", command: "pnpm test", pid: 999_999_999, at: s.clock.now() };
+  s.db.startRun({ ...run, id: "abc123", pidStart: identity(process.pid)! });
+  s.runner.says = { inUse: true, runs: [{ id: "abc123", project: "p", state: "waiting", for: 60 * MIN }] };
+  await s.check();
+  expect([s.runner.cancelled, s.db.openRuns(), s.left().length]).toEqual([["abc123"], [], 1]);
+  s.runner.says = { idleFor: 15 * MIN };
+  await s.check();
+  expect(s.left()).toEqual([]);
+});
+
+test("one whose command lives, or a folder that is kept, is left as it is", async () => {
+  const s = await start();
+  s.up({ inUse: true, ago: 0 });
+  const run = { machine: s.e.name, project: "p", command: "x", at: s.clock.now() };
+  s.db.startRun({ ...run, id: "aaaaaa", pid: process.pid, pidStart: identity(process.pid)! });
+  s.db.startRun({ ...run, id: "bbbbbb", pid: 999_999_999, pidStart: "1" });
+  s.db.endRun("bbbbbb", { code: 1, at: s.clock.now() - 10 * MIN });
+  // In a sandbox with process numbers of its own: as long as there is a daemon, that one knows better.
+  s.db.startRun({ ...run, id: "cccccc", pid: 7, pidStart: "123@99" });
+  const listed = { project: "p", for: MIN };
+  s.runner.says = {
+    inUse: true,
+    runs: [
+      { ...listed, id: "aaaaaa", state: "running" },
+      { ...listed, id: "bbbbbb", state: "kept" },
+      { ...listed, id: "cccccc", state: "running" },
+    ],
+  };
+  await s.check({ daemon: true });
+  expect(s.runner.cancelled).toEqual([]);
+  await s.check({ daemon: false });
+  expect(s.runner.cancelled).toEqual(["cccccc"]);
+});
+
+test("a token that isn't accepted any more is said, and an idle machine told to go off", async () => {
+  const s = await start();
+  s.up({ inUse: false, ago: MIN });
+  s.runner.says = { idleFor: MIN };
+  s.fake.next.refuse = { path: "", status: 401, message: "Unable to authenticate you", id: "Unauthorized" };
+  expect(await s.check()).toEqual([expect.stringContaining("token")]);
+  expect(s.runner.off).toBe(0);
+  s.runner.says = { idleFor: 20 * MIN };
+  expect((await s.check()).length).toBe(1);
+  expect([s.runner.off, s.left().length]).toEqual([1, 1]);
+});
+
+test("with a token for another team a machine whose runner answers isn't forgotten", async () => {
+  const s = await start();
+  s.up({ inUse: true, ago: 0 });
+  s.runner.says = { inUse: true };
+  s.clock.pass(5 * MIN);
+  const other = await start();
+  expect(await s.check({ cloud: other.cloud })).toEqual([expect.stringContaining("team")]);
+  expect([s.left(), s.db.machines().length]).toEqual([[s.e.name], 1]);
+});
+
+test("a delete that doesn't get through opens the machine again", async () => {
+  const s = await start();
+  s.up({ inUse: false, ago: 0 });
+  s.runner.says = { idleFor: 20 * MIN };
+  const reach = async () => {
+    const asked = (await s.reach())!;
+    const close = async () => {
+      s.fake.next.portal = "ok";
+      return asked.close();
+    };
+    return { ...asked, close };
+  };
+  await s.check({ reach });
+  expect([s.runner.closed, s.runner.reopened, s.left().length]).toEqual([1, 1, 1]);
+});
+
+test("the laptop sleeps in the middle of a check: the runner still gets its 2 minutes", async () => {
+  const s = await start();
+  s.up({ inUse: true, ago: MIN });
+  let asked = 0;
+  const reach = async (): Promise<Asked | null> => {
+    asked++;
+    if (asked === 1) s.clock.asleep(3 * 60 * MIN); // (the lid closes during the first question)
+    return asked < 6 ? null : s.reach(); // (right after waking ssh isn't through yet)
+  };
+  s.runner.says = { inUse: true };
+  await s.check({ reach });
+  expect([asked, s.left()]).toEqual([6, [s.e.name]]);
 });

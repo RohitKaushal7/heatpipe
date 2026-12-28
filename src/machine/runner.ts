@@ -9,7 +9,7 @@ import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
 import { HOME, projectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
-import { ClosingError, type Place, type Run, Runs, reasonFor } from "./runs.ts";
+import { ClosingError, type Place, type Run, Runs, reasonFor, spell } from "./runs.ts";
 import { prepareSave, setupHere, updateSystem } from "./saving.ts";
 import { openStore } from "./store.ts";
 import { setupsHere } from "./tools.ts";
@@ -72,10 +72,12 @@ async function lookAround(): Promise<void> {
     if (now - r.keptAt > times().keep && r.visitors === 0) void runs.drop(r.id).catch(console.error);
   }
   for (const r of list) if (now - r.endedAt > times().forget) void runs.drop(r.id).catch(console.error);
+  if (runs.closing && runs.closedFor > times().closed) runs.reopen(); // (whoever closed it hasn't deleted it)
   if (what === "stop runs") for (const r of list) r.over || r.giveUp();
   if (what !== "off" || now - refusedAt < 60_000) return;
   refusedAt = now; // (asked again in a minute: the cloud may not have answered whose machine this is)
-  await switchOff("the laptop is gone").catch(() => {});
+  runs.close("itself"); // (so that no run comes in between)
+  await switchOff("the laptop is gone").catch(() => runs.reopen());
 }
 
 /** One connection, until it ends. */
@@ -93,13 +95,14 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
         if (msg.t === "here") {
           const { idle, lost, watcher, busy } = msg;
           Object.assign(laptop, { idle, lost, watcher });
+          runs.daemonIsClosing(msg.closing);
           if (busy) runs.used();
           await w.send({ t: "use", use: await use() });
         } else if (msg.t === "how") await w.send({ t: "use", use: await use() });
         else if (msg.t === "close") {
-          if (!runs.inUse && !isBuilding()) runs.closing = true;
+          if (!runs.inUse && !isBuilding()) runs.close(msg.check ? "check" : "daemon");
           await w.send({ t: "closed", ok: runs.closing });
-        } else if (msg.t === "reopen") runs.closing = false;
+        } else if (msg.t === "reopen") runs.reopen();
         else if (msg.t === "prepareSave") {
           if (!runs.closing) throw new Error("the machine is still open to commands");
           await prepareSave();
@@ -143,18 +146,31 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
         } else if (msg.t === "done") {
           if (mine() && !run!.hold()) void runs.drop(run!.id).catch(console.error);
           run = null;
-        } else if (msg.t === "cancel") void runs.drop(msg.id).catch(console.error);
-        else if (msg.t === "buildBase") {
+        } else if (msg.t === "cancel") {
+          if (runs.get(msg.id)?.state !== "kept") void runs.drop(msg.id).catch(console.error);
+        } else if (msg.t === "buildBase") {
           const { project, store } = here();
           if (runs.closing) throw new ClosingError();
           const build = { since: performance.now() };
           builds.add(build);
+          const late = Promise.withResolvers<never>();
+          let isLate = false;
+          const clock = setTimeout(() => {
+            isLate = true;
+            const last = building.length > 0 ? "" : ", before its first command had started";
+            late.reject(new Error(`the build was stopped after ${spell(times().building)}${last}`));
+            for (const r of building) r.signal("SIGKILL");
+          }, times().building);
           const onStart = (r: Running) => {
             building.push(r);
-            if (gone) r.signal("SIGKILL");
+            if (gone || isLate) r.signal("SIGKILL");
           };
-          void buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart)
-            .finally(() => builds.delete(build))
+          const made = buildBase(project, store, msg.req, body, (line) => void w.send({ t: "log", line }), onStart);
+          void Promise.race([made, late.promise])
+            .finally(() => {
+              clearTimeout(clock);
+              builds.delete(build);
+            })
             .then(
               (info) => w.send({ t: "base", info }),
               (e) => w.send({ t: "error", code: e instanceof ArchiveError ? "archive" : "base", message: e.message }),

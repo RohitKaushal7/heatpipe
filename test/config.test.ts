@@ -164,7 +164,7 @@ const mistakes: [string, string, string][] = [
     'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmonthly_limit = "50"',
     "monthly_limit",
   ],
-  ["runs longer than a machine may live", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_run_hours = 24', "23"],
+  ["runs longer than a machine may live", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_run_hours = 23', "22"],
   ["no idle time at all", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nidle_minutes = 0', "idle_minutes"],
 ];
 for (const [what, toml, names] of mistakes)

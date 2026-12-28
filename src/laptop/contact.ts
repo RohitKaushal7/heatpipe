@@ -25,6 +25,7 @@ export type Contact = {
   ready(say: (line: string) => void, o?: { firstTry?: boolean }): Promise<void>;
   /** Asks now. Null without an answer. */
   ask(): Promise<Use | null>;
+  /** Stops a run and forgets it. True once the machine says that it has no such run. */
   cancel(id: string): Promise<boolean>;
   close(): Promise<boolean>;
   reopen(): Promise<void>;
@@ -36,8 +37,16 @@ export type Contact = {
   stop(): void;
 };
 
+/** Nobody keeps in touch with this machine any more. */
+export class StoppedError extends Error {
+  constructor() {
+    super("heatpipe's daemon is ending. Try again.");
+  }
+}
+
 /** To daemon.log. */
 const note = (name: string, what: string) => console.error(`${new Date().toISOString()} ${name}: ${what}`);
+const CLOSE = { t: "close" } as const;
 const WAITS = [200, 500, 1000, 2000, 5000];
 /** Connections kept ready, for the projects used last. */
 const READY = 4;
@@ -109,7 +118,9 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       );
     };
     let l = (await greet()) as Link | null;
-    const replace = l !== null && use!.version !== version && wantsOwn && !isBusy(use!);
+    // Closed first: another laptop's run may be on its way to it.
+    const replace =
+      l !== null && use!.version !== version && wantsOwn && !isBusy(use!) && (await request(l, CLOSE, "closed")).ok;
     if (!l || replace) {
       l?.close();
       // One that doesn't answer may only be starting, by another laptop's doing: that is none of ours to replace.
@@ -239,7 +250,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     async up(how = {}) {
       const before = failures;
       while (!up) {
-        if (stopped) throw new Error("the daemon is ending");
+        if (stopped) throw new StoppedError();
         if (how.firstTry && failures > before && failure) throw failure;
         await changed.promise;
       }
@@ -261,7 +272,15 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       }
     },
     ask: async () => (control ? sayHere(control).catch(() => null) : null),
-    cancel: async (id) => (control ? control.wire.send({ t: "cancel", id }) : false),
+    // (that it was sent says little: the connection may be dead, and nobody has noticed)
+    async cancel(id) {
+      const l = control;
+      if (!l || !(await l.wire.send({ t: "cancel", id }))) return false;
+      return sayHere(l).then(
+        (now) => !now.runs.some((r) => r.id === id),
+        () => false,
+      );
+    },
     close: async () => (control ? (await request(control, { t: "close" }, "closed")).ok : false),
     async prepareSave() {
       if (!control) throw new Error("the machine can't be reached");

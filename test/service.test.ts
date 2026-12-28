@@ -44,6 +44,7 @@ Description=Delete heatpipe's machines that nobody uses, should its daemon have 
 [Service]
 Type=oneshot
 ExecStart="/opt/heat pipe" check
+TimeoutStartSec=10min
 `);
   expect(await unit("heatpipe-check.timer")).toBe(`[Unit]
 Description=Look every 15 minutes, and on waking, whether heatpipe left a machine behind

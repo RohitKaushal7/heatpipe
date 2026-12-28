@@ -137,12 +137,14 @@ export type ToMachine =
   | ({ t: "resize" } & Size)
   | { t: "signal"; name: "SIGINT" | "SIGTERM" }
   /** The daemon says this every few seconds; without it the machine takes the laptop for gone. `busy`: a command is there that
-   * the machine doesn't know of yet. The rest is what to do alone: go after `idle`, hold results for `lost`, both in ms. */
-  | { t: "here"; busy: boolean; idle: number; lost: number; watcher: boolean }
+   * the machine doesn't know of yet. `closing`: whether the daemon is about to delete it; if not, one that the daemon had closed
+   * opens again. The rest is what to do alone: go after `idle`, hold results for `lost`, both in ms. */
+  | { t: "here"; busy: boolean; closing: boolean; idle: number; lost: number; watcher: boolean }
   /** What are you doing? Answered as `here` is, but it doesn't count as the laptop's word that it is there. */
   | { t: "how" }
-  /** Take nothing new, if nothing is going on. */
-  | { t: "close" }
+  /** Take nothing new, if nothing is going on. Unless this goes on and the machine is deleted, it opens again after a few
+   * minutes. `check`: it isn't the daemon that asks, so the daemon's word doesn't open it. */
+  | { t: "close"; check?: boolean }
   | { t: "reopen" }
   /** Clear away what runs left, for the machine to be saved. Only after `close`. */
   | { t: "prepareSave" }

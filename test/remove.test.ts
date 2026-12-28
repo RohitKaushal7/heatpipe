@@ -163,7 +163,7 @@ test("when the look before a delete fails, the delete isn't sent", async () => {
   const s = await start();
   const e = await s.make();
   s.fake.next.refuse = { path: "GET", status: 403, message: "no reading today" };
-  expect(await removeMachine(e.name, s.d, { why: "idle" })).toBe("unreachable");
+  expect(await removeMachine(e.name, s.d, { why: "idle" })).toBe("denied");
   expect(s.deletes()).toEqual([]);
 });
 

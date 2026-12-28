@@ -13,12 +13,19 @@ const TIMES = {
   silent: 30 * SECOND,
   /** How long runs, results and kept folders outlast a laptop that is gone. */
   lost: HOUR,
+  /** A machine the cloud doesn't know is forgotten once its runner hasn't answered for this long either. */
+  unknown: 30 * SECOND,
+  /** A machine this young takes any run, however long that may take. */
+  young: HOUR,
+  /** A machine that was closed and then not deleted opens by itself after this. */
+  closed: 5 * MINUTE,
   /** A runner is asked in vain for this long before it counts as unreachable. */
   unanswered: 2 * MINUTE,
   /** At most this long from asking for a machine until its runner answers. */
   starting: 15 * MINUTE,
   saving: 15 * MINUTE,
-  building: 15 * MINUTE,
+  /** Building a base is stopped after this. */
+  building: 30 * MINUTE,
   /** How long a machine whose "create" got no answer may still turn up. */
   maybe: HOUR,
   /** A result that nobody has fetched for this long is dropped, laptop or not. */
@@ -49,5 +56,14 @@ export function times(): Times {
   return set ? { ...TIMES, ...JSON.parse(set) } : TIMES;
 }
 
-export type Clock = { now(): number; sleep(ms: number): Promise<void> };
-export const realClock: Clock = { now: () => Date.now(), sleep: (ms) => Bun.sleep(ms) };
+export type Clock = {
+  now(): number;
+  /** For how long something has been: it stands still while the laptop sleeps, and nobody can set it. */
+  steady(): number;
+  sleep(ms: number): Promise<void>;
+};
+export const realClock: Clock = {
+  now: () => Date.now(),
+  steady: () => performance.now(),
+  sleep: (ms) => Bun.sleep(ms),
+};
