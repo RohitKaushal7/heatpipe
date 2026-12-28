@@ -3,6 +3,8 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
 const TIMES = {
+  /** What a minute in the configuration means. */
+  minute: MINUTE,
   /** Without use for this long, a machine goes. Each account can set its own. */
   idle: 10 * MINUTE,
   /** The daemon says "here" this often. */

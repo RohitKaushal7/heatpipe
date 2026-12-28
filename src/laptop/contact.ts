@@ -14,8 +14,8 @@ export type Contact = {
   /** Where commands connect. It is there for as long as the contact is, also while the machine can't be reached. */
   readonly socket: string;
   readonly isUp: boolean;
-  /** Since when it hasn't been, as performance.now() counts. */
-  readonly downSince: number | null;
+  /** For how long it hasn't been, in ms, not counting the time the laptop slept. */
+  readonly silentFor: number;
   /** What the runner said last. */
   readonly use: Use | null;
   /** Resolves once the machine answers. With `firstTry` it fails when the next try does, with the reason. */
@@ -214,8 +214,8 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     get isUp() {
       return up;
     },
-    get downSince() {
-      return downSince;
+    get silentFor() {
+      return downSince === null ? 0 : performance.now() - downSince;
     },
     get use() {
       return use;

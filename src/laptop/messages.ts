@@ -1,4 +1,6 @@
 import type { Use } from "../shared/protocol.ts";
+import type { RunRow } from "./db.ts";
+import type { AccountStatus, Down } from "./keeper.ts";
 
 // What a command and the daemon say to each other, on this laptop. The command keeps its connection for as long as it lives: that
 // is how the daemon knows that the machine is needed, and that a command that was killed has a run to cancel.
@@ -23,7 +25,8 @@ export type ToDaemon =
   | { t: "run"; id: string; machine: string; command: string }
   | { t: "ended"; id: string; code: number }
   | { t: "status" }
-  | { t: "down"; account?: string; name?: string; force: boolean };
+  /** `stray`: also one that isn't in the record; a person has typed its name. */
+  | { t: "down"; name?: string; force: boolean; stray?: boolean };
 export type FromDaemon =
   /** First of all. */
   | { t: "hello"; pid: number }
@@ -34,5 +37,11 @@ export type FromDaemon =
   /** The machine isn't there any more, nor what ran on it. */
   | { t: "gone"; message: string }
   | { t: "status"; status: Status }
-  | { t: "ok"; message: string };
-export type Status = { machines: { name: string; up: boolean; use: Use | null }[] };
+  | ({ t: "down" } & Down);
+export type Status = {
+  accounts: (AccountStatus | { account: string; error: string })[];
+  /** Machines someone made themselves. */
+  hands: { name: string; up: boolean; use: Use | null }[];
+  running: RunRow[];
+  last: RunRow[];
+};

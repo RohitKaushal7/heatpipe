@@ -5,8 +5,22 @@ import { run } from "../shared/proc.ts";
 import type { BaseSpec } from "../shared/protocol.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 
-/** A machine and whose work may go to it. */
-export type Account = { name: string; host: string; owners: string[]; folders: string[]; sshConfig?: string };
+/** Whose work may go where. */
+type Allowed = { name: string; owners: string[]; folders: string[] };
+/** A machine someone made and looks after themselves. */
+export type HandAccount = Allowed & { host: string; sshConfig?: string };
+/** A cloud account in which heatpipe makes machines and deletes them. */
+export type CloudAccount = Allowed & {
+  cloud: "digitalocean";
+  region: string;
+  size: string;
+  /** Dollars. */
+  monthlyLimit: number;
+  idleMinutes: number;
+  maxRunHours: number;
+};
+export type Account = HandAccount | CloudAccount;
+export const isCloud = (a: Account): a is CloudAccount => "cloud" in a;
 export type ProjectConfig = {
   name: string;
   /** New files that aren't sent, as in .gitignore. */
@@ -44,6 +58,13 @@ function reader(t: Table, where: string, known: string[]) {
       if (v !== undefined && typeof v !== "string") throw new Error(`${where}: ${k} should be text`);
       return v;
     },
+    /** A number between these two, both included. */
+    number(k: string, least: number, most: number): number | undefined {
+      const v = t[k];
+      if (v !== undefined && (typeof v !== "number" || !(v >= least && v <= most)))
+        throw new Error(`${where}: ${k} should be a number from ${least} to ${most}`);
+      return v as number | undefined;
+    },
     list(k: string): string[] {
       const v = t[k] ?? [];
       if (!Array.isArray(v) || v.some((x) => typeof x !== "string"))
@@ -58,20 +79,49 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
   const accounts = ((await readToml(file))?.accounts ?? {}) as Record<string, Table>;
   return Promise.all(
     Object.entries(accounts).map(async ([name, t]) => {
-      const r = reader(t, `${file}, accounts.${name}`, ["host", "owners", "folders", "ssh_config"]);
-      const host = r.text("host");
-      if (!host) throw new Error(`${file}, accounts.${name}: host is missing`);
-      const sshConfig = r.text("ssh_config");
+      const where = `${file}, accounts.${name}`;
+      const both = ["owners", "folders"];
+      if (t.host !== undefined && t.cloud !== undefined)
+        throw new Error(
+          `${where} has a host and a cloud. A host is a machine of yours; a cloud is where heatpipe makes one.`,
+        );
+      if (t.host === undefined && t.cloud === undefined)
+        throw new Error(`${where} needs a host = "…" or a cloud = "digitalocean". heatpipe init sets one up.`);
+      const hand = t.host !== undefined;
+      const r = reader(
+        t,
+        where,
+        hand
+          ? ["host", "ssh_config", ...both]
+          : ["cloud", "region", "size", "monthly_limit", "idle_minutes", "max_run_hours", ...both],
+      );
       const folders = r.list("folders").map(expand);
-      return {
+      const allowed: Allowed = {
         name,
-        host,
         owners: r.list("owners").map((o) => o.toLowerCase()),
         folders: await Promise.all(folders.map((f) => realpath(f).catch(() => f))),
-        ...(sshConfig ? { sshConfig: expand(sshConfig) } : {}),
+      };
+      if (hand) {
+        const sshConfig = r.text("ssh_config");
+        return { ...allowed, host: r.text("host")!, ...(sshConfig ? { sshConfig: expand(sshConfig) } : {}) };
+      }
+      const cloud = r.text("cloud");
+      if (cloud !== "digitalocean") throw new Error(`${where}: heatpipe can't use "${cloud}" yet, only "digitalocean"`);
+      const need = (k: string) => r.text(k) ?? raise(`${where}: ${k} is missing`);
+      return {
+        ...allowed,
+        cloud,
+        region: need("region"),
+        size: need("size"),
+        monthlyLimit: r.number("monthly_limit", 1, 1_000_000) ?? 50,
+        idleMinutes: r.number("idle_minutes", 1, 600) ?? 10,
+        maxRunHours: r.number("max_run_hours", 0.1, 23) ?? 6, // (a machine doesn't get older than a day)
       };
     }),
   );
+}
+function raise(message: string): never {
+  throw new Error(message);
 }
 
 /** "github.com/owner/repo" from any way of writing a git address. */
@@ -103,7 +153,7 @@ function accountFor(place: Place, accounts: Account[], configDir: string): Accou
   const file = path.join(configDir, "config.toml");
   if (accounts.length === 0)
     throw new NoAccountError(
-      `No machine is set up yet. Write ${file}:\n\n[accounts.work]\nhost = "a name from your SSH config"\nowners = ["a GitHub owner whose repos may run there"]\nfolders = ["~/a/folder/that/may/run/there"]\n`,
+      `No machine is set up yet. Run heatpipe init, or for a machine you made yourself write ${file}:\n\n[accounts.work]\nhost = "a name from your SSH config"\nowners = ["a GitHub owner whose repos may run there"]\nfolders = ["~/a/folder/that/may/run/there"]\n`,
     );
   const names = accounts.map((a) => `[accounts.${a.name}]`).join(" or ");
   if (place.origin) {

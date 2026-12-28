@@ -1,7 +1,7 @@
 import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
-import { allowedOn, resolveProject } from "../laptop/config.ts";
+import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -19,6 +19,7 @@ type RunOptions = {
   allowLarge: boolean;
   timing: boolean;
   host?: string;
+  maxMs?: number;
   command: string[];
 };
 
@@ -36,6 +37,7 @@ function parseRun(args: string[]): RunOptions {
     if (a === "--with") o.with.push(value(a));
     else if (a === "--out") o.out.push(value(a));
     else if (a === "--host") o.host = value(a);
+    else if (a === "--max") o.maxMs = parseMax(value(a));
     else if (a === "--raw") o.raw = true;
     else if (a === "--allow-large") o.allowLarge = true;
     else if (a === "--timing") o.timing = true;
@@ -47,6 +49,14 @@ function parseRun(args: string[]): RunOptions {
   o.command = args.slice(i);
   if (o.command.length === 0) raise("What should it run? heatpipe run -- <command...>");
   return o;
+}
+
+/** "12h" or "90m". Up to 23 hours: no machine gets older than a day. */
+function parseMax(text: string): number {
+  const [, n, unit] = text.match(/^(\d+(?:\.\d+)?)(h|m)$/) ?? [];
+  const ms = Number(n) * (unit === "h" ? 3_600_000 : 60_000);
+  if (!(ms > 0 && ms <= times().oldAge)) raise('--max needs a time like "12h" or "90m", at most 23h');
+  return ms;
 }
 
 export async function runCommand(args: string[]): Promise<number> {
@@ -68,12 +78,13 @@ export async function runCommand(args: string[]): Promise<number> {
     took[what] = performance.now() - start;
     return got;
   };
+  const maxMs = o.maxMs ?? (isCloud(p.account) ? p.account.maxRunHours * 3_600_000 : times().maxRun);
   const machine = needMachine({
     account: p.account.name,
     host: o.host,
     project: { key: p.key, name: p.project.name },
     dir: cwd,
-    maxMs: times().maxRun,
+    maxMs,
     command: o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
   });
@@ -120,7 +131,7 @@ export async function runCommand(args: string[]): Promise<number> {
     const job = runOn(
       { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
       {
-        maxMs: times().maxRun,
+        maxMs,
         snapshot: snapshot!,
         withs: others,
         argv: o.command,

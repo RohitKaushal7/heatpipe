@@ -1,0 +1,30 @@
+import { LIB, machineFiles } from "./machine-files.ts";
+import { onMachine, putFiles, type SshTarget } from "./tunnel.ts";
+
+/** What machine/ amounts to. A machine that was set up by another heatpipe, or by none, is set up again. */
+export const setupVersion = new Bun.CryptoHasher("sha256")
+  .update(JSON.stringify(machineFiles))
+  .digest("hex")
+  .slice(0, 12);
+
+/** Waits until a new machine lets us in, and sets it up unless its image had that done. */
+export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> {
+  const mark = `${LIB}/setup-version`;
+  for (;;) {
+    const r = await onMachine(to, `cat ${mark} 2>/dev/null; true`);
+    if (giveUp.aborted) throw new Error("given up");
+    if (r.code === 0) {
+      if (Buffer.from(r.stdout).toString().trim() === setupVersion) return;
+      break;
+    }
+    await Bun.sleep(500);
+  }
+  await putFiles(to, LIB, machineFiles);
+  // The cloud's own first steps come before ours: they change where packages come from.
+  const first = "if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1; fi";
+  const r = await onMachine(to, `${first}; sh ${LIB}/setup.sh 2>&1 && echo ${setupVersion} > ${mark}`);
+  if (r.code !== 0) {
+    const said = `${Buffer.from(r.stdout)}${r.stderr}`.trim().split("\n").slice(-15).join("\n");
+    throw new Error(`The new machine couldn't be set up:\n${said}`);
+  }
+}

@@ -30,6 +30,8 @@ export type FakeMachine = {
   createdAt: number;
   listedFrom: number;
   busyUntil: number;
+  /** Nothing runs behind it. */
+  planted?: boolean;
   actions: { type: string; status: string; started_at: string; completed_at: string | null }[];
 };
 export type FakeImage = { id: number; name: string; bytes: number; minDisk: number; region: string; readyAt: number };
@@ -78,7 +80,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
   const missing = () => said("not_found", "The resource you were accessing could not be found.", 404);
   const iso = (at: number) => new Date(at).toISOString();
   const sync = async (m: FakeMachine) => {
-    if (o.host && m.status !== "new") m.status = await o.host.status(m.name);
+    if (o.host && !m.planted && m.status !== "new") m.status = await o.host.status(m.name);
     return m;
   };
   const droplet = (m: FakeMachine) => ({
@@ -291,6 +293,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
         listedFrom: 0,
         busyUntil: 0,
         actions: [],
+        planted: true,
         ...m,
       };
       machines.set(`${made.id}`, made);

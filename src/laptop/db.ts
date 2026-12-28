@@ -58,6 +58,8 @@ export function openDb(stateRoot: string) {
     "create table if not exists daemon (one integer primary key check (one = 1), pid integer not null, start text not null)",
   );
 
+  db.run("create table if not exists said (what text primary key)");
+
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
   /** Reads, changes and writes back an entry with nobody in between. */
@@ -130,6 +132,19 @@ export function openDb(stateRoot: string) {
     lastRuns(n: number): RunRow[] {
       const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
       return rows.map((r) => ({ ...r }));
+    },
+
+    /** True the first time for this text, whichever process asks. */
+    sayOnce: (what: string): boolean =>
+      db.query("insert or ignore into said (what) values ($what)").run({ what }).changes > 0,
+    /** Why a machine of ours is no more, and when it was last heard. */
+    gone(name: string): { why: string; heardAt: number | null } | null {
+      const row = db
+        .query<Row & { why: string }, { name: string }>(
+          "select why, entry from machines where name = $name and gone_at is not null",
+        )
+        .get({ name });
+      return row && { why: row.why, heardAt: (JSON.parse(row.entry) as MachineEntry).heard?.at ?? null };
     },
 
     /** The one daemon, or the last there was. */

@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import path from "node:path";
-import { allowedOn, NoAccountError, resolveProject } from "../src/laptop/config.ts";
+import { allowedOn, NoAccountError, type Resolved, readAccounts, resolveProject } from "../src/laptop/config.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 let configDir: string;
@@ -28,6 +28,7 @@ packages = ["node_modules"]
 `,
   });
 });
+const hostOf = (r: Resolved) => ("host" in r.account ? r.account.host : null);
 const repoOf = async (url: string, files = {}) => {
   const dir = await tempRepo({ "a.txt": "a\n", ...files });
   sh(dir, "git", "remote", "add", "origin", url);
@@ -42,11 +43,13 @@ test("a repo goes to the account that lists its GitHub owner, however the addres
     "ssh://git@github.com/acme/shop.git",
   ]) {
     const r = await resolveProject(await repoOf(url), configDir);
-    expect([r.account.name, r.account.host, r.project.name]).toEqual(["work", "work-box", "shop"]);
+    expect([r.account.name, hostOf(r), r.project.name]).toEqual(["work", "work-box", "shop"]);
     keys.add(r.key);
   }
   expect(keys.size).toBe(1);
-  expect((await resolveProject(await repoOf("git@github.com:someone/x.git"), configDir)).account.host).toBe("my-box");
+  expect((await resolveProject(await repoOf("git@github.com:someone/x.git"), configDir)).account).toMatchObject({
+    host: "my-box",
+  });
 });
 
 test("a project's own settings are found by its repo", async () => {
@@ -118,3 +121,52 @@ test("git's own environment, as set inside a hook, doesn't change whose folder i
     delete process.env.GIT_DIR;
   }
 });
+
+test("an account on a cloud, with what it doesn't say filled in", async () => {
+  const dir = await tempDir({
+    "config.toml": `[accounts.work]
+cloud = "digitalocean"
+region = "blr1"
+size = "c-16"
+owners = ["acme"]
+
+[accounts.big]
+cloud = "digitalocean"
+region = "fra1"
+size = "c-32"
+monthly_limit = 200
+idle_minutes = 5
+max_run_hours = 12
+`,
+  });
+  expect(await readAccounts(dir)).toEqual([
+    {
+      ...{ name: "work", owners: ["acme"], folders: [], cloud: "digitalocean", region: "blr1", size: "c-16" },
+      ...{ monthlyLimit: 50, idleMinutes: 10, maxRunHours: 6 },
+    },
+    {
+      ...{ name: "big", owners: [], folders: [], cloud: "digitalocean", region: "fra1", size: "c-32" },
+      ...{ monthlyLimit: 200, idleMinutes: 5, maxRunHours: 12 },
+    },
+  ]);
+});
+
+const mistakes: [string, string, string][] = [
+  ["both a host and a cloud", 'host = "x"\ncloud = "digitalocean"', "host"],
+  ["neither", 'owners = ["acme"]', "cloud"],
+  ["a cloud it doesn't know", 'cloud = "clouds-r-us"\nregion = "a"\nsize = "b"', "clouds-r-us"],
+  ["no region", 'cloud = "digitalocean"\nsize = "c-16"', "region"],
+  ["a cloud's settings on a host", 'host = "x"\nsize = "c-16"', "size"],
+  [
+    "a limit that is no number",
+    'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmonthly_limit = "50"',
+    "monthly_limit",
+  ],
+  ["runs longer than a machine may live", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_run_hours = 24', "23"],
+  ["no idle time at all", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nidle_minutes = 0', "idle_minutes"],
+];
+for (const [what, toml, names] of mistakes)
+  test(`a mistake in an account is named: ${what}`, async () => {
+    const dir = await tempDir({ "config.toml": `[accounts.work]\n${toml}\n` });
+    await expect(readAccounts(dir)).rejects.toThrow(names);
+  });

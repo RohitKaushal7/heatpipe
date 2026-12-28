@@ -3,6 +3,7 @@ import { buildBase } from "./commands/base.ts";
 import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { runCommand } from "./commands/run.ts";
+import { statusCommand } from "./commands/status.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
@@ -14,7 +15,14 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       --raw            leave the machine's own paths in the output
       --allow-large    send more than 50 MB
       --timing         say where the time went
+      --max TIME       let it take this long, as 12h or 90m (6 hours, unless the account says otherwise)
       --host HOST      another machine than the account's
+
+  heatpipe status [--json]
+      the machine, what runs on it, what this month has cost, and anything that needs you
+
+  heatpipe down [--force] [MACHINE]
+      delete the machine now
 
   heatpipe base build [--host HOST]
       pack the project's main branch, packages and caches on the machine
@@ -24,6 +32,7 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
   if (first === "run") return runCommand(args.slice(1));
+  if (first === "status") return statusCommand(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);

@@ -1,0 +1,373 @@
+import type { Use } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
+import type { Size } from "./cloud.ts";
+import type { CloudAccount } from "./config.ts";
+import { type Fresh, makeMachine, type Tools } from "./make.ts";
+import { lookAt, removeMachine } from "./remove.ts";
+import { type MachineEntry, verdict } from "./rules.ts";
+
+/** A machine whose runner answers, and the connection to it. */
+export type Reached = {
+  readonly name: string;
+  readonly socket: string;
+  /** What the runner said last. */
+  readonly use: Use | null;
+  /** How long it hasn't answered, in ms. 0 while it does. */
+  readonly silentFor: number;
+  ask(): Promise<Use | null>;
+  close(): Promise<boolean>;
+  reopen(): Promise<void>;
+  off(): Promise<void>;
+  stop(): void;
+};
+export type KeeperTools = Tools & {
+  /** This laptop's own tag. */
+  tag: string;
+  /** The ids of the SSH keys that may log in. */
+  keys(): Promise<string[]>;
+  fresh(): Promise<Fresh>;
+  /** Resolves once the machine is set up and its runner answers, however long that takes. */
+  reach(e: MachineEntry, giveUp: AbortSignal): Promise<Reached>;
+  /** A command is there that needs this machine, whether the machine knows it yet or not. */
+  isWaitedFor(name: string): boolean;
+  /** For the person, whatever they are looking at. */
+  notify(title: string, text: string): void;
+};
+export type Down = {
+  ok: boolean;
+  message: string;
+  /** Something is running on it. */
+  busy?: boolean;
+  /** It has this laptop's tag, but heatpipe has no record of it. */
+  stray?: boolean;
+};
+export type AccountStatus = {
+  account: string;
+  machines: { name: string; size: string; madeAt: number; state: string; why: string; goesAt: number | null }[];
+  strays: string[];
+  spent: number;
+  limit: number;
+  needsYou: string[];
+};
+export type Keeper = ReturnType<typeof makeKeeper>;
+
+/** The cloud's plain system, which machine/setup.sh is written for. */
+const PLAIN = "ubuntu-24-04-x64";
+/** While nothing is wrong, the cloud is asked this often whether it still knows the machine. More recent than the minute that
+ * the sleep signal relies on. */
+const LOOK = 45_000;
+const LOOK_AGAIN = 10_000;
+const MINUTE = 60_000;
+const page = (e: MachineEntry) => `https://cloud.digitalocean.com/droplets/${e.id}`;
+const dollars = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+
+/** One account's machine: there when a command needs it, and gone when none does. */
+export function makeKeeper(a: CloudAccount, d: KeeperTools) {
+  const reached = new Map<string, Reached>();
+  /** On their way to being reached. */
+  const bringing = new Map<string, Promise<void>>();
+  /** About to go: no command gets them any more. */
+  const closing = new Set<string>();
+  const lookedAt = new Map<string, number>();
+  const triedAt = new Map<string, number>();
+  const notedAt = new Map<string, number>();
+  const heardAt = new Map<string, number>();
+  const since = d.clock.now();
+  let making: Promise<void> | null = null;
+  let sizes: Size[] | null = null;
+  let ticking = false;
+  const idle = a.idleMinutes * times().minute;
+  const now = () => d.clock.now();
+  const ago = (at: number | undefined) => (at === undefined ? Number.POSITIVE_INFINITY : Math.abs(now() - at));
+  const entries = () => d.db.machines(a.name);
+
+  /** One that a command can have, or soon. */
+  function usable(maxMs: number): MachineEntry | null {
+    const fits = (e: MachineEntry) => {
+      if ((e.state !== "up" && e.state !== "starting") || e.refused || closing.has(e.name)) return false;
+      if (now() - e.madeAt + maxMs > times().oldAge) return false; // (it wouldn't live to see the end)
+      const r = reached.get(e.name);
+      return r ? r.silentFor < times().unanswered : bringing.has(e.name);
+    };
+    return entries().filter(fits).at(-1) ?? null;
+  }
+
+  function refuse(): void {
+    const stuck = entries().find((e) => e.refused);
+    if (stuck)
+      throw new Error(
+        `${stuck.name} can't be deleted: ${stuck.refused}. It is still billed. Delete it at ${page(stuck)}, or run heatpipe init for a new token. Until then no other machine is made.`,
+      );
+    const spent = d.db.spent(a.name, now());
+    if (spent >= a.monthlyLimit)
+      throw new Error(
+        `This month's limit of ${dollars(a.monthlyLimit)} for "${a.name}" is reached, so no machine is made. To go on, raise monthly_limit in heatpipe's config.toml.`,
+      );
+  }
+  function warn(say: (line: string) => void): void {
+    const spent = d.db.spent(a.name, now());
+    if (spent < 0.8 * a.monthlyLimit) return;
+    if (d.db.sayOnce(`limit ${a.name} ${new Date(now()).toDateString()}`))
+      say(`$${spent.toFixed(2)} of this month's ${dollars(a.monthlyLimit)} for "${a.name}" is spent`);
+  }
+
+  async function make(): Promise<void> {
+    sizes ??= await d.cloud.sizes();
+    const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
+    if (!size) throw new Error(`DigitalOcean has no machines of the size ${a.size} in ${a.region}.`);
+    const image = process.env.HEATPIPE_PLAIN_IMAGE || PLAIN;
+    const keys = await d.keys();
+    const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys, fresh: d.fresh };
+    const e = await makeMachine(d, want);
+    await bring(e.name);
+  }
+
+  /** Follows a machine until its runner answers. Whether it may go meanwhile isn't decided here. */
+  function bring(name: string): Promise<void> {
+    const there = bringing.get(name);
+    if (there) return there;
+    const work = (async () => {
+      const start = now();
+      const giveUp = new AbortController();
+      const late = () => now() - start > times().starting;
+      const failed = () =>
+        new Error(
+          `The machine didn't answer within ${Math.round(times().starting / MINUTE)} minutes. It is deleted. Try again.`,
+        );
+      try {
+        for (;;) {
+          const e = d.db.machine(name);
+          if (!e) throw new Error("The machine went away before it was ready. Try again.");
+          const seen = await lookAt(e, d);
+          if (seen === "on" && d.db.machine(name)?.address) break;
+          if (seen === "off") throw new Error("The machine was switched off before it was ready. Try again.");
+          // Asked for by a daemon that died before the cloud's answer: it may never have been made.
+          if (seen === "absent" && now() - start >= times().unanswered)
+            throw new Error("The machine isn't there. Try again.");
+          if (late()) throw failed();
+          await d.clock.sleep(2000);
+        }
+        let got = null as Reached | null;
+        let error = null as Error | null;
+        d.reach(d.db.machine(name)!, giveUp.signal).then(
+          (r) => {
+            if (giveUp.signal.aborted) r.stop();
+            else got = r;
+          },
+          (e) => {
+            error = e;
+          },
+        );
+        while (!got) {
+          if (error) throw error;
+          if (late()) throw failed();
+          await d.clock.sleep(250);
+        }
+        reached.set(name, got);
+        const at = now();
+        d.db.changeMachine(name, { state: "up", heard: { at, inUse: false, usedAt: at } });
+      } finally {
+        if (!reached.has(name)) giveUp.abort();
+      }
+    })().finally(() => bringing.delete(name));
+    bringing.set(name, work);
+    return work;
+  }
+
+  /** Takes over what the record holds from the daemon before this one. */
+  function takeOver(): void {
+    for (const e of entries()) {
+      const wanted = (e.state === "up" || e.state === "starting") && !e.refused;
+      if (wanted && !reached.has(e.name) && !bringing.has(e.name)) bring(e.name).catch(() => {});
+    }
+  }
+  takeOver();
+
+  /** It is no more, by whoever's doing. */
+  function forget(name: string): void {
+    reached.get(name)?.stop();
+    reached.delete(name);
+    for (const m of [lookedAt, triedAt, notedAt, heardAt]) m.delete(name);
+    closing.delete(name);
+  }
+
+  async function lookAfter(name: string): Promise<void> {
+    let e = d.db.machine(name)!;
+    const r = reached.get(name);
+    const answers = r && r.silentFor === 0 ? r.use : null;
+    const inUse = answers !== null && (answers.inUse || answers.building || d.isWaitedFor(name));
+    if (answers && (ago(heardAt.get(name)) >= LOOK_AGAIN || inUse !== e.heard?.inUse)) {
+      heardAt.set(name, now());
+      d.db.changeMachine(name, { heard: { at: now(), inUse, usedAt: now() - (inUse ? 0 : answers.idleFor) } });
+    }
+
+    let cloud: Awaited<ReturnType<typeof lookAt>> = "on";
+    if (!answers || ago(e.matchedAt ?? undefined) > LOOK) {
+      if (ago(lookedAt.get(name)) < LOOK_AGAIN) return;
+      lookedAt.set(name, now());
+      cloud = await lookAt(e, d);
+    }
+    if (cloud === "mismatch") return stuck(e, "its name or tag was changed in the cloud, so it isn't touched");
+    // One that never got an id may still turn up, whatever became of the process that asked for it.
+    if (cloud === "absent" && !e.id && e.state !== "maybe" && now() - e.madeAt >= times().unanswered)
+      d.db.changeMachine(name, { state: "maybe" });
+    e = d.db.machine(name) ?? e;
+    const seen = {
+      cloud,
+      runner: answers && { inUse, idleFor: inUse ? 0 : answers.idleFor },
+      silentFor: r ? r.silentFor : now() - Math.max(since, Math.min(e.madeAt, now())),
+      imageReady: false,
+    };
+    const what = verdict(e, seen, now(), { idle, grace: 0 });
+    if (what === "forget") {
+      d.db.dropMachine(name, "the cloud doesn't know it any more", now());
+      forget(name);
+    } else if (what === "delete") await remove(e, seen.runner ? "idle" : cloud === "off" ? "off" : "silent");
+  }
+
+  async function remove(e: MachineEntry, why: string): Promise<void> {
+    if (e.refused && ago(triedAt.get(e.name)) < MINUTE) return;
+    triedAt.set(e.name, now());
+    closing.add(e.name);
+    const r = reached.get(e.name);
+    // Agreed with the machine first: a run may have reached it a moment ago.
+    if (r && r.silentFor === 0 && !(await r.close().catch(() => false))) return void closing.delete(e.name);
+    const how = await removeMachine(e.name, d, { why });
+    if (how === "gone") forget(e.name);
+    else if (how === "mismatch") stuck(e, "its name or tag was changed in the cloud, so it isn't touched");
+    else if (how === "refused") {
+      stuck(d.db.machine(e.name)!, d.db.machine(e.name)!.refused!);
+      await r?.off().catch(() => {}); // (then the watcher can delete it, with a token of its own)
+    } else if (how === "unreachable") {
+      closing.delete(e.name);
+      await r?.reopen().catch(() => {});
+    }
+  }
+  /** Only a person can help now. */
+  function stuck(e: MachineEntry, why: string): void {
+    if (e.refused !== why) d.db.changeMachine(e.name, { refused: why });
+    if (ago(notedAt.get(e.name)) < 60 * MINUTE) return;
+    notedAt.set(e.name, now());
+    d.notify("heatpipe can't delete a machine", `${e.name} costs ${dollars(e.price)} an hour. ${why}. ${page(e)}`);
+  }
+
+  return {
+    account: a,
+    /** A machine whose runner answers. `say` hears what takes long. */
+    async need(o: { maxMs: number; say(line: string): void }): Promise<Reached> {
+      let told = false;
+      for (;;) {
+        const e = usable(o.maxMs);
+        const r = e && reached.get(e.name);
+        if (r) {
+          warn(o.say);
+          return r;
+        }
+        if (!e && !making) {
+          refuse();
+          making = make().finally(() => {
+            making = null;
+          });
+          making.catch(() => {});
+        }
+        if (!told) o.say("starting a machine, which takes about 40 s");
+        told = true;
+        if (making) await making;
+        else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
+      }
+    },
+    reachedOne: (name: string): Reached | null => reached.get(name) ?? null,
+    /** Whether there is anything to look after. */
+    isEmpty: () => entries().length === 0 && !making,
+
+    /** Looks after every machine in the record. To be called every second or so. */
+    async tick(): Promise<void> {
+      if (ticking) return;
+      ticking = true;
+      try {
+        takeOver(); // (and what couldn't be reached the last time)
+        for (const e of entries()) await lookAfter(e.name);
+      } finally {
+        ticking = false;
+      }
+    },
+
+    /** The laptop is about to sleep or stop. The network may be gone in a moment, so there is no time to ask first. */
+    async leaving(): Promise<void> {
+      const free = [...reached.values()].filter(
+        (r) => r.use && !r.use.inUse && !r.use.building && !d.isWaitedFor(r.name),
+      );
+      await Promise.all(free.map((r) => removeMachine(r.name, d, { why: "the laptop left", trustRecentMatch: true })));
+    },
+
+    /** Because a person said so. */
+    async down(o: { name?: string; force: boolean; stray?: boolean }): Promise<Down> {
+      const all = entries().filter((e) => e.state !== "maybe");
+      const e = o.name ? all.find((x) => x.name === o.name) : all.at(-1);
+      if (!e) {
+        if (!o.name) return { ok: false, message: "There is no machine to delete." };
+        const m = (await d.cloud.list(d.tag)).find((x) => x.name === o.name);
+        if (!m) return { ok: false, message: `There is no machine ${o.name} of this laptop's.` };
+        if (!o.stray)
+          return {
+            ok: false,
+            stray: true,
+            message: `${m.name} has this laptop's tag, but isn't in heatpipe's record.`,
+          };
+        const price = (await d.cloud.sizes()).find((s) => s.slug === m.size)?.price ?? 0;
+        d.db.addMachine({
+          ...{ name: m.name, account: a.name, tag: d.tag, id: m.id, address: m.address, hostKey: "" },
+          ...{ size: m.size, price, region: m.region, madeAt: m.createdAt, state: "maybe", heard: null },
+          ...{ savingAt: null, image: null, matchedAt: null, refused: null },
+        });
+      }
+      const name = e?.name ?? o.name!;
+      const r = reached.get(name);
+      const use = r ? await r.ask() : null;
+      if (!o.force && use && (use.inUse || d.isWaitedFor(name)))
+        return { ok: false, busy: true, message: `${name} is in use.` };
+      closing.add(name);
+      const how = await removeMachine(name, d, { why: "asked to" });
+      if (how === "gone") forget(name);
+      else if (how !== "asked") closing.delete(name);
+      const messages = {
+        gone: `${name} is deleted`,
+        asked: `${name} is being deleted`,
+        mismatch: `${name} isn't what heatpipe made any more: its name or tag was changed. It isn't touched.`,
+        refused: `The cloud refuses to delete ${name}: ${d.db.machine(name)?.refused}`,
+        unreachable: "The cloud can't be reached, so nothing was deleted.",
+      };
+      return { ok: how === "gone" || how === "asked", message: messages[how] };
+    },
+
+    async status(): Promise<AccountStatus> {
+      await Promise.all([...reached.values()].map((r) => r.ask()));
+      const all = entries();
+      const known = new Set(all.map((e) => e.name));
+      const strays = (await d.cloud.list(d.tag).catch(() => [])).map((m) => m.name).filter((n) => !known.has(n));
+      const machines = all.map((e) => {
+        const use = reached.get(e.name)?.use ?? null;
+        const { name, size, madeAt, state } = e;
+        let why = state === "maybe" ? "may exist: the cloud never answered" : state;
+        let goesAt: number | null = null;
+        if (state === "up" && use) {
+          if (use.inUse || d.isWaitedFor(name)) why = "in use";
+          else if (use.building) why = "building a base";
+          else {
+            why = "idle";
+            goesAt = now() + Math.max(0, idle - use.idleFor);
+          }
+        }
+        return { name, size, madeAt, state, why, goesAt };
+      });
+      const needsYou = [
+        ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
+        ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. Delete it with: heatpipe down ${n}`),
+      ];
+      return { account: a.name, machines, strays, spent: d.db.spent(a.name, now()), limit: a.monthlyLimit, needsYou };
+    },
+    stop(): void {
+      for (const r of reached.values()) r.stop();
+    },
+  };
+}

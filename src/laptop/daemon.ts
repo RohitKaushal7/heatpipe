@@ -1,18 +1,33 @@
 import path from "node:path";
-import { times } from "../shared/times.ts";
+import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
-import { type Account, readAccounts } from "./config.ts";
+import { type CloudAccount, type HandAccount, isCloud, readAccounts } from "./config.ts";
 import { type Contact, contact } from "./contact.ts";
 import { openDb } from "./db.ts";
-import type { FromDaemon, Need, ToDaemon } from "./messages.ts";
-import { configDir, socketDir, stateRoot } from "./places.ts";
+import { digitalOcean } from "./digitalocean.ts";
+import { type Keeper, makeKeeper } from "./keeper.ts";
+import { ownKey } from "./make.ts";
+import type { FromDaemon, Need, Status, ToDaemon } from "./messages.ts";
+import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
 import { processStart } from "./process.ts";
+import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
+import { settle } from "./settle.ts";
+import { readToken } from "./token.ts";
+import { fresh } from "./userdata.ts";
 import { version } from "./version.ts";
 
 /** Where the daemon listens. */
 export const daemonSocket = () => path.join(socketDir(), "daemon.sock");
 const isAlive = (p: { pid: number; start: string }) => processStart(p.pid) === p.start;
+
+/** On the desktop, if there is one. The commands say it too. */
+function notify(title: string, text: string): void {
+  console.error(`${title}: ${text}`);
+  const show = Bun.which("notify-send");
+  if (show)
+    Bun.spawn([show, "-a", "heatpipe", "-u", "critical", title, text], { stdio: ["ignore", "ignore", "ignore"] });
+}
 
 type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string | null };
 
@@ -33,14 +48,65 @@ export async function runDaemon(): Promise<void> {
     changed = Promise.withResolvers();
   };
 
+  const isWaitedFor = (name: string) => [...commands].some((x) => x.machine === name);
+
+  /** One for each account on a cloud, from when it is first needed. */
+  const keepers = new Map<string, Promise<Keeper>>();
+  function keeperFor(account: CloudAccount): Promise<Keeper> {
+    const there = keepers.get(account.name);
+    if (there) return there;
+    const made = (async () => {
+      const token = await readToken(account.name);
+      if (!token)
+        throw new Error(`There is no cloud token for the account "${account.name}". Run heatpipe init in a terminal.`);
+      const [key, id] = await Promise.all([ownKey(stateRoot()), laptopId()]);
+      const cloud = digitalOcean(token);
+      let keys: Promise<string> | null = null;
+      return makeKeeper(account, {
+        ...{ cloud, db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
+        async keys() {
+          keys ??= cloud.addKey("heatpipe", key.public);
+          keys.catch(() => {
+            keys = null;
+          });
+          return [await keys];
+        },
+        reach: (e, giveUp) => reach(account, e, key.file, giveUp),
+      });
+    })();
+    keepers.set(account.name, made);
+    made.catch(() => keepers.delete(account.name));
+    return made;
+  }
+  async function reach(a: CloudAccount, e: MachineEntry, keyFile: string, giveUp: AbortSignal): Promise<Contact> {
+    const { name, hostKey } = e;
+    const to = { name, address: e.address!, hostKey, keyFile };
+    await settle(to, giveUp);
+    const idle = a.idleMinutes * times().minute;
+    const c = contact(to, {
+      name,
+      here: () => ({ busy: isWaitedFor(name), idle, lost: times().lost, watcher: false }),
+    });
+    giveUp.addEventListener("abort", () => c.stop(), { once: true });
+    await c.up();
+    return c;
+  }
+  const cloudAccounts = async () => (await readAccounts(configDir())).filter(isCloud);
+  /** The keeper of the account a machine of heatpipe's is in. */
+  async function keeperOf(name: string): Promise<Keeper | null> {
+    const e = db.machine(name);
+    const account = e && (await cloudAccounts()).find((a) => a.name === e.account);
+    return account ? keeperFor(account) : null;
+  }
+
   /** A machine someone made by hand goes by its account and host. */
   const handName = (account: string, host: string) => `host:${account}:${host}`;
-  function handContact(account: Account, host: string): Contact {
+  function handContact(account: HandAccount, host: string): Contact {
     const name = handName(account.name, host);
     let c = contacts.get(name);
     if (!c) {
       const here = () => ({
-        busy: [...commands].some((x) => x.machine === name),
+        busy: isWaitedFor(name),
         idle: times().idle,
         lost: times().lost,
         watcher: false,
@@ -50,12 +116,15 @@ export async function runDaemon(): Promise<void> {
     }
     return c;
   }
-  async function contactFor(name: string): Promise<Contact | null> {
+  type Reachable = Pick<Contact, "name" | "socket" | "silentFor" | "cancel">;
+  /** The machine a command had, if it is still there and can be reached at this moment. */
+  async function contactFor(name: string): Promise<Reachable | null> {
     const there = contacts.get(name);
     if (there) return there;
+    if (!name.startsWith("host:")) return ((await keeperOf(name))?.reachedOne(name) as Contact | null) ?? null;
     const [kind, accountName, ...host] = name.split(":");
     const account = (await readAccounts(configDir()).catch(() => [])).find((a) => a.name === accountName);
-    return kind === "host" && account ? handContact(account, host.join(":")) : null;
+    return kind === "host" && account && !isCloud(account) ? handContact(account, host.join(":")) : null;
   }
 
   /** Cancels the runs whose command is gone, however it went and whoever was the daemon then. */
@@ -66,9 +135,11 @@ export async function runDaemon(): Promise<void> {
     try {
       for (const r of db.openRuns()) {
         if (processStart(r.pid) === r.pidStart) continue;
-        const c = await contactFor(r.machine);
+        const c = await contactFor(r.machine).catch(() => null);
+        const gone = r.machine.startsWith("heatpipe-") && !db.machine(r.machine);
         const forgotten = Date.now() - r.at > 24 * 3_600_000;
-        if (c?.isUp ? await c.cancel(r.id) : !c || forgotten) db.endRun(r.id, { code: null, at: Date.now() });
+        if (c?.silentFor === 0 ? await c.cancel(r.id) : gone || forgotten)
+          db.endRun(r.id, { code: null, at: Date.now() });
       }
     } finally {
       reaping = false;
@@ -99,11 +170,10 @@ export async function runDaemon(): Promise<void> {
           const { id, machine, command: text } = msg;
           db.startRun({ id, machine, project: command!.need.project.key, command: text, ...pidOf(), at: Date.now() });
         } else if (msg.t === "ended") db.endRun(msg.id, { code: msg.code, at: Date.now() });
-        else if (msg.t === "status") {
-          const machines = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
-          await wire.send({ t: "status", status: { machines } });
-        } else if (msg.t === "down") {
-          await wire.send({ t: "refused", message: "heatpipe didn't make this machine, so it doesn't delete it." });
+        else if (msg.t === "status") await wire.send({ t: "status", status: await status() });
+        else if (msg.t === "down") {
+          const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
+          await wire.send(got);
         }
       }
     } finally {
@@ -115,11 +185,50 @@ export async function runDaemon(): Promise<void> {
     }
   }
 
+  async function status(): Promise<Status> {
+    const accounts = await Promise.all(
+      (await cloudAccounts()).map((a) =>
+        keeperFor(a)
+          .then((k) => k.status())
+          .catch((e) => ({ account: a.name, error: (e as Error).message })),
+      ),
+    );
+    const hands = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
+    return { accounts, hands, running: db.openRuns(), last: db.lastRuns(10) };
+  }
+  async function down(o: Extract<ToDaemon, { t: "down" }>): Promise<FromDaemon> {
+    const accounts = await cloudAccounts();
+    if (accounts.length === 0) throw new Error("heatpipe didn't make this machine, so it doesn't delete it.");
+    if (!o.name && db.machines().length > 1)
+      throw new Error(
+        `Which one? ${db
+          .machines()
+          .map((m) => m.name)
+          .join(", ")}`,
+      );
+    let best: FromDaemon | null = null;
+    for (const a of accounts) {
+      const got = await (await keeperFor(a)).down(o);
+      best = { t: "down", ...got };
+      if (got.ok || got.busy || got.stray || db.machine(o.name ?? "")) break;
+    }
+    return best!;
+  }
+
   async function give(command: Command, say: (line: string) => void): Promise<FromDaemon> {
     const { need } = command;
     const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
     if (!account) throw new Error(`There is no account ${need.account} in the configuration any more.`);
-    const c = handContact(account, need.host ?? account.host);
+    if (isCloud(account) && !need.host) {
+      const m = await (await keeperFor(account)).need({ maxMs: need.maxMs, say });
+      command.machine = m.name;
+      await Promise.race([(m as Contact).ready(say), command.wire.closed]);
+      return { t: "machine", name: m.name, socket: m.socket };
+    }
+    const c = handContact(
+      isCloud(account) ? { ...account, host: "" } : account,
+      need.host ?? (account as HandAccount).host,
+    );
     command.machine = c.name;
     await Promise.race([c.ready(say, { firstTry: true }), command.wire.closed]);
     return { t: "machine", name: c.name, socket: c.socket };
@@ -127,19 +236,27 @@ export async function runDaemon(): Promise<void> {
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
     command.machine = name;
-    const c = await contactFor(name);
-    if (!c) throw new GoneError();
+    const start = performance.now();
     let left = false;
     void command.wire.closed.then(() => {
       left = true;
     });
-    while (!c.isUp) {
-      const patience = times().lost - (performance.now() - (c.downSince ?? performance.now()));
-      if (patience <= 0) throw new GoneError();
-      await Promise.race([c.up(), Bun.sleep(Math.min(patience, 1000)), command.wire.closed]);
+    for (;;) {
+      const c = await contactFor(name);
+      if (c?.silentFor === 0) return { t: "machine", name, socket: c.socket };
+      const ours = name.startsWith("heatpipe-");
+      if (ours && !db.machine(name)) throw new GoneError(epitaph(name));
+      if (!ours && (c?.silentFor ?? performance.now() - start) > times().lost) throw new GoneError();
       if (left) throw new GoneError(); // (nobody is there to hear it)
+      await Promise.race([Bun.sleep(100), command.wire.closed]);
     }
-    return { t: "machine", name, socket: c.socket };
+  }
+  /** What to tell a command whose machine is gone. */
+  function epitaph(name: string): string | undefined {
+    const { why, heardAt } = db.gone(name) ?? { why: "unknown", heardAt: null };
+    if (heardAt !== null && Date.now() - heardAt >= times().lost) return undefined; // (GoneError says it)
+    const how = why === "asked to" ? "was deleted by heatpipe down" : "went away";
+    return `The machine ${how} during the run. It isn't started again by itself, since it may have changed something elsewhere.`;
   }
 
   /** Waits until this version's commands are done, so that another version's daemon can take over. */
@@ -155,15 +272,36 @@ export async function runDaemon(): Promise<void> {
   }
 
   const server = serveWires<ToDaemon, FromDaemon>(daemonSocket(), (w) => void serve(w).catch(console.error));
+  // Machines that an earlier daemon made are looked after from the start.
+  const tend = async () => {
+    for (const name of new Set(db.machines().map((m) => m.account))) {
+      const account = (await cloudAccounts()).find((a) => a.name === name);
+      if (account) await (await keeperFor(account)).tick();
+    }
+  };
+  let tending = false;
+  let complained = "";
   const clock = setInterval(() => {
     void reap().catch(console.error);
-    const idle = commands.size === 0 && db.openRuns().length === 0;
+    if (!tending) {
+      tending = true;
+      tend()
+        .catch((e) => {
+          if (complained !== e.message) console.error(e.message);
+          complained = e.message;
+        })
+        .finally(() => {
+          tending = false;
+        });
+    }
+    const idle = commands.size === 0 && db.openRuns().length === 0 && db.machines().length === 0;
     if (idle && performance.now() - usedAt > times().alone) stop();
   }, 500);
   function stop(): void {
     clearInterval(clock);
     server.stop();
     for (const c of contacts.values()) c.stop();
+    for (const k of keepers.values()) void k.then((x) => x.stop()).catch(() => {});
     ended.resolve();
   }
   process.on("SIGTERM", stop);
