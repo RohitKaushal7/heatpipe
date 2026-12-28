@@ -131,7 +131,7 @@ test("runs: which are open, on which machine, and the last ones", async () => {
 test("a month's cost: by the second, at least a minute, and machines that are gone still count", async () => {
   const db = openDb(await tempDir());
   const start = at("2027-01-15T12:00:00");
-  db.addMachine(machine({ madeAt: start }));
+  db.addMachine(machine({ id: "1", madeAt: start }));
   expect(db.spent("work", start + 30 * MIN)).toBeCloseTo(0.25, 6);
   expect(db.spent("work", start + 1000)).toBeCloseTo(0.5 / 60, 6);
   expect(db.spent("other", start + 30 * MIN)).toBe(0);
@@ -139,9 +139,17 @@ test("a month's cost: by the second, at least a minute, and machines that are go
   expect(db.spent("work", start + 5 * HOUR)).toBeCloseTo(0.5, 6);
 });
 
+test("a machine the cloud never gave an id for cost nothing", async () => {
+  const db = openDb(await tempDir());
+  const start = at("2027-01-15T12:00:00");
+  db.addMachine(machine({ madeAt: start }));
+  db.dropMachine("heatpipe-abcdef", "refused", start + HOUR);
+  expect(db.spent("work", start + 5 * HOUR)).toBe(0);
+});
+
 test("only this month's part of a machine that spans two is counted", async () => {
   const db = openDb(await tempDir());
-  db.addMachine(machine({ madeAt: at("2027-01-31T22:00:00") }));
+  db.addMachine(machine({ id: "1", madeAt: at("2027-01-31T22:00:00") }));
   db.dropMachine("heatpipe-abcdef", "idle", at("2027-02-01T03:00:00"));
   expect(db.spent("work", at("2027-01-31T23:59:59"))).toBeCloseTo(1, 2);
   expect(db.spent("work", at("2027-02-10T00:00:00"))).toBeCloseTo(1.5, 6);

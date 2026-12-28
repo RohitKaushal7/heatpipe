@@ -87,12 +87,13 @@ export function openDb(stateRoot: string) {
       ).run({ name: e.name, account: e.account, price: e.price, madeAt: e.madeAt, entry: JSON.stringify(e) });
     },
     changeMachine: (name: string, c: Partial<MachineEntry>): void => change<MachineEntry>("machines", name, c),
+    /** One that never got an id was never seen in the cloud, so it cost nothing. */
     dropMachine(name: string, why: string, at = Date.now()): void {
-      db.query("update machines set gone_at = $at, why = $why where name = $name and gone_at is null").run({
-        at,
-        why,
-        name,
-      });
+      db.query(
+        `update machines set gone_at = $at, why = $why,
+         price = case when json_extract(entry, '$.id') is null then 0 else price end
+         where name = $name and gone_at is null`,
+      ).run({ at, why, name });
     },
 
     images(account?: string): ImageEntry[] {

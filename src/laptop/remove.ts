@@ -1,0 +1,106 @@
+import { times } from "../shared/times.ts";
+import { type CloudMachine, CloudRefused, CloudUnreachable } from "./cloud.ts";
+import type { Tools } from "./make.ts";
+import { type MachineEntry, verdict } from "./rules.ts";
+
+// The only code that deletes anything in a cloud. The account may hold other people's machines and production, and its token
+// can delete all of them: so nothing is deleted that isn't in heatpipe's record and doesn't match it.
+
+/** A match this recent may stand in for a new one when there is no time to look. */
+const RECENT = 60_000;
+
+const matches = (e: MachineEntry, m: CloudMachine) =>
+  m.name === e.name && m.tags.includes(e.tag) && (e.id === null || m.id === e.id);
+
+/** Asks the cloud about a machine and notes what it says. An entry without an id is looked for by its name and tag. */
+export async function lookAt(e: MachineEntry, d: Tools): Promise<"on" | "off" | "absent" | "unreachable" | "mismatch"> {
+  let m: CloudMachine | null;
+  try {
+    m = e.id ? await d.cloud.get(e.id) : ((await d.cloud.list(e.tag)).find((x) => x.name === e.name) ?? null);
+  } catch (error) {
+    if (error instanceof CloudUnreachable || error instanceof CloudRefused) return "unreachable";
+    throw error;
+  }
+  if (!m) return "absent";
+  if (!matches(e, m)) {
+    d.db.changeMachine(e.name, { matchedAt: null });
+    return "mismatch";
+  }
+  d.db.changeMachine(e.name, { id: m.id, address: m.address, matchedAt: d.clock.now() });
+  return m.status === "off" || m.status === "archive" ? "off" : "on";
+}
+
+export type Removed =
+  | "gone"
+  /** The delete is sent, and not confirmed yet. */
+  | "asked"
+  | "mismatch"
+  | "refused"
+  | "unreachable";
+
+export async function removeMachine(
+  name: string,
+  d: Tools,
+  o: { why: string; trustRecentMatch?: boolean },
+): Promise<Removed> {
+  const e = d.db.machine(name);
+  if (!e) throw new Error(`${name} isn't in heatpipe's record, so it isn't touched`);
+  if (o.trustRecentMatch) {
+    const recent = e.matchedAt !== null && Math.abs(d.clock.now() - e.matchedAt) < RECENT;
+    if (!e.id || !recent) return "unreachable";
+    return d.cloud.remove(e.id).then(
+      () => "asked",
+      () => "unreachable",
+    );
+  }
+
+  const seen = await lookAt(e, d);
+  if (seen === "mismatch" || seen === "unreachable") return seen;
+  if (seen === "absent") return dropIfGone(e, d, o.why);
+  const { id } = d.db.machine(name)!;
+  // A machine in the middle of something is refused for a moment.
+  for (const until = d.clock.now() + RECENT; ; await d.clock.sleep(5000)) {
+    try {
+      await d.cloud.remove(id!);
+      break;
+    } catch (error) {
+      if (error instanceof CloudUnreachable) return "unreachable";
+      if (!(error instanceof CloudRefused)) throw error;
+      if (error.status === 422 && d.clock.now() < until) continue;
+      d.db.changeMachine(name, { refused: error.message });
+      return "refused";
+    }
+  }
+  for (const until = d.clock.now() + RECENT; ; await d.clock.sleep(2000)) {
+    const still = await d.cloud.get(id!).catch(() => "unknown");
+    if (still === null) {
+      d.db.dropMachine(name, o.why, d.clock.now());
+      return "gone";
+    }
+    if (d.clock.now() >= until) return "asked";
+  }
+}
+
+/** The cloud has no such machine. One made a moment ago may only not be listed yet. */
+function dropIfGone(e: MachineEntry, d: Tools, why: string): Removed {
+  const seen = { cloud: "absent", runner: null, silentFor: 0, imageReady: false } as const;
+  if (verdict(e, seen, d.clock.now(), { idle: times().idle, grace: 0 }) !== "forget") return "asked";
+  d.db.dropMachine(e.name, why, d.clock.now());
+  return "gone";
+}
+
+export async function removeImage(name: string, d: Tools): Promise<Exclude<Removed, "asked">> {
+  const e = d.db.images().find((i) => i.name === name);
+  if (!e) throw new Error(`${name} isn't in heatpipe's record, so it isn't touched`);
+  try {
+    const there = (await d.cloud.images()).find((i) => (e.id ? i.id === e.id : i.name === e.name));
+    if (there && there.name !== e.name) return "mismatch";
+    if (there) await d.cloud.removeImage(there.id);
+    d.db.dropImage(name);
+    return "gone";
+  } catch (error) {
+    if (error instanceof CloudUnreachable) return "unreachable";
+    if (error instanceof CloudRefused) return "refused";
+    throw error;
+  }
+}
