@@ -1,0 +1,12 @@
+# ~/.config/heatpipe/projects/shop.toml, or heatpipe.toml in the repo itself.
+
+repo = "github.com/acme/shop"
+exclude = ["/dump.json"]       # new files not to send, as in .gitignore (secrets like .env never are)
+env = ["CI"]                   # environment variables to pass on
+
+[base]                         # what `heatpipe base build` packs, for runs to start from
+install = "pnpm install --frozen-lockfile"
+warm = "pnpm typecheck"        # fills the kept folders
+packages = ["node_modules", "*/*/node_modules"]
+kept = ["~/.local/share/pnpm", "~/.cache/shop"]
+deps = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "*/*/package.json"]

@@ -1,0 +1,189 @@
+import { beforeAll, expect, test } from "bun:test";
+import { chmod, stat } from "node:fs/promises";
+import path from "node:path";
+import { sh, tempDir, tempRepo, write } from "../fixtures.ts";
+import { type Machine, startMachine } from "./machine.ts";
+
+const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
+let m: Machine;
+let env: Record<string, string>;
+let scratch: string;
+beforeAll(async () => {
+  m = await startMachine();
+  scratch = await tempDir();
+  const config = await tempDir({
+    "config.toml": `[accounts.work]\nhost = "${m.host}"\nssh_config = "${m.sshConfig}"\nowners = ["acme"]\nfolders = ["${scratch}"]\n`,
+    "projects/app.toml": `repo = "github.com/acme/app"\nenv = ["PASS_ME"]\nexclude = ["/dump.json"]\n[base]\ninstall = "mkdir -p node_modules; echo installed > node_modules/i"\npackages = ["node_modules"]\n`,
+  });
+  env = { HEATPIPE_CONFIG: config, HEATPIPE_STATE: await tempDir() };
+}, 300_000);
+
+async function heatpipe(
+  cwd: string,
+  args: string[],
+  o: { stdin?: string; env?: Record<string, string>; kill?: string } = {},
+) {
+  const proc = Bun.spawn(["bun", CLI, ...args], {
+    cwd,
+    env: { ...process.env, ...env, ...o.env },
+    stdin: o.stdin === undefined ? "ignore" : Buffer.from(o.stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  return { code: await proc.exited, stdout, stderr };
+}
+const repo = async (files: Record<string, string>) => {
+  const dir = await tempRepo({ ".gitignore": "node_modules\n", ...files });
+  sh(dir, "git", "remote", "add", "origin", "git@github.com:acme/app.git");
+  sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+  return dir;
+};
+
+test("heatpipe run prints the edit, and nothing of its own on stdout", async () => {
+  const dir = await repo({ "a.txt": "a\n", "sub/b.txt": "b\n" });
+  await write(dir, { "a.txt": "edited\n" });
+  expect(await heatpipe(path.join(dir, "sub"), ["run", "--", "sh", "-c", "cat ../a.txt b.txt; exit 3"])).toMatchObject({
+    code: 3,
+    stdout: "edited\nb\n",
+  });
+  expect((await heatpipe(dir, ["run", "cat", "a.txt"])).stdout).toBe("edited\n"); // "--" can be left out
+});
+
+test("paths in the output are the laptop's, unless --raw", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  const pwd = ["sh", "-c", "pwd; pwd >&2"];
+  expect(await heatpipe(dir, ["run", "--", ...pwd])).toMatchObject({
+    stdout: `${dir}\n`,
+    stderr: expect.stringContaining(`${dir}\n`),
+  });
+  expect((await heatpipe(dir, ["run", "--raw", "--", ...pwd])).stdout).toBe("/w/app\n");
+});
+
+test("base build, then runs start from it", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  const built = await heatpipe(dir, ["base", "build"]);
+  expect([built.code, built.stdout]).toEqual([0, ""]);
+  expect(built.stderr).toContain("base");
+  const r = await heatpipe(dir, ["run", "--", "cat", "node_modules/i"]);
+  expect(r.stdout).toBe("installed\n");
+  expect(r.stderr).not.toContain("install");
+});
+
+test("--out brings a file and a folder back, exec bits kept", async () => {
+  const dir = path.join(scratch, "film");
+  await write(dir, {
+    "make.sh":
+      "mkdir -p frames\necho 1 > frames/1\necho '#!/bin/sh' > run\nchmod +x run\nhead -c 9000000 /dev/zero > film.mp4\n",
+  });
+  const r = await heatpipe(dir, [
+    "run",
+    "--out",
+    "film.mp4",
+    "--out",
+    "frames",
+    "--out",
+    path.join(dir, "run"),
+    "--",
+    "sh",
+    "make.sh",
+  ]);
+  expect(r).toMatchObject({ code: 0, stdout: "" });
+  expect((await stat(path.join(dir, "film.mp4"))).size).toBe(9_000_000);
+  expect(await Bun.file(path.join(dir, "frames/1")).text()).toBe("1\n");
+  expect((await stat(path.join(dir, "run"))).mode & 0o111).toBe(0o111);
+});
+
+test("--out for something that wasn't made says so and keeps the command's exit code", async () => {
+  const dir = path.join(scratch, "none");
+  await write(dir, { "a.txt": "a\n" });
+  const r = await heatpipe(dir, ["run", "--out", "nothing.mp4", "--", "sh", "-c", "exit 4"]);
+  expect(r.code).toBe(4);
+  expect(r.stderr).toContain("nothing.mp4");
+});
+
+test("--with sends another folder of the same account, and refuses one of nobody's", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  const other = path.join(scratch, "other");
+  await write(other, { "tool.sh": "echo tool; cat a.txt\n" });
+  expect((await heatpipe(dir, ["run", "--with", other, "--", "sh", `${other}/tool.sh`])).stdout).toBe("tool\na\n");
+  const private_ = await tempDir({ "diary.txt": "x\n" });
+  const r = await heatpipe(dir, ["run", "--with", private_, "--", "echo", "ran"]);
+  expect([r.code, r.stdout]).toEqual([125, ""]);
+  expect(r.stderr).toContain("No account may run");
+});
+
+test("files that were left out are named once", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  await write(dir, { ".env": "SECRET=1\n", "dump.json": "x\n" });
+  const first = await heatpipe(dir, ["run", "--", "ls", "-A"]);
+  expect(first.stdout).not.toContain(".env");
+  expect(first.stderr).toContain(".env, dump.json");
+  expect((await heatpipe(dir, ["run", "--", "true"])).stderr).toBe("");
+});
+
+test("only the environment the config names is passed on", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  const r = await heatpipe(dir, ["run", "--", "env"], { env: { PASS_ME: "passed", KEEP_ME: "private" } });
+  expect(r.stdout).toContain("PASS_ME=passed\n");
+  expect(r.stdout).not.toContain("KEEP_ME");
+});
+
+test("stdin is passed on", async () => {
+  const dir = path.join(scratch, "in");
+  await write(dir, { "a.txt": "a\n" });
+  expect((await heatpipe(dir, ["run", "--", "wc", "-l"], { stdin: "1\n2\n3\n" })).stdout).toBe("3\n");
+});
+
+test("a reader that stops early ends the run quietly", async () => {
+  const dir = path.join(scratch, "head");
+  await write(dir, { "a.txt": "a\n" });
+  await chmod(CLI, 0o755);
+  const r = Bun.spawnSync(["sh", "-c", `bun ${CLI} run -- yes | head -2`], {
+    cwd: dir,
+    env: { ...process.env, ...env },
+  });
+  expect([r.stdout.toString(), r.stderr.toString()]).toEqual(["y\ny\n", ""]);
+});
+
+test("Ctrl-C reaches the command, and its exit code comes back", async () => {
+  const dir = path.join(scratch, "int");
+  await write(dir, { "a.txt": "a\n" });
+  const proc = Bun.spawn(
+    ["bun", CLI, "run", "--", "sh", "-c", "trap 'echo bye; exit 9' INT; echo ready; sleep 3044 & wait"],
+    {
+      cwd: dir,
+      env: { ...process.env, ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  let text = "";
+  for await (const chunk of proc.stdout) {
+    text += Buffer.from(chunk).toString();
+    if (text === "ready\n") proc.kill("SIGINT");
+  }
+  expect([text, await proc.exited]).toEqual(["ready\nbye\n", 9]);
+});
+
+test("--timing says where the time went, on one line of stderr", async () => {
+  const dir = path.join(scratch, "time");
+  await write(dir, { "a.txt": "a\n" });
+  const r = await heatpipe(dir, ["run", "--timing", "--", "true"]);
+  expect(r.stderr).toMatch(
+    /^heatpipe: snapshot \d+ ms, connect \d+ ms, .*verify \d+ ms, command \d+ ms, total \d+ ms\n$/,
+  );
+});
+
+test("mistakes in how it's called are explained, with exit code 125", async () => {
+  for (const [args, want] of [
+    [[], "heatpipe run"],
+    [["run"], "What should it run?"],
+    [["run", "--nope", "--", "x"], "--nope"],
+    [["run", "--cpus", "many", "--", "x"], "--cpus"],
+  ] as const) {
+    const r = await heatpipe(scratch, [...args]);
+    expect([r.code, r.stdout]).toEqual([125, ""]);
+    expect(r.stderr).toContain(want);
+  }
+});

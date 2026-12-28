@@ -1,0 +1,6 @@
+# ~/.config/heatpipe/config.toml: the machines, and whose work may go to each.
+
+[accounts.work]
+host = "work-box"              # a name from ~/.ssh/config, or root@1.2.3.4
+owners = ["acme"]              # GitHub owners whose repos run there
+folders = ["~/scratch/films"]  # other folders that may, and everything under them

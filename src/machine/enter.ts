@@ -36,9 +36,23 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
   // Killed when the runner dies, however it dies, and everything inside with it. Otherwise a runner that ran out of memory
   // would leave a command running for good.
   const tied = ["setpriv", "--pdeathsig", "KILL"];
+  // Ctrl-C is for the command alone (enter.sh turns it back on): unshare would end by it too, and hide the command's exit code.
+  const deaf = ["sh", "-c", 'trap "" INT TERM; exec "$@"', "sh"];
   const spaces = ["unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc"];
   return {
-    cmd: [...tied, ...pin, ...spaces, "sh", "-c", script, "enter", `${e.mounts.length}`, ...e.mounts.flat(), ...e.argv],
+    cmd: [
+      ...deaf,
+      ...tied,
+      ...pin,
+      ...spaces,
+      "sh",
+      "-c",
+      script,
+      "enter",
+      `${e.mounts.length}`,
+      ...e.mounts.flat(),
+      ...e.argv,
+    ],
     env: {
       PATH,
       HOME: "/home/hp",

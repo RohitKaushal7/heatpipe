@@ -22,5 +22,5 @@ done
 cd "/w/$HP_NAME/$HP_CWD"
 unset HP_SCRATCH HP_NAME HP_ROOT HP_CWD
 set +e
-as_hp "$@"
+as_hp env --default-signal=INT,TERM "$@"
 exit $?
