@@ -87,12 +87,18 @@ test.concurrent("init offers it: a token of its own that can only read and delet
   await t.until("can also make machines");
   s.fake.next.forbid = ["POST /v2/droplets"];
   await t.answer(/can also make[\s\S]*Token for the watcher \(it isn't shown\):/, s.fake.token);
-  await t.until("the watcher looks every 5 minutes");
+  await t.until("the watcher looks every 30 minutes");
   s.fake.next.forbid = undefined;
   expect((await t.end()).code).toBe(0);
   expect(t.seen()).not.toContain(s.fake.token);
   expect(JSON.parse(await w.read("given")).DO_TOKEN).toBe(s.fake.token);
   expect((await s.l.heatpipe(s.dir, ["status"])).stdout).toContain("watcher: on");
+  // Said again, it is renewed in place, and no token is asked for.
+  const renew = terminal({ ...s.l.env, HEATPIPE_WRANGLER: w.program[0] }, s.dir, ["watcher", "on"]);
+  await renew.answer('In the Cloudflare account "Mine"?', "");
+  expect((await renew.end()).code).toBe(0);
+  expect(renew.seen()).toContain("up to date");
+  expect(renew.seen()).not.toContain("Token");
   // It isn't offered a second time.
   const again = terminal(s.l.env, s.dir, ["init"]);
   await again.answer("The first command to run?", "true");

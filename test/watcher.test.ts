@@ -82,7 +82,7 @@ const action = (ago: number, type = "snapshot") => {
   return { type, status: "completed", started_at: at, completed_at: at };
 };
 
-test("every five minutes: what is off goes, and what is being saved, runs, or is someone else's stays", async () => {
+test("each time it looks: what is off goes, and what is being saved, runs, or is someone else's stays", async () => {
   const s = start([
     { status: "off", actions: [action(20 * MIN)] },
     { status: "off", actions: [action(3 * MIN)] },
@@ -166,7 +166,7 @@ test("watcher on: what Cloudflare gets, with no secret in the configuration, the
   expect(config).toMatchObject({
     name: "heatpipe-watcher-12345678-work",
     main: "worker.ts",
-    triggers: { crons: ["*/5 * * * *"] },
+    triggers: { crons: ["*/30 * * * *"] },
     vars: { TAG },
     workers_dev: true,
     preview_urls: false,
@@ -183,6 +183,15 @@ test("watcher on: what Cloudflare gets, with no secret in the configuration, the
   // The laptop keeps the key it asks with, and not the token.
   const files = await readdir(path.join(state, "tokens"));
   expect(files).toEqual(["work-watcher-key"]);
+  expect(await Bun.file(path.join(state, "tokens", files[0]!)).text()).toBe(KEY);
+
+  // Once more without a token: the program is renewed, and what it holds stays.
+  const before = await w.read("given");
+  const same = await watcherOn({
+    ...{ account: "work", token: null, tag: TAG, program: w.program, cloudflare: "abc", db, say: () => {} },
+  });
+  expect([same, await w.read("given")]).toEqual([url, before]);
+  expect((await w.read("args")).trim().split("\n").at(-1)).toBe("deploy --config wrangler.json");
   expect(await Bun.file(path.join(state, "tokens", files[0]!)).text()).toBe(KEY);
 
   await watcherOff({ account: "work", tag: TAG, program: w.program, cloudflare: "abc", db });

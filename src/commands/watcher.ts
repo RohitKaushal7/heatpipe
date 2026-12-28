@@ -69,6 +69,11 @@ async function targetFor(account: string, asker: Asker): Promise<Target | null> 
 export async function setUpWatcher(account: CloudAccount, asker: Asker): Promise<boolean> {
   const target = await targetFor(account.name, asker);
   if (!target) return false;
+  if (target.db.watcher(account.name)?.ok) {
+    await watcherOn({ ...target, token: null, say: line });
+    line("✓ the watcher is up to date. It looks every 30 minutes, with the token it has");
+    return true;
+  }
   // One that was put in the keychain beforehand.
   const before = `${account.name}-watcher`;
   const had = await readToken(before);
@@ -89,7 +94,7 @@ export async function setUpWatcher(account: CloudAccount, asker: Asker): Promise
     line("putting it in place…");
     await watcherOn({ ...target, token, say: line });
     await deleteToken(before); // (from now on it is there and not here)
-    line("✓ the watcher looks every 5 minutes, and the token is only there, not on this laptop");
+    line("✓ the watcher looks every 30 minutes, and the token is only there, not on this laptop");
     return true;
   }
 }

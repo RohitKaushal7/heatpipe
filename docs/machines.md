@@ -31,7 +31,7 @@ heatpipe assumes that any part of itself can fail. So several parts can delete, 
    goes. It doesn't always arrive.
 4. **The machine itself** switches off when it no longer hears your laptop: ten minutes after its last use, or after an hour
    if a run is going. A switched-off machine is still billed until something deletes it, which is what the watcher is for.
-5. **The watcher**, if you want one: a small program on your own Cloudflare that looks every five minutes.
+5. **The watcher**, if you want one: a small program on your own Cloudflare that looks every 30 minutes.
 
 **Nothing is deleted that heatpipe didn't make.** The laptop deletes a machine or image only if it is in heatpipe's own
 record and the cloud's name, id and tag all match it. If the record is lost, `heatpipe status` names the machines with your
@@ -44,10 +44,10 @@ the cloud's page, the machine is told to switch off, and no other is made.
 
 |                             | With a watcher                                                     | Without                                                                                               |
 | --------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Lid closed, nothing running | deleted within about 20 minutes                                    | gone at once if the last delete made it out, else when the laptop is back                             |
-| Lid closed during a run     | the run goes on for up to an hour; deleted within about 70 minutes | the run goes on for up to an hour, its result is held, and the machine stays until the laptop is back |
+| Lid closed, nothing running | deleted within about 40 minutes                                    | gone at once if the last delete made it out, else when the laptop is back                             |
+| Lid closed during a run     | the run goes on for up to an hour; deleted within about 95 minutes | the run goes on for up to an hour, its result is held, and the machine stays until the laptop is back |
 
-Without a watcher a 16-CPU machine left on for a 14-hour night costs about $7, with one about $0.60.
+Without a watcher a 16-CPU machine left on for a 14-hour night costs about $7, with one at most about $0.80.
 
 ## The watcher
 

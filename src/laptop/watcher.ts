@@ -43,9 +43,10 @@ export async function cloudflareAccounts(program: string[]): Promise<{ id: strin
   }
 }
 
-/** Puts the watcher in place, or a new one over it, and says where it is. The token goes there and is kept nowhere here. */
-export async function watcherOn(o: Target & { token: string; say(line: string): void }): Promise<string> {
-  const { account, tag, db } = o;
+/** Puts the watcher in place, or a new one over it, and says where it is. The token goes there and is kept nowhere here. Without
+ * one, what is there gets the program and the times of this heatpipe, and keeps its token. */
+export async function watcherOn(o: Target & { token: string | null; say(line: string): void }): Promise<string> {
+  const { account, tag, db, token } = o;
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
   const dir = await mkdtemp(path.join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "heatpipe-watcher-")); // (memory, not a disk)
   // Also when this is stopped in the middle: the token is in there for a moment.
@@ -58,17 +59,21 @@ export async function watcherOn(o: Target & { token: string; say(line: string): 
       compatibility_date: "2026-12-01",
       workers_dev: true,
       preview_urls: false,
-      triggers: { crons: ["*/5 * * * *"] },
+      triggers: { crons: ["*/30 * * * *"] },
       vars: { TAG: tag, ...(process.env.HEATPIPE_DO_API ? { API: process.env.HEATPIPE_DO_API } : {}) },
       observability: { enabled: true },
     };
     await writeFile(path.join(dir, "worker.ts"), source as unknown as string);
     await writeFile(path.join(dir, "wrangler.json"), JSON.stringify(config, null, 2));
-    await writeFile(path.join(dir, "secrets.json"), JSON.stringify({ DO_TOKEN: o.token, KEY: key }), { mode: 0o600 });
-    const said = await wrangler(o, ["deploy", "--config", "wrangler.json", "--secrets-file", "secrets.json"], dir);
+    const args = ["deploy", "--config", "wrangler.json"];
+    if (token !== null) {
+      await writeFile(path.join(dir, "secrets.json"), JSON.stringify({ DO_TOKEN: token, KEY: key }), { mode: 0o600 });
+      args.push("--secrets-file", "secrets.json");
+    }
+    const said = await wrangler(o, args, dir);
     const url = said.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0];
     if (!url) throw new Error(`Cloudflare took the watcher, but didn't say where it is:\n${said}`);
-    await saveToken(keyName(account), key);
+    if (token !== null) await saveToken(keyName(account), key);
     db.setWatcher(account, { url, ok: true, message: null, askedAt: Date.now() });
     return url;
   } finally {

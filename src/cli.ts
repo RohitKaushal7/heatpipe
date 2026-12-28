@@ -43,7 +43,8 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       let this one repo, whose owner no account lists, run in an account you have
 
   heatpipe watcher on|off [ACCOUNT]
-      a small program on your own Cloudflare that deletes a machine this laptop left behind, also while it stays off
+      a small program on your own Cloudflare that deletes a machine this laptop left behind, also while it stays off.
+      It looks every 30 minutes. "on" once more brings it up to date
 
   heatpipe base build [--host HOST]
       pack the project's main branch, packages and caches on the machine

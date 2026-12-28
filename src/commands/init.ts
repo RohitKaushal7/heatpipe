@@ -290,7 +290,7 @@ async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> 
   const night = hours ? `, which can cost ${dollars(Math.round(hours.price * 14))} for a night` : "";
   line(`A lid closed during a run leaves the machine on until you are back${night}.`);
   line(
-    "A watcher on your own Cloudflare, which costs nothing, deletes it within about an hour. It needs a second token,",
+    "A watcher on your own Cloudflare, which costs nothing, deletes it within an hour and a half. It needs a second token,",
   );
   line("one that can delete any droplet of this team.");
   try {
