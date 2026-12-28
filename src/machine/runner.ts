@@ -60,6 +60,7 @@ async function lookAround(): Promise<void> {
     { running, held: list.some((r) => r.over), idleFor: runs.idleFor },
     { ...laptop, silentFor: now - laptop.heardAt },
   );
+  for (const r of list) if (now - r.endedAt > times().forget) void runs.drop(r.id).catch(console.error);
   if (what === "stop runs") for (const r of list) r.over || r.giveUp();
   if (what !== "off" || now - refusedAt < 60_000) return;
   refusedAt = now; // (asked again in a minute: the cloud may not have answered whose machine this is)

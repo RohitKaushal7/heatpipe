@@ -21,6 +21,8 @@ const TIMES = {
   building: 15 * MINUTE,
   /** How long a machine whose "create" got no answer may still turn up. */
   maybe: HOUR,
+  /** A result that nobody has fetched for this long is dropped, laptop or not. */
+  forget: 24 * HOUR,
   /** How long a failed run's folder is held with --keep. */
   keep: HOUR,
   /** The separate check is this much more patient than the daemon. */

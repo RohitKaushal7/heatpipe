@@ -212,6 +212,22 @@ test.concurrent("without one, its commands are stopped after the hour and it sta
   again.close();
 }, 30_000);
 
+test.concurrent("a result that nobody fetched for a day is dropped, and the machine is free again", async () => {
+  const box = await droplet(host);
+  const t = await box.tunnel({ forget: 1200 });
+  const d = await patiently(() => daemon(t.socket));
+  const l = await patiently(() => openProject(t.socket, newProject()));
+  const id = await start(l, ["echo", "done"]);
+  await hear(l, "exit");
+  l.close();
+  await Bun.sleep(500);
+  expect(await d.use()).toMatchObject({ inUse: true, runs: [{ id, state: "waiting" }] });
+  await Bun.sleep(1300);
+  expect(await d.use()).toMatchObject({ inUse: false, runs: [] });
+  expect(await box.sh("ls /var/lib/heatpipe/runs | wc -l")).toBe("0");
+  t.close();
+}, 30_000);
+
 test.concurrent("asked to switch off, it does", async () => {
   const box = await droplet(host);
   const t = await box.tunnel();

@@ -8,7 +8,7 @@ import { type Machine, startMachine } from "./machine.ts";
 
 let m: Machine;
 beforeAll(async () => {
-  m = await startMachine();
+  m = await startMachine("daemon"); // (its own: a result that another file left would keep it in use)
 }, 300_000);
 afterEach(closeLaptops);
 

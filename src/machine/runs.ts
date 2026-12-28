@@ -16,6 +16,8 @@ export type Place = { project: ProjectDirs; store: Store; base: BaseInfo | null 
  * without one, and the latest that asked for it hears about it. */
 export class Run {
   readonly since = Date.now();
+  /** When the command ended, as performance.now() counts. */
+  endedAt = Number.POSITIVE_INFINITY;
   /** Bytes of stdin that have arrived. */
   stdinGot = 0;
   over = false;
@@ -70,6 +72,7 @@ export class Run {
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();
     this.over = true;
+    this.endedAt = performance.now();
   }
 
   #stop(why: { code: ErrorCode; message: string }, how: "SIGTERM" | "SIGKILL"): void {
