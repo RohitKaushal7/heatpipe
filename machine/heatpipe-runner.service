@@ -1,0 +1,17 @@
+[Unit]
+Description=heatpipe's runner
+ConditionPathExists=/var/lib/heatpipe/runner.js
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/bun /var/lib/heatpipe/runner.js serve
+Restart=always
+RestartSec=1
+# A command that takes all the memory is killed alone; the runner and the other runs go on.
+OOMPolicy=continue
+TasksMax=infinity
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

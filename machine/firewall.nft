@@ -1,0 +1,21 @@
+#!/usr/sbin/nft -f
+# On machines heatpipe made: only SSH comes in, and what a command runs (user hp, 7700) can't reach the cloud's metadata, where
+# this machine's host key is, nor the account's private network. Name servers may be private ones.
+flush ruleset
+
+table inet heatpipe {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif lo accept
+    ct state established,related accept
+    tcp dport 22 accept
+    meta l4proto { 1, 58 } accept # (ICMP, by number: a small system has no names for them)
+  }
+  chain output {
+    type filter hook output priority filter; policy accept;
+    oif lo ip daddr 127.0.0.0/8 accept
+    meta skuid 7700 meta l4proto { tcp, udp } th dport 53 accept
+    meta skuid 7700 ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+    meta skuid 7700 ip6 daddr { fc00::/7, fe80::/10 } reject
+  }
+}

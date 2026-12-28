@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { mkdir, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
 import { requestBase } from "./laptop/base.ts";
 import { allowedOn, type Resolved, resolveProject } from "./laptop/config.ts";
 import { type Connection, connect } from "./laptop/connect.ts";
 import { pathRewriter } from "./laptop/paths.ts";
+import { configDir, stateRoot } from "./laptop/places.ts";
 import { receiver } from "./laptop/receive.ts";
 import { runOn } from "./laptop/run.ts";
 import { takeSnapshot } from "./laptop/snapshot.ts";
@@ -33,11 +33,6 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 const FAILED = 125;
 class UsageError extends Error {}
 
-const configDir = () =>
-  process.env.HEATPIPE_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), ".config"), "heatpipe");
-const stateRoot = () =>
-  process.env.HEATPIPE_STATE ||
-  path.join(process.env.XDG_STATE_HOME || path.join(homedir(), ".local/state"), "heatpipe");
 const say = (line: string) => process.stderr.write(`${line}\n`);
 
 type RunOptions = {

@@ -1,0 +1,11 @@
+[Unit]
+Description=What a cloud does at boot: keys, files and metadata
+Before=ssh.service
+After=local-fs.target
+
+[Service]
+ExecStartPre=/etc/heatpipe-test/bun /etc/heatpipe-test/cloud.ts init
+ExecStart=/etc/heatpipe-test/bun /etc/heatpipe-test/cloud.ts serve
+
+[Install]
+WantedBy=multi-user.target

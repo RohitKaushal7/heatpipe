@@ -1,0 +1,15 @@
+[Unit]
+Description=heatpipe's firewall: only SSH comes in
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/local/lib/heatpipe/firewall.nft
+
+[Install]
+WantedBy=sysinit.target

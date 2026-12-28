@@ -1,0 +1,6 @@
+[Unit]
+Description=Switch this machine off if heatpipe's runner is gone
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/lib/heatpipe/off.sh check

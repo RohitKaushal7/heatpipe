@@ -1,23 +1,65 @@
 #!/bin/sh
-# Makes a fresh Ubuntu 24.04 ready for heatpipe, as root. Safe to run again.
+# Makes a fresh Ubuntu 24.04 ready for heatpipe, as root. Safe to run again. For a machine you made yourself: copy this whole
+# folder to it and run this file. The firewall, and an end to Ubuntu's own updates, are only for machines heatpipe made.
 set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+LIB=/usr/local/lib/heatpipe
 BUN=1.5.0
+BUN_SUM=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+MISE=2026.12.15
+MISE_SUM=96391ec0da41ec9409ca52f0c17bd795e4264f2af30dc344b6f8e42a73ce2aaf
+PACKAGES="ca-certificates curl git nftables openssh-server squashfs-tools unzip util-linux xz-utils"
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get -o DPkg::Lock::Timeout=120 update -q
-apt-get -o DPkg::Lock::Timeout=120 install -yq --no-install-recommends \
-  ca-certificates curl git openssh-server squashfs-tools unzip util-linux xz-utils
+mkdir -p "$LIB" /var/lib/heatpipe /var/cache/heatpipe /w
+for f in off.sh setup.sh firewall.nft heatpipe-firewall.service heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do
+  [ "$HERE" = "$LIB" ] || install -m 644 "$HERE/$f" "$LIB/$f"
+done
+
+# shellcheck disable=SC2086
+if ! dpkg -s $PACKAGES >/dev/null 2>&1; then
+  apt-get -o DPkg::Lock::Timeout=300 update -q
+  apt-get -o DPkg::Lock::Timeout=300 install -yq --no-install-recommends $PACKAGES
+fi
 
 # The user commands run as. A fixed number, because a packed base carries its owners from one machine to the next; not 1000,
 # which some images already give to someone.
 id hp >/dev/null 2>&1 || useradd --create-home --uid 7700 --shell /bin/bash hp
 
-if [ "$(bun --version 2>/dev/null || true)" != "$BUN" ]; then
+# Downloads a file once, and never uses one that isn't exactly what it should be.
+download() { # name, address, sha256
+  file=/var/cache/heatpipe/$1
+  echo "$3  $file" | sha256sum -c --quiet 2>/dev/null || curl -fsSL --retry 3 -o "$file" "$2"
+  echo "$3  $file" | sha256sum -c --quiet
+}
+if [ "$(/usr/local/bin/bun --version 2>/dev/null || true)" != "$BUN" ]; then
+  download bun-linux-x64.zip "https://github.com/oven-sh/bun/releases/download/bun-v$BUN/bun-linux-x64.zip" "$BUN_SUM"
   work=$(mktemp -d)
-  curl -fsSL -o "$work/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN/bun-linux-x64.zip"
-  unzip -q "$work/bun.zip" -d "$work"
+  unzip -q /var/cache/heatpipe/bun-linux-x64.zip -d "$work"
   install -m 755 "$work/bun-linux-x64/bun" /usr/local/bin/bun
   rm -rf "$work"
 fi
+if [ "$(cat "$LIB/mise-version" 2>/dev/null || true)" != "$MISE" ]; then
+  name=mise-v$MISE-linux-x64.tar.xz
+  download "$name" "https://github.com/jdx/mise/releases/download/v$MISE/$name" "$MISE_SUM"
+  work=$(mktemp -d)
+  tar -xJf "/var/cache/heatpipe/$name" -C "$work"
+  install -m 755 "$work/mise/bin/mise" "$LIB/mise" # (not in PATH: it is heatpipe's, not the project's)
+  echo "$MISE" > "$LIB/mise-version"
+  rm -rf "$work"
+fi
+rm -rf /var/cache/heatpipe
 
-mkdir -p /var/lib/heatpipe /w
+for f in heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do install -m 644 "$LIB/$f" "/etc/systemd/system/$f"; done
+running() { [ -d /run/systemd/system ]; }
+if running; then systemctl daemon-reload; fi
+systemctl enable -q heatpipe-runner.service
+if sh "$LIB/off.sh" ours; then
+  # At every boot by a service of our own: Ubuntu's nftables.service doesn't run everywhere.
+  install -m 644 "$LIB/heatpipe-firewall.service" /etc/systemd/system/heatpipe-firewall.service
+  systemctl daemon-reload
+  systemctl enable -q heatpipe-firewall.service
+  systemctl restart heatpipe-firewall.service
+  systemctl disable -q --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
+  systemctl enable -q --now heatpipe-off.timer
+fi

@@ -70,8 +70,8 @@ export const MAX_BODY = 64 * 1024 * 1024;
 const MAX_HEADER = 4 * 1024 * 1024;
 const NONE = new Uint8Array();
 
-export function encode(msg: ToLaptop | ToMachine, body: Uint8Array = NONE): Uint8Array {
-  if (body.length > MAX_BODY) throw new Error(`a ${msg.t} frame of ${body.length} bytes is too large`);
+export function encode(msg: object, body: Uint8Array = NONE): Uint8Array {
+  if (body.length > MAX_BODY) throw new Error(`a frame of ${body.length} bytes is too large`);
   const header = Buffer.from(JSON.stringify(msg));
   const out = Buffer.allocUnsafe(8 + header.length + body.length);
   out.writeUInt32BE(header.length, 0);
@@ -85,11 +85,16 @@ export class FrameReader<M = ToLaptop | ToMachine> {
   #chunks: Buffer[] = [];
   #held = 0;
 
-  /** The frames this chunk completes. Their bytes are copies, so the chunk can be reused. */
-  push(chunk: Uint8Array): { msg: M; body: Uint8Array }[] {
+  /** Bytes of a frame that isn't complete yet. */
+  get held(): number {
+    return this.#held;
+  }
+
+  /** The frames this chunk completes, each with all the bytes it took. Their bodies are copies, so the chunk can be reused. */
+  push(chunk: Uint8Array): { msg: M; body: Uint8Array; bytes: number }[] {
     this.#chunks.push(Buffer.from(chunk));
     this.#held += chunk.length;
-    const frames: { msg: M; body: Uint8Array }[] = [];
+    const frames: { msg: M; body: Uint8Array; bytes: number }[] = [];
     while (this.#held >= 8) {
       const lengths = this.#peek(8);
       const header = lengths.readUInt32BE(0);
@@ -101,7 +106,8 @@ export class FrameReader<M = ToLaptop | ToMachine> {
       if (this.#held < whole) break;
       const frame = this.#peek(whole);
       this.#drop(whole);
-      frames.push({ msg: JSON.parse(frame.toString("utf8", 8, 8 + header)), body: frame.subarray(8 + header, whole) });
+      const msg = JSON.parse(frame.toString("utf8", 8, 8 + header));
+      frames.push({ msg, body: frame.subarray(8 + header, whole), bytes: whole });
     }
     return frames;
   }
