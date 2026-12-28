@@ -1,4 +1,4 @@
-import { readdir, realpath } from "node:fs/promises";
+import { appendFile, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
@@ -133,6 +133,43 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
     }),
   );
 }
+/** Adds an account at the end of config.toml, and changes nothing of what is there. */
+export async function addAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
+  const file = path.join(configDir, "config.toml");
+  const before = (await Bun.file(file).exists())
+    ? await Bun.file(file).text()
+    : "# heatpipe: where commands run, and whose.\n";
+  const lists = (["owners", "folders"] as const).filter((k) => a[k].length > 0);
+  const block = [
+    `[accounts.${/^[\w-]+$/.test(a.name) ? a.name : JSON.stringify(a.name)}]`,
+    'cloud = "digitalocean"',
+    ...lists.map((k) => `${k} = [${a[k].map((x) => JSON.stringify(x)).join(", ")}]`),
+    `region = "${a.region}"`,
+    `size = "${a.size}"`,
+    `monthly_limit = ${a.monthlyLimit}   # dollars. Then no new machine is made`,
+    `idle_minutes = ${a.idleMinutes}   # without use for this long, the machine goes`,
+    `max_run_hours = ${a.maxRunHours}`,
+  ].join("\n");
+  await mkdir(configDir, { recursive: true });
+  const text = `${before === "" || before.endsWith("\n") ? "" : "\n"}\n${block}\n`;
+  if (await Bun.file(file).exists())
+    await appendFile(file, text); // (it may be a link into someone's dotfiles)
+  else await writeFile(file, before + text);
+}
+/** Changes the size in the block that addAccount wrote. False if it doesn't look like that any more. */
+export async function changeSize(configDir: string, account: string, from: string, to: string): Promise<boolean> {
+  const file = path.join(configDir, "config.toml");
+  const text = await Bun.file(file).text();
+  const head = text.search(new RegExp(`^\\[accounts\\.("?)${RegExp.escape(account)}\\1\\]`, "m"));
+  if (head === -1) return false;
+  const next = text.slice(head + 1).search(/^\[/m);
+  const end = next === -1 ? text.length : head + 1 + next;
+  const block = text.slice(head, end);
+  const line = `size = "${from}"`;
+  if (block.split(line).length !== 2) return false;
+  await writeFile(file, text.slice(0, head) + block.replace(line, `size = "${to}"`) + text.slice(end));
+  return true;
+}
 function raise(message: string): never {
   throw new Error(message);
 }
@@ -154,33 +191,59 @@ async function ask(cwd: string, ...cmd: string[]): Promise<string | null> {
   return r.code === 0 ? Buffer.from(r.stdout).toString().trim() || null : null;
 }
 
-type Place = { root: string; origin: string | null };
-async function placeOf(dir: string): Promise<Place> {
+export type Place = { root: string; origin: string | null };
+export async function placeOf(dir: string): Promise<Place> {
   const top = await ask(dir, "git", "rev-parse", "--show-toplevel");
   const url = top && (await ask(dir, "git", "config", "remote.origin.url"));
   return { root: top ?? (await realpath(dir)), origin: url ? normalizeOrigin(url) : null };
 }
 
-/** A repo with an origin goes by its owner alone: a listed folder may hold other people's repos too. */
-function accountFor(place: Place, accounts: Account[], configDir: string): Account {
+/** A repo or a folder that a person allowed by `heatpipe allow`, one at a time. In a file of its own, so that heatpipe never rewrites
+ * what a person wrote. */
+export type AllowedOne = { account: string } & ({ repo: string } | { folder: string });
+export const allowedFile = (configDir: string) => path.join(configDir, "allowed.json");
+export async function readAllowed(configDir: string): Promise<AllowedOne[]> {
+  const f = Bun.file(allowedFile(configDir));
+  if (!(await f.exists())) return [];
+  const all = await f.json().catch(() => null);
+  const fits = (a: Record<string, unknown> | null) =>
+    typeof a?.account === "string" && (typeof a.repo === "string") !== (typeof a.folder === "string");
+  if (!Array.isArray(all) || !all.every(fits))
+    throw new Error(`${allowedFile(configDir)} isn't as heatpipe wrote it. Mend it, or delete it and allow again.`);
+  return all;
+}
+export async function addAllowed(configDir: string, one: AllowedOne): Promise<void> {
+  const all = [...(await readAllowed(configDir)), one];
+  await mkdir(configDir, { recursive: true });
+  await writeFile(allowedFile(configDir), `[\n${all.map((a) => `  ${JSON.stringify(a)}`).join(",\n")}\n]\n`);
+}
+
+/** A repo with an origin goes by its owner alone, or by a permission of its own: a listed folder may hold other people's repos
+ * too. */
+async function accountFor(place: Place, accounts: Account[], configDir: string): Promise<Account> {
   const file = path.join(configDir, "config.toml");
   if (accounts.length === 0)
     throw new NoAccountError(
       `No machine is set up yet. Run heatpipe init, or for a machine you made yourself write ${file}:\n\n[accounts.work]\nhost = "a name from your SSH config"\nowners = ["a GitHub owner whose repos may run there"]\nfolders = ["~/a/folder/that/may/run/there"]\n`,
     );
   const names = accounts.map((a) => `[accounts.${a.name}]`).join(" or ");
+  const allowed = (await readAllowed(configDir)).find((a) =>
+    "repo" in a ? a.repo === place.origin : !place.origin && a.folder === place.root,
+  );
+  const its = allowed && accounts.find((a) => a.name === allowed.account);
+  if (its) return its;
   if (place.origin) {
     const owner = place.origin.split("/")[1] ?? place.origin;
     const account = accounts.find((a) => a.owners.includes(owner));
     if (account) return account;
     throw new NoAccountError(
-      `${place.root} belongs to "${owner}", and no account runs that owner's projects. If one should, add it under ${names} in ${file}:\nowners = ["${owner}"]`,
+      `${place.root} belongs to "${owner}", and no account runs that owner's projects. A person can allow this one repo with heatpipe allow, or all of the owner's under ${names} in ${file}:\nowners = ["${owner}"]`,
     );
   }
   const account = accounts.find((a) => a.folders.some((f) => place.root === f || place.root.startsWith(`${f}/`)));
   if (account) return account;
   throw new NoAccountError(
-    `No account may run ${place.root}. If one should, add it or a folder above it under ${names} in ${file}:\nfolders = ["${place.root}"]`,
+    `No account may run ${place.root}. A person can allow it with heatpipe allow, or add it or a folder above it under ${names} in ${file}:\nfolders = ["${place.root}"]`,
   );
 }
 
@@ -242,7 +305,7 @@ const safeName = (s: string) => s.replace(/[^\w.-]+/g, "-").replace(/^[.-]+/, ""
 
 export async function resolveProject(dir: string, configDir: string): Promise<Resolved> {
   const place = await placeOf(dir);
-  const account = accountFor(place, await readAccounts(configDir), configDir);
+  const account = await accountFor(place, await readAccounts(configDir), configDir);
   const plainName = safeName(path.basename(place.origin ?? place.root));
   let project = await readProject({}, "", plainName);
   const carried = path.join(place.root, "heatpipe.toml");

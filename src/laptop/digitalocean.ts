@@ -94,7 +94,39 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
   const act = async (id: string, body: Json) =>
     void part(await ask("POST", `/v2/droplets/${encodeURIComponent(id)}/actions`, body), "action");
 
+  /** Every permission heatpipe needs, and a call that needs it but can do nothing: there is no thing with the number 0, and an
+   * empty order makes none. A token that lacks the permission gets a 403 before anything else is looked at. */
+  const NEEDS: [string, string, string, Json?][] = [
+    ["droplet:delete", "DELETE", "/v2/droplets/0"],
+    ["image:delete, snapshot:delete", "DELETE", "/v2/images/0"],
+    ["droplet:create", "POST", "/v2/droplets", {}],
+    ["droplet:update", "POST", "/v2/droplets/0/actions", {}],
+    ["droplet:read", "GET", "/v2/droplets?per_page=1"],
+    ["image:read, snapshot:read", "GET", "/v2/images?private=true&per_page=1"],
+    ["tag:create", "POST", "/v2/tags", {}],
+    ["tag:read", "GET", "/v2/tags?per_page=1"],
+    ["ssh_key:create", "POST", "/v2/account/keys", {}],
+    ["ssh_key:read", "GET", "/v2/account/keys?per_page=1"],
+    ["account:read", "GET", "/v2/account"],
+    ["regions:read", "GET", "/v2/regions?per_page=1"],
+    ["sizes:read", "GET", "/v2/sizes?per_page=1"],
+  ];
+
   return {
+    async missing() {
+      const lacks = await Promise.all(
+        NEEDS.map(async ([what, method, path, body]) => {
+          try {
+            await ask(method, path, body);
+          } catch (e) {
+            if (!(e instanceof CloudRefused) || e.status === 401) throw e;
+            return e.status === 403 ? [what] : [];
+          }
+          return [];
+        }),
+      );
+      return lacks.flat();
+    },
     async account() {
       const a = part<{ droplet_limit: number; team?: { name: string } }>(await ask("GET", "/v2/account"), "account");
       return { team: a.team?.name ?? "your account", machines: a.droplet_limit };

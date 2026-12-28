@@ -1,15 +1,20 @@
 #!/usr/bin/env bun
+import { allowCommand } from "./commands/allow.ts";
 import { buildBase } from "./commands/base.ts";
 import { checkCommand } from "./commands/check.ts";
 import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { imageCommand } from "./commands/image.ts";
+import { initCommand } from "./commands/init.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
+
+  heatpipe init
+      set up a cloud account and this project, and prove it with one of its own commands
 
   heatpipe run [options] -- <command...>
       --with PATH      send another folder too; it is at the same path there (can be repeated)
@@ -33,6 +38,9 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
   heatpipe down [--force] [MACHINE]
       delete the machine now
 
+  heatpipe allow [ACCOUNT]
+      let this one repo, whose owner no account lists, run in an account you have
+
   heatpipe base build [--host HOST]
       pack the project's main branch, packages and caches on the machine
 
@@ -48,6 +56,8 @@ async function main(args: string[]): Promise<number> {
   if (first === "status") return statusCommand(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
   if (first === "image") return imageCommand(args.slice(1));
+  if (first === "init") return initCommand(args.slice(1));
+  if (first === "allow") return allowCommand(args.slice(1));
   if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);

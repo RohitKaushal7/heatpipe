@@ -80,6 +80,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   /** The cloud's word on a machine makes no sense since then: it seems not to be our account any more. */
   const oddSince = new Map<string, number>();
   const toldOff = new Set<string>();
+  /** A person has asked to delete them. */
+  const sentAway = new Set<string>();
   /** What is wrong with the token, if anything. */
   let trouble: string | null = null;
   const lookedAt = new Map<string, number>();
@@ -192,9 +194,13 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         );
       const stillWanted = (): MachineEntry => {
         const e = d.db.machine(name);
-        if (!e) throw new Error("The machine went away before it was ready. Try again.");
-        if (!isWanted(e)) throw new Error("The machine was deleted before it was ready, by heatpipe down. Try again.");
-        return e;
+        const byPerson = sentAway.has(name) || (e && !isWanted(e));
+        if (e && !byPerson) return e;
+        throw new Error(
+          byPerson || d.db.gone(name)?.why === "asked to"
+            ? "The machine was deleted before it was ready, by heatpipe down. Try again."
+            : "The machine went away before it was ready. Try again.",
+        );
       };
       try {
         for (;;) {
@@ -258,7 +264,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     reached.get(name)?.stop();
     reached.delete(name);
     for (const m of [lookedAt, triedAt, notedAt, heardAt, oddSince, knownSince]) m.delete(name);
-    for (const s of [closing, absent, toldOff]) s.delete(name);
+    for (const s of [closing, absent, toldOff, sentAway]) s.delete(name);
   }
 
   async function lookAfter(name: string): Promise<void> {
@@ -433,7 +439,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           mine.line.catch(() => {});
           mine.done
             .finally(() => {
-              making = null;
+              if (making === mine) making = null;
             })
             .catch(() => {});
         }
@@ -523,9 +529,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         return { ok: false, busy: true, message };
       }
       closing.add(name);
+      sentAway.add(name);
+      if (e?.state === "starting") making = null; // (whoever comes from now on wants another)
       const how = await removeMachine(name, d, { why: "asked to", answers: use !== null });
       if (how === "gone") forget(name);
-      else if (how !== "asked" && how !== "unsure") closing.delete(name);
+      else if (how !== "asked" && how !== "unsure") for (const s of [closing, sentAway]) s.delete(name);
       const messages = {
         gone: `${name} is deleted`,
         asked: `${name} is being deleted`,

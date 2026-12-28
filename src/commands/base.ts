@@ -24,7 +24,13 @@ const about = (p: Resolved, want: MainBase) => `building a base of ${p.project.b
 
 /** For a run in a project that should have a base and has none on this machine. True if one was built. If it can't be, that is
  * said once, and the run installs its own packages. */
-export async function ensureBase(link: ProjectLink, dir: string, p: Resolved): Promise<boolean> {
+export async function ensureBase(
+  link: ProjectLink,
+  dir: string,
+  p: Resolved,
+  /** Hears each step, instead of a line for the whole. */
+  log?: (line: string) => void,
+): Promise<boolean> {
   if (!p.project.base || link.hello.base) return false;
   const want = await mainBase(dir, p);
   if (!want) return false;
@@ -34,9 +40,9 @@ export async function ensureBase(link: ProjectLink, dir: string, p: Resolved): P
       .some((b) => b.project === p.key && b.base === want.id)
   )
     return false;
-  say(`heatpipe: ${about(p, want)}, which is needed once and takes a minute or so`);
+  if (!log) say(`heatpipe: ${about(p, want)}, which is needed once and takes a minute or so`);
   try {
-    await build(link, p, want, () => {});
+    await build(link, p, want, log ?? (() => {}));
     return true;
   } catch (e) {
     say(`heatpipe: ${(e as Error).message}\nheatpipe: so this runs without a base`);

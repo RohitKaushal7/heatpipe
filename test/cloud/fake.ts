@@ -44,12 +44,16 @@ type Next = {
   listAfter?: number;
   /** Answers calls that start with `path` with an error, until cleared. */
   refuse?: { path: string; status: number; message: string; id?: string };
+  /** What the token may not do: calls that start with one of these. */
+  forbid?: string[];
   /** A login page answers everything: "ok" with status 200, "missing" with 404, "json" with a 404 of its own in JSON, "away"
    * sends elsewhere, to a server that would answer like the cloud. */
   portal?: "ok" | "missing" | "json" | "away";
   /** This many calls get a 503 first. */
   busy?: number;
   saveTakes?: number;
+  /** A size this account can't have. */
+  refuseSize?: string;
   /** It makes no images. */
   noImages?: boolean;
 };
@@ -77,7 +81,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
   const calls: string[] = [];
   const bodies: string[] = [];
   const next: Next = {};
-  const hooks: { before?: (call: string) => void } = {};
+  const hooks: { before?: (call: string) => void; after?: (call: string) => void } = {};
   let ids = 1000 + Math.floor(Math.random() * 1e6);
 
   const said = (id: string, message: string, status: number) => Response.json({ id, message }, { status });
@@ -133,6 +137,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
       if (req.method === "GET") return paged(url, "ssh_keys", keys);
       if (keys.some((k) => k.public_key === body.public_key))
         return said("unprocessable_entity", "SSH Key is already in use on your account", 422);
+      if (!body.public_key) return said("unprocessable_entity", "Key can't be blank", 422);
       const key = { id: ids++, name: `${body.name}`, public_key: `${body.public_key}` };
       keys.push(key);
       return Response.json({ ssh_key: key }, { status: 201 });
@@ -167,6 +172,8 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
     if (!id) {
       const size = SIZES.find((s) => s.slug === body.size);
       if (!size) return said("unprocessable_entity", "You specified an invalid size for Droplet creation.", 422);
+      if (next.refuseSize === size.slug)
+        return said("unprocessable_entity", "This size is currently restricted for your account.", 422);
       const m: FakeMachine = {
         id: ids++,
         name: `${body.name}`,
@@ -257,6 +264,8 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
       hooks.before?.(call);
       if (req.headers.get("authorization") !== `Bearer ${token}`)
         return said("Unauthorized", "Unable to authenticate you", 401);
+      if (next.forbid?.some((path) => call.startsWith(path)))
+        return said("Forbidden", "You are not authorized to perform this operation", 403);
       if (next.busy) {
         next.busy--;
         return new Response("<html>503 Service Temporarily Unavailable</html>", { status: 503 });
@@ -264,6 +273,7 @@ export function fakeCloud(o: { host?: DropletHost; clock?: Clock } = {}) {
       if (next.refuse && call.startsWith(next.refuse.path))
         return said(next.refuse.id ?? "forbidden", next.refuse.message, next.refuse.status);
       const res = await answer(req, url, text ? JSON.parse(text) : {});
+      hooks.after?.(`${call} ${res.status}`);
       if (next.loseAnswer && call.startsWith(next.loseAnswer)) {
         next.loseAnswer = undefined;
         return new Response("<html>504 Gateway Time-out</html>", { status: 504 });

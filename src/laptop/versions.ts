@@ -70,8 +70,8 @@ function rust(text: string): Found {
 }
 
 /** Which versions of which tools a project says it wants, in the files at its root. They are read from the tree itself, so a
- * branch or an edit counts as it is sent. */
-export async function statedVersions(ctx: GitCtx, tree: string): Promise<Found> {
+ * branch or an edit counts as it is sent. `from` is filled with which file said it, by tool. */
+export async function statedVersions(ctx: GitCtx, tree: string, from: Found = {}): Promise<Found> {
   const files = await readFiles(
     ctx,
     tree,
@@ -82,7 +82,9 @@ export async function statedVersions(ctx: GitCtx, tree: string): Promise<Found> 
     const text = files.get(file);
     if (text === undefined) continue;
     try {
-      Object.assign(found, read(text));
+      const said = read(text);
+      Object.assign(found, said);
+      for (const tool of Object.keys(said)) from[tool] = file;
     } catch {} // (a file that isn't well-formed says nothing; whoever uses it will complain)
   }
   return found;

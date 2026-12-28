@@ -26,6 +26,10 @@ fi
 # The user commands run as. A fixed number, because a packed base carries its owners from one machine to the next; not 1000,
 # which some images already give to someone.
 id hp >/dev/null 2>&1 || useradd --create-home --uid 7700 --shell /bin/bash hp
+# pnpm would put its store inside the project, which is on another mount than the home. The first file is for pnpm 11.
+install -d -o hp -g hp /home/hp/.config /home/hp/.config/pnpm
+echo 'storeDir: /home/hp/pnpm-store' > /home/hp/.config/pnpm/config.yaml
+echo 'store-dir=/home/hp/pnpm-store' > /home/hp/.config/pnpm/rc
 
 # Downloads a file once, and never uses one that isn't exactly what it should be.
 download() { # name, address, sha256

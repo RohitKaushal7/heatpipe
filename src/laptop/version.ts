@@ -20,3 +20,7 @@ export function ownRunner(): Promise<{ bytes: Uint8Array; version: string }> {
     .then((bytes) => ({ bytes, version: new Bun.CryptoHasher("sha256").update(bytes).digest("hex").slice(0, 16) }));
   return runner;
 }
+
+/** Whether it was told to keep its things elsewhere, as in tests. Then it leaves the user's systemd alone. */
+export const isElsewhere = (): boolean =>
+  ["HEATPIPE_STATE", "HEATPIPE_CONFIG", "HEATPIPE_SOCKETS"].some((k) => process.env[k]);

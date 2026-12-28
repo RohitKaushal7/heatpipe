@@ -48,7 +48,13 @@ export const inside = (name: string, cmd: string) => docker("exec", name, "bash"
 export async function removeAll(prefix: string): Promise<void> {
   const list = async (...args: string[]) => (await docker(...args)).split("\n").filter((n) => n.startsWith(prefix));
   const containers = await list("ps", "-a", "--format", "{{.Names}}");
-  if (containers.length > 0) await docker("rm", "-f", ...containers);
+  // (one that a test is still removing says so, and is gone in a moment)
+  for (let i = 0; containers.length > 0; i++) {
+    const r = await run(["docker", "rm", "-f", ...containers], { allowFail: true });
+    if (r.code === 0) break;
+    if (i > 50) throw new Error(`these tests' containers can't be removed: ${r.stderr}`);
+    await Bun.sleep(100);
+  }
   const volumes = await list("volume", "ls", "-q");
   if (volumes.length > 0) await docker("volume", "rm", ...volumes);
   const images = await list("image", "ls", "--format", "{{.Repository}}");

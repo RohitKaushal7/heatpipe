@@ -44,7 +44,7 @@ test.concurrent("a command killed while its connection is dead: its run is cance
   await Bun.sleep(1000);
   expect(s.l.db().openRuns().length).toBe(1); // (sent isn't received)
   s.l.cut();
-  expect(await until(() => s.names().length === 0)).toBe(true);
+  await s.goes();
   expect(s.l.db().openRuns()).toEqual([]);
 }, 100_000);
 
@@ -55,7 +55,7 @@ test.concurrent("a run that reached the machine after its command was given up i
   const [run] = s.l.db().openRuns();
   s.l.db().endRun(run!.id, { code: null, at: Date.now() }); // (what a cancel that came too early leaves)
   r.proc.kill("SIGKILL");
-  expect(await until(() => s.names().length === 0, 25_000)).toBe(true);
+  await s.goes();
 }, 100_000);
 
 test.concurrent("daemon and command both gone during a run, and nobody runs heatpipe again: the check ends it", async () => {
@@ -79,7 +79,7 @@ test.concurrent("a mistake in config.toml: the machine goes all the same, and st
   await change(s, (text) => `${text}idle_minuts = 5\n`);
   expect((await s.l.heatpipe(s.dir, ["status"])).stdout).toContain("idle_minuts");
   expect(await until(async () => (await s.l.notes()).includes("idle_minuts"))).toBe(true);
-  expect(await until(() => s.names().length === 0)).toBe(true);
+  await s.goes();
 }, 100_000);
 
 test.concurrent("the check doesn't mind the mistake either", async () => {
@@ -110,7 +110,7 @@ test.concurrent("an account whose token is gone doesn't keep the daemon from ano
   await s.l.heatpipe(s.dir, ["run", "--", "true"]);
   const [e] = s.l.db().machines();
   s.l.db().addMachine({ ...e!, name: "heatpipe-oldold", account: "old", id: "77", madeAt: e!.madeAt - 60_000 });
-  expect(await until(() => s.names().length === 0)).toBe(true);
+  await s.goes();
 }, 100_000);
 
 test.concurrent("a daemon killed between close and delete: the next command isn't stuck", async () => {

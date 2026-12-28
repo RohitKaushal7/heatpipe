@@ -10,7 +10,17 @@ import { stateRoot } from "./places.ts";
 import { identity, whereIs } from "./process.ts";
 import { type Dial, GoneError } from "./run.ts";
 import { startService } from "./service.ts";
-import { ownCommand, version } from "./version.ts";
+import { isElsewhere, ownCommand, version } from "./version.ts";
+
+/** The daemon said no. `status`: the cloud did, with this. */
+export class RefusedError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 type Talk = { wire: Wire<FromDaemon, ToDaemon>; hear(): Promise<FromDaemon | null> };
 
@@ -44,9 +54,8 @@ const logFile = () => path.join(stateRoot(), "daemon.log");
 
 /** Where `init` installed the service. Not for a heatpipe that was told to keep its things elsewhere, as in tests. */
 async function throughSystemd(): Promise<boolean> {
-  const elsewhere = ["HEATPIPE_STATE", "HEATPIPE_CONFIG", "HEATPIPE_SOCKETS"].some((k) => process.env[k]);
   const program = Bun.which("heatpipe");
-  if (elsewhere || !program || realpathSync(program) !== realpathSync(process.execPath)) return false;
+  if (isElsewhere() || !program || realpathSync(program) !== realpathSync(process.execPath)) return false;
   return startService(program);
 }
 
@@ -106,7 +115,7 @@ export function needMachine(
       for (let tries = 0; ; tries++) {
         const got = await ask(on ? { t: "again", machine: on, ...need } : { t: "need", ...need });
         if (got?.t === "gone") throw new GoneError(got.message);
-        if (got?.t === "refused") throw new Error(got.message);
+        if (got?.t === "refused") throw new RefusedError(got.message, got.status);
         if (got?.t !== "machine") continue;
         ({ name } = got);
         try {

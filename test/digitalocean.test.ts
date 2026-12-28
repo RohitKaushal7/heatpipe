@@ -154,3 +154,16 @@ test("the token is in no error", async () => {
     expect(all).not.toContain("dop_v1_wrong");
   }
 });
+
+test("what a token may not do is found out without changing anything, deletion first", async () => {
+  const fake = fakeCloud();
+  const cloud = digitalOcean(fake.token, { api: fake.url, pause: 1 });
+  fake.plant({ name: "someone-elses" });
+  expect(await cloud.missing()).toEqual([]);
+  fake.next.forbid = ["GET /v2/account/keys", "DELETE /v2/droplets", "POST /v2/tags"];
+  expect(await cloud.missing()).toEqual(["droplet:delete", "tag:create", "ssh_key:read"]);
+  expect([fake.machines.size, fake.images.size]).toEqual([1, 0]);
+  const wrong = digitalOcean("nonsense", { api: fake.url, pause: 1 });
+  await expect(wrong.missing()).rejects.toThrow("heatpipe init");
+  fake.stop();
+});

@@ -3,6 +3,7 @@ import type { Use } from "../shared/protocol.ts";
 import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { archiveLink, type MainBase, mainBase, requestBase } from "./base.ts";
+import { CloudRefused } from "./cloud.ts";
 import { type CloudAccount, type HandAccount, isCloud, type Resolved, readAccounts, resolveProject } from "./config.ts";
 import { type Contact, contact, StoppedError } from "./contact.ts";
 import { openDb, type RunRow } from "./db.ts";
@@ -217,7 +218,9 @@ export async function runDaemon(): Promise<void> {
           commands.add(command);
           const gave = await (msg.t === "need" ? give(command, say) : giveAgain(command, msg.machine)).catch(
             (e): FromDaemon =>
-              e instanceof GoneError ? { t: "gone", message: e.message } : { t: "refused", message: e.message },
+              e instanceof GoneError
+                ? { t: "gone", message: e.message }
+                : { t: "refused", message: e.message, status: e instanceof CloudRefused ? e.status : undefined },
           );
           await wire.send(gave);
         } else if (msg.t === "run") {

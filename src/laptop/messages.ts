@@ -35,7 +35,8 @@ export type FromDaemon =
   /** For the person or agent who waits. */
   | { t: "log"; line: string }
   | { t: "machine"; name: string; socket: string }
-  | { t: "refused"; message: string }
+  /** `status`: if it was the cloud that refused, its answer's. */
+  | { t: "refused"; message: string; status?: number }
   /** The machine isn't there any more, nor what ran on it. */
   | { t: "gone"; message: string }
   | { t: "status"; status: Status }

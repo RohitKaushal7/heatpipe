@@ -1082,3 +1082,19 @@ test("a delete that the cloud takes its time with: the machine is never handed o
   await s.pass(20_000);
   expect(s.names()).not.toContain(m.name);
 });
+
+for (const reach of [0, 40_000]) // (ready before the delete is through, or long after)
+  test(`a command right after down, while the first machine is still being made, gets one of its own: ${reach}`, async () => {
+    const s = await start();
+    s.slow.reach = reach;
+    let asked: Promise<unknown> | undefined;
+    s.fake.hooks.before = (call) => {
+      if (/^GET .v2.droplets.\d/.test(call)) asked ??= s.keeper.down({ force: true }); // (it is made, and being brought up)
+    };
+    const first = s.need().catch((e) => e.message);
+    for (let i = 0; i < 1000 && !asked; i++) await Bun.sleep(1);
+    await asked;
+    const second = await s.need();
+    expect(await first).toContain("heatpipe down");
+    expect([s.creates(), s.names()]).toEqual([2, [second.name]]);
+  });
