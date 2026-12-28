@@ -1,0 +1,117 @@
+import type { Have } from "../laptop/pack.ts";
+import type { Snapshot } from "../laptop/snapshot.ts";
+
+// What the laptop and a machine's runner say to each other, over one SSH session's stdin and stdout. A frame is two lengths,
+// a JSON header and raw bytes: [u32 header][u32 body][header][body], big-endian.
+
+/** How a project's base is made. Paths are globs from its root, except `kept`: absolute, or under ~. */
+export type BaseSpec = { install?: string; warm?: string; packages: string[]; kept: string[]; deps: string[] };
+export type BaseInfo = { id: string; commit: string; tree: string; depsKey: string; bytes: number };
+/** Body: a pack with the commit alone for an archive, or with everything. */
+export type BaseRequest = {
+  commit: string;
+  tree: string;
+  source: { kind: "archive"; url: string } | { kind: "pack" };
+  spec: BaseSpec;
+};
+
+/** A folder as the laptop sees it. `packBytes` is its share of the request's body. */
+export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | "mergeBase" | "ignoreText"> & {
+  /** Its path on the laptop, where the command can also find it. */
+  laptopPath: string;
+  shallow: string[];
+  packBytes: number;
+};
+/** Body: the folder's pack, then each of `withs`'. */
+export type RunRequest = {
+  folder: SentFolder;
+  cwd: string;
+  argv: string[];
+  env: Record<string, string>;
+  cpus?: number;
+  /** Paths to bring back afterwards, from the folder's root. */
+  out: string[];
+  /** The laptop's deps key, and how to install when the base's differs. */
+  depsKey: string | null;
+  spec: BaseSpec | null;
+  withs: SentFolder[];
+};
+
+export type ErrorCode = "mismatch" | "install" | "base" | "internal";
+export type ToLaptop =
+  | { t: "hello"; have: Have; base: BaseInfo | null }
+  | { t: "log"; line: string }
+  | { t: "base"; info: BaseInfo }
+  | { t: "started"; ms: { apply: number; verify: number } }
+  | { t: "out"; stream: 1 | 2 }
+  | { t: "file"; path: string; mode: number }
+  | { t: "missing"; path: string }
+  | { t: "exit"; code: number; signal: string | null; ms: number }
+  | { t: "error"; code: ErrorCode; message: string };
+export type ToMachine =
+  /** A piece of the next request's body, for bodies too large for one frame. */
+  | { t: "part" }
+  | { t: "run"; req: RunRequest }
+  | { t: "buildBase"; req: BaseRequest }
+  | { t: "stdin" }
+  | { t: "stdinEnd" }
+  | { t: "signal"; name: "SIGINT" | "SIGTERM" };
+
+export const MAX_BODY = 64 * 1024 * 1024;
+const MAX_HEADER = 4 * 1024 * 1024;
+const NONE = new Uint8Array();
+
+export function encode(msg: ToLaptop | ToMachine, body: Uint8Array = NONE): Uint8Array {
+  if (body.length > MAX_BODY) throw new Error(`a ${msg.t} frame of ${body.length} bytes is too large`);
+  const header = Buffer.from(JSON.stringify(msg));
+  const out = Buffer.allocUnsafe(8 + header.length + body.length);
+  out.writeUInt32BE(header.length, 0);
+  out.writeUInt32BE(body.length, 4);
+  out.set(header, 8);
+  out.set(body, 8 + header.length);
+  return out;
+}
+
+export class FrameReader<M = ToLaptop | ToMachine> {
+  #chunks: Buffer[] = [];
+  #held = 0;
+
+  /** The frames this chunk completes. Their bytes are copies, so the chunk can be reused. */
+  push(chunk: Uint8Array): { msg: M; body: Uint8Array }[] {
+    this.#chunks.push(Buffer.from(chunk));
+    this.#held += chunk.length;
+    const frames: { msg: M; body: Uint8Array }[] = [];
+    while (this.#held >= 8) {
+      const lengths = this.#peek(8);
+      const header = lengths.readUInt32BE(0);
+      const body = lengths.readUInt32BE(4);
+      if (header > MAX_HEADER)
+        throw new Error(`expected heatpipe's runner, but got: ${this.#peek(300).toString().trim()}`);
+      if (body > MAX_BODY) throw new Error(`a frame of ${body} bytes is too large`);
+      const whole = 8 + header + body;
+      if (this.#held < whole) break;
+      const frame = this.#peek(whole);
+      this.#drop(whole);
+      frames.push({ msg: JSON.parse(frame.toString("utf8", 8, 8 + header)), body: frame.subarray(8 + header, whole) });
+    }
+    return frames;
+  }
+
+  /** The first bytes held, joined only as far as asked. */
+  #peek(n: number): Buffer {
+    if (this.#chunks[0]!.length < n && this.#chunks.length > 1) {
+      let have = 0;
+      let count = 0;
+      while (have < n && count < this.#chunks.length) have += this.#chunks[count++]!.length;
+      this.#chunks.splice(0, count, Buffer.concat(this.#chunks.slice(0, count)));
+    }
+    return this.#chunks[0]!.subarray(0, n);
+  }
+
+  #drop(n: number): void {
+    const rest = this.#chunks[0]!.subarray(n);
+    if (rest.length > 0) this.#chunks[0] = rest;
+    else this.#chunks.shift();
+    this.#held -= n;
+  }
+}

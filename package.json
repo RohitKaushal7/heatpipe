@@ -6,9 +6,10 @@
   "packageManager": "bun@1.5.0",
   "scripts": {
     "test": "bun test ./test/*.test.ts",
-    "test:machine": "bun test --timeout 60000 ./test/machine",
+    "test:machine": "bun run build:runner && { bun test --timeout 60000 ./test/machine/*.test.ts; s=$?; docker rm -fv heatpipe-test-machine >/dev/null 2>&1; exit $s; }",
     "check": "tsc --noEmit && biome check .",
-    "fix": "biome check --write ."
+    "fix": "biome check --write .",
+    "build:runner": "bun build src/machine/runner.ts --target bun --outfile dist/runner.js"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
