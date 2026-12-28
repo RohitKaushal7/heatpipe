@@ -47,7 +47,7 @@ async function use(): Promise<Use> {
     setupHere(),
     readdir(path.join(HOME, "projects")).catch(() => []),
   ]);
-  const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine } };
+  const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine, runner: version } };
   return { version, inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
 }
 

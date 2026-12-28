@@ -56,7 +56,7 @@ export async function removeAll(prefix: string): Promise<void> {
     await Bun.sleep(100);
   }
   const volumes = await list("volume", "ls", "-q");
-  if (volumes.length > 0) await docker("volume", "rm", ...volumes);
+  if (volumes.length > 0) await docker("volume", "rm", "-f", ...volumes); // (-f: one may be gone by now)
   const images = await list("image", "ls", "--format", "{{.Repository}}");
   if (images.length > 0) await docker("image", "rm", "-f", ...images);
 }

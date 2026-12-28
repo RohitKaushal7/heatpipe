@@ -10,14 +10,17 @@ export const setupVersion = new Bun.CryptoHasher("sha256")
 /** Waits until a new machine lets us in, and sets it up unless its image had that done. */
 export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> {
   const mark = `${LIB}/setup-version`;
+  const start = performance.now();
   for (;;) {
-    const r = await onMachine(to, `cat ${mark} 2>/dev/null; true`);
+    // Short tries while it boots: a longer one would sit out the moment it is there. Longer ones after that, for a slow network.
+    const patience = performance.now() - start < 90_000 ? 2 : 8;
+    const r = await onMachine(to, `cat ${mark} 2>/dev/null; true`, undefined, patience);
     if (giveUp.aborted) throw new Error("given up");
     if (r.code === 0) {
       if (Buffer.from(r.stdout).toString().trim() === setupVersion) return;
       break;
     }
-    await Bun.sleep(500);
+    await Bun.sleep(200);
   }
   await putFiles(to, LIB, machineFiles);
   // The cloud's own first steps come before ours: they change where packages come from.

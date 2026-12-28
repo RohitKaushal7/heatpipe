@@ -24,10 +24,10 @@ const NOT_SET_UP = 98;
 const SLOWEST = 12_000;
 const nameOf = (to: SshTarget) => ("host" in to ? to.host : to.name);
 
-async function sshArgs(to: SshTarget): Promise<string[]> {
+async function sshArgs(to: SshTarget, patience = 8): Promise<string[]> {
   const options = [
     "BatchMode=yes",
-    "ConnectTimeout=8",
+    `ConnectTimeout=${patience}`,
     "ForwardAgent=no",
     "ForwardX11=no",
     "ServerAliveInterval=5",
@@ -50,9 +50,9 @@ async function sshArgs(to: SshTarget): Promise<string[]> {
   return ["ssh", "-T", "-F", "none", "-i", to.keyFile, ...all(strict), `root@${to.address}`];
 }
 
-/** One command on the machine as root, over a connection of its own. */
-export async function onMachine(to: SshTarget, command: string, input?: Uint8Array | string) {
-  return run([...(await sshArgs(to)), command], { input, allowFail: true });
+/** One command on the machine as root, over a connection of its own. `patience`: for how many seconds it tries to connect. */
+export async function onMachine(to: SshTarget, command: string, input?: Uint8Array | string, patience?: number) {
+  return run([...(await sshArgs(to, patience)), command], { input, allowFail: true });
 }
 
 const unreachable = (to: SshTarget, stderr: string, code: number) =>

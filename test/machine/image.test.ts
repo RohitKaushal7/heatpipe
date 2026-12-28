@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import path from "node:path";
 import type { DropletHost } from "../cloud/fake.ts";
-import { sh, write } from "../fixtures.ts";
+import { sh, tempDir, write } from "../fixtures.ts";
 import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
 
@@ -134,3 +135,31 @@ test.concurrent("Ubuntu's updates run at idle priority, and the machine remember
   expect(calls).toMatch(/update .*SCHED_IDLE/);
   expect(calls).toMatch(/dist-upgrade .*SCHED_IDLE/);
 }, 60_000);
+
+test.concurrent("after an update of heatpipe the image is renewed once, so that not every machine has to be brought up to date", async () => {
+  const s = await start();
+  const gone = () =>
+    until(
+      () =>
+        s.names().length === 0 &&
+        s.l
+          .db()
+          .images()
+          .every((i) => i.state === "ready"),
+    );
+  await s.l.heatpipe(s.dir, ["run", "--", "true"]);
+  expect(await gone()).toBe(true);
+  const runner = await Bun.file(path.resolve(import.meta.dir, "../../dist/runner.js")).text();
+  const newer = path.join(await tempDir({ "runner.js": `${runner}\n// (a newer one)\n` }), "runner.js");
+  process.kill(s.l.daemon()!, "SIGKILL");
+  const run = () => s.l.heatpipe(s.dir, ["run", "--", "true"], { env: { HEATPIPE_RUNNER: newer } });
+  const log = () => Bun.file(path.join(s.l.state, "daemon.log")).text();
+  expect((await run()).code).toBe(0);
+  expect((await log()).split("another version").length).toBe(2);
+  expect(await gone()).toBe(true);
+  expect(s.l.db().images().length).toBe(2);
+  expect((await run()).code).toBe(0);
+  expect((await log()).split("another version").length).toBe(2); // (the third came with the right one)
+  expect(await gone()).toBe(true);
+  expect(s.l.db().images().length).toBe(2);
+}, 100_000);
