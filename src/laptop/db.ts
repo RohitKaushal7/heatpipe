@@ -54,6 +54,10 @@ export function openDb(stateRoot: string) {
     id text primary key, machine text not null, project text not null, command text not null,
     pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
 
+  db.run(
+    "create table if not exists daemon (one integer primary key check (one = 1), pid integer not null, start text not null)",
+  );
+
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
   /** Reads, changes and writes back an entry with nobody in between. */
@@ -112,7 +116,7 @@ export function openDb(stateRoot: string) {
 
     startRun(r: Omit<RunRow, "endedAt" | "code">): void {
       db.query(
-        `insert into runs (id, machine, project, command, pid, pidStart, at)
+        `insert or replace into runs (id, machine, project, command, pid, pidStart, at)
          values ($id, $machine, $project, $command, $pid, $pidStart, $at)`,
       ).run(r);
     },
@@ -126,6 +130,21 @@ export function openDb(stateRoot: string) {
     lastRuns(n: number): RunRow[] {
       const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
       return rows.map((r) => ({ ...r }));
+    },
+
+    /** The one daemon, or the last there was. */
+    daemon: (): { pid: number; start: string } | null =>
+      db.query<{ pid: number; start: string }, []>("select pid, start from daemon").get(),
+    /** True if there is no other, as `isAlive` tells, and from now on it is this one. */
+    becomeDaemon(me: { pid: number; start: string }, isAlive: (d: { pid: number; start: string }) => boolean): boolean {
+      return db
+        .transaction(() => {
+          const other = this.daemon();
+          if (other && isAlive(other)) return false;
+          db.query("insert or replace into daemon (one, pid, start) values (1, $pid, $start)").run(me);
+          return true;
+        })
+        .immediate();
     },
 
     /** Dollars in the calendar month of `now`, by the laptop's own time zone. */

@@ -1,7 +1,7 @@
 import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
+import { needMachine } from "../laptop/ask.ts";
 import { allowedOn, resolveProject } from "../laptop/config.ts";
-import { dialHost } from "../laptop/dial.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -68,10 +68,15 @@ export async function runCommand(args: string[]): Promise<number> {
     took[what] = performance.now() - start;
     return got;
   };
-  const machine = dialHost(
-    { host: o.host ?? p.account.host, sshConfig: p.account.sshConfig },
-    { key: p.key, name: p.project.name },
-  );
+  const machine = needMachine({
+    account: p.account.name,
+    host: o.host,
+    project: { key: p.key, name: p.project.name },
+    dir: cwd,
+    maxMs: times().maxRun,
+    command: o.command.join(" ").slice(0, 200),
+    say: (line) => say(`heatpipe: ${line}`),
+  });
   const opening = timed("connect", machine.first());
   opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
   const snapshots = await timed(
@@ -108,11 +113,12 @@ export async function runCommand(args: string[]): Promise<number> {
     );
     if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
     let returning = false;
+    let first = 0;
     let away = false;
     let told = false;
     let telling: Timer | undefined;
     const job = runOn(
-      { first: () => opening, again: machine.again },
+      { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
       {
         maxMs: times().maxRun,
         snapshot: snapshot!,
@@ -171,6 +177,7 @@ export async function runCommand(args: string[]): Promise<number> {
       clearTimeout(telling);
       return back.drop();
     });
+    await machine.ended(job.id, code);
     for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
     for (const n of back.notes) say(`heatpipe: ${n}`);
     if (o.timing) {

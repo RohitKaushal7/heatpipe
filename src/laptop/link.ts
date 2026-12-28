@@ -1,4 +1,4 @@
-import type { Hello, ToLaptop, ToMachine } from "../shared/protocol.ts";
+import type { ErrorCode, Hello, ToLaptop, ToMachine } from "../shared/protocol.ts";
 import { connectWire, type Wire } from "../shared/wire.ts";
 
 /** A connection to a machine's runner. */
@@ -11,6 +11,16 @@ export type Link = {
 export type ProjectLink = Link & { hello: Hello; project: { key: string; name: string } };
 /** The connection isn't there or broke. The machine may be fine. */
 export class LinkLostError extends Error {}
+
+/** The runner said no. */
+export class RunnerError extends Error {
+  constructor(
+    message: string,
+    readonly code: ErrorCode,
+  ) {
+    super(message);
+  }
+}
 
 /** Enough to pick up a run, which needs nothing but its name. */
 export async function openLink(socket: string): Promise<Link> {
@@ -29,5 +39,6 @@ export async function openProject(socket: string, project: { key: string; name: 
   const { msg } = first.value;
   if (msg.t === "hello") return { ...link, hello: msg, project: { key, name } };
   link.close();
-  throw new Error(msg.t === "error" ? msg.message : `expected a hello from the runner, but got ${msg.t}`);
+  if (msg.t === "error") throw new RunnerError(msg.message, msg.code);
+  throw new Error(`expected a hello from the runner, but got ${msg.t}`);
 }

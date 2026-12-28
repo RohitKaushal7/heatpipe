@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run as runProgram } from "../shared/proc.ts";
 import { RUNNER_SOCKET, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
@@ -15,6 +15,8 @@ import { openStore } from "./store.ts";
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
 
 const runs = new Runs();
+/** This file's own name says which version it is: runner-<hash>.js, which runner.js leads to. */
+const version = path.basename(await realpath(process.argv[1]!)).replace(/^runner-|\.js$/g, "");
 /** Tells this process from the next one. */
 const runner = crypto.randomUUID().slice(0, 8);
 
@@ -39,7 +41,7 @@ async function use(): Promise<Use> {
     for: Date.now() - r.since,
   }));
   const holds = { bases: await currentBases(), setup: {} };
-  return { inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
+  return { version, inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
 }
 
 /** The one way this machine goes off, which refuses if heatpipe didn't make it. */

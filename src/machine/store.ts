@@ -17,7 +17,18 @@ export type Store = {
   add(pack: Pack, commit: string): Promise<void>;
 };
 
-export async function openStore(dir: string): Promise<Store> {
+export function openStore(dir: string): Promise<Store> {
+  // Opened once for all: several first commands at the same moment would each try to make it.
+  const there = opened.get(dir);
+  if (there) return there;
+  const store = makeStore(dir);
+  opened.set(dir, store);
+  store.catch(() => opened.delete(dir));
+  return store;
+}
+const opened = new Map<string, Promise<Store>>();
+
+async function makeStore(dir: string): Promise<Store> {
   const held = path.join(dir, "heatpipe", "have");
   const cuts = path.join(dir, "heatpipe", "shallow");
   if (!(await Bun.file(path.join(dir, "HEAD")).exists()))

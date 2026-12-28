@@ -1,0 +1,128 @@
+import { openSync, statSync, truncateSync } from "node:fs";
+import path from "node:path";
+import { times } from "../shared/times.ts";
+import { connectWire, type Wire } from "../shared/wire.ts";
+import { daemonSocket } from "./daemon.ts";
+import { openDb } from "./db.ts";
+import { LinkLostError, openLink, openProject, RunnerError } from "./link.ts";
+import type { FromDaemon, Need, ToDaemon } from "./messages.ts";
+import { stateRoot } from "./places.ts";
+import { processStart } from "./process.ts";
+import { type Dial, GoneError } from "./run.ts";
+import { ownCommand, version } from "./version.ts";
+
+type Talk = { wire: Wire<FromDaemon, ToDaemon>; hear(): Promise<FromDaemon | null> };
+
+/** The daemon, started if there is none and replaced if it hangs. */
+export async function askDaemon(): Promise<Talk> {
+  const start = performance.now();
+  let started = false;
+  for (;;) {
+    const wire = await connectWire<FromDaemon, ToDaemon>(daemonSocket()).catch(() => null);
+    if (wire) {
+      const frames = wire.frames();
+      const hear = async () => (await frames.next()).value?.msg ?? null;
+      const first = await Promise.race([hear(), Bun.sleep(times().answer).then(() => "hangs" as const)]);
+      if (first !== "hangs" && first?.t === "hello") return { wire, hear };
+      wire.close();
+      if (first === "hangs") {
+        const d = openDb(stateRoot()).daemon();
+        if (d && processStart(d.pid) === d.start) process.kill(d.pid, "SIGKILL");
+      }
+    } else if (!started) {
+      startDaemon();
+      started = true;
+    }
+    if (performance.now() - start > 10_000 + times().answer)
+      throw new Error(`heatpipe's daemon doesn't start. What it said last is in ${logFile()}.`);
+    await Bun.sleep(10);
+    if (started && performance.now() - start > 5000) started = false; // (once more)
+  }
+}
+const logFile = () => path.join(stateRoot(), "daemon.log");
+
+function startDaemon(): void {
+  openDb(stateRoot()); // (makes the folder)
+  const log = openSync(logFile(), "a", 0o600);
+  if (statSync(logFile()).size > 1_000_000) truncateSync(logFile());
+  // In a session of its own and with nothing of ours, so that it outlives this terminal.
+  Bun.spawn([...ownCommand(), "daemon"], {
+    cwd: "/",
+    stdin: "ignore",
+    stdout: log,
+    stderr: log,
+    detached: true,
+  }).unref();
+}
+
+export type Machine = Dial & {
+  sending(id: string): Promise<void>;
+  ended(id: string, code: number): Promise<void>;
+  close(): void;
+};
+
+/** A machine for a command, for as long as it lives. The daemon is asked for it, and asked again whenever something breaks. */
+export function needMachine(o: Omit<Need, "who"> & { command: string; say(line: string): void }): Machine {
+  const { command, say, ...rest } = o;
+  const need: Need = { ...rest, who: { pid: process.pid, start: processStart(process.pid)!, version: version() } };
+  let talk: Talk | null = null;
+  let name = "";
+  let run = "";
+
+  /** Asks, and passes on what there is to say until the answer. Null if the daemon left meanwhile. */
+  async function ask(msg: ToDaemon): Promise<Exclude<FromDaemon, { t: "log" }> | null> {
+    talk ??= await askDaemon();
+    if (await talk.wire.send(msg))
+      for (;;) {
+        const got = await talk.hear();
+        if (!got) break;
+        if (got.t === "log") say(got.line);
+        else return got;
+      }
+    talk = null;
+    return null;
+  }
+  const told = async () => void (run && (await talk?.wire.send({ t: "run", id: run, machine: name, command })));
+
+  return {
+    async first() {
+      for (let tries = 0; ; tries++) {
+        const got = await ask({ t: "need", ...need });
+        if (got?.t === "refused" || got?.t === "gone") throw new Error(got.message);
+        if (got?.t !== "machine") continue;
+        ({ name } = got);
+        try {
+          return await openProject(got.socket, need.project);
+        } catch (e) {
+          const closing = e instanceof RunnerError && e.code === "closing";
+          if (!closing && (!(e instanceof LinkLostError) || tries > 20)) throw e;
+          await Bun.sleep(100);
+        }
+      }
+    },
+    async sending(id) {
+      run = id;
+      await told();
+    },
+    async again() {
+      for (;;) {
+        const got = await ask({ t: "again", machine: name, ...need });
+        if (got?.t === "gone" || got?.t === "refused") throw new GoneError(got.message);
+        if (got?.t === "machine") {
+          await told(); // (a new daemon has to know it too)
+          try {
+            return await openLink(got.socket);
+          } catch (e) {
+            if (!(e instanceof LinkLostError)) throw e;
+          }
+        }
+        await Bun.sleep(50);
+      }
+    },
+    async ended(id, code) {
+      run = "";
+      await talk?.wire.send({ t: "ended", id, code });
+    },
+    close: () => talk?.wire.close(),
+  };
+}

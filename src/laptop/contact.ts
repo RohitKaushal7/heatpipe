@@ -1,0 +1,284 @@
+import { rmSync } from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { encode, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
+import { type Link, openLink } from "./link.ts";
+import { socketDir } from "./places.ts";
+import { installRunner, openTunnel, type SshTarget, type Tunnel } from "./tunnel.ts";
+import { ownRunner } from "./version.ts";
+
+type Here = Omit<Extract<ToMachine, { t: "here" }>, "t">;
+export type Contact = {
+  readonly name: string;
+  /** Where commands connect. It is there for as long as the contact is, also while the machine can't be reached. */
+  readonly socket: string;
+  readonly isUp: boolean;
+  /** Since when it hasn't been, as performance.now() counts. */
+  readonly downSince: number | null;
+  /** What the runner said last. */
+  readonly use: Use | null;
+  /** Resolves once the machine answers. With `firstTry` it fails when the next try does, with the reason. */
+  up(o?: { firstTry?: boolean }): Promise<void>;
+  /** The same, and its runner is this version's. `say` hears what that is waiting for. */
+  ready(say: (line: string) => void, o?: { firstTry?: boolean }): Promise<void>;
+  /** Asks now. Null without an answer. */
+  ask(): Promise<Use | null>;
+  cancel(id: string): Promise<boolean>;
+  close(): Promise<boolean>;
+  reopen(): Promise<void>;
+  off(): Promise<void>;
+  stop(): void;
+};
+
+/** To daemon.log. */
+const note = (name: string, what: string) => console.error(`${new Date().toISOString()} ${name}: ${what}`);
+const WAITS = [200, 500, 1000, 2000, 5000];
+/** Connections kept ready, for the projects used last. */
+const READY = 4;
+const isBusy = (u: Use) => u.inUse || u.building;
+
+/** Keeps in touch with a machine: one SSH connection, made again whenever it breaks, and over it a word every few seconds. All
+ * commands' connections go through it, and one for each project's next command is opened beforehand. */
+export function contact(to: SshTarget, o: { name: string; here(): Here }): Contact {
+  const short = Bun.hash(o.name).toString(36).slice(0, 8); // (a socket's path has to be short)
+  const inner = path.join(socketDir(), `m-${short}`);
+  const socket = path.join(socketDir(), `r-${short}`);
+  let tunnel = null as Tunnel | null;
+  let control = null as Link | null;
+  let use = null as Use | null;
+  let up = false;
+  let outdated = false;
+  let stopped = false;
+  let downSince: number | null = performance.now();
+  let failure: Error | null = null;
+  let failures = 0;
+  let changed = Promise.withResolvers<void>();
+  const change = () => {
+    changed.resolve();
+    changed = Promise.withResolvers();
+  };
+
+  // One question at a time on the control connection, since the answers don't say what they are to.
+  let turn: Promise<unknown> = Promise.resolve();
+  function request<T extends ToLaptop["t"]>(l: Link, msg: ToMachine, kind: T): Promise<Extract<ToLaptop, { t: T }>> {
+    const answer = turn.then(async () => {
+      if (!(await l.wire.send(msg))) throw new Error("the connection is gone");
+      const late = Bun.sleep(8000).then(() => {
+        throw new Error("the runner doesn't answer");
+      });
+      const next = await Promise.race([l.frames.next(), late]);
+      if (next.done) throw new Error("the connection is gone");
+      const got = next.value.msg;
+      if (got.t === "error") throw new Error(got.message);
+      if (got.t !== kind) throw new Error(`expected ${kind}, but got ${got.t}`);
+      return got as Extract<ToLaptop, { t: T }>;
+    });
+    turn = answer.catch(() => {});
+    return answer;
+  }
+  const sayHere = async (l: Link): Promise<Use> => {
+    use = (await request(l, { t: "here", ...o.here() }, "use")).use;
+    return use;
+  };
+
+  /** Connects to the runner, and makes sure that it is this version's unless it is at work. */
+  async function connect(): Promise<Link> {
+    const { version } = await ownRunner();
+    tunnel = await openTunnel(to, inner);
+    const greet = async (): Promise<Link | null> => {
+      const l = await openLink(inner).catch(() => null);
+      if (!l) return null;
+      return sayHere(l).then(
+        () => l,
+        () => {
+          l.close();
+          return null;
+        },
+      );
+    };
+    let l = (await greet()) as Link | null;
+    outdated = l !== null && use!.version !== version;
+    if (l && (!outdated || isBusy(use!))) return l;
+    l?.close();
+    await installRunner(to);
+    outdated = false;
+    for (let i = 0; i < 40; i++) {
+      l = await greet();
+      if (l) return l;
+      await Bun.sleep(50);
+    }
+    throw new Error("the machine's runner was started, but doesn't answer");
+  }
+
+  void (async () => {
+    while (!stopped) {
+      try {
+        control = await connect();
+        up = true;
+        downSince = null;
+        failure = null;
+        failures = 0;
+        note(o.name, outdated ? "connected, with a runner of another version" : "connected");
+        change();
+        const l = control;
+        // In step with the clock; a question that fails means that the connection is gone.
+        for (;;) {
+          const over = await Promise.race([
+            tunnel!.closed.then(() => true),
+            l.wire.closed.then(() => true),
+            Bun.sleep(outdated ? Math.min(500, times().here) : times().here).then(() => false),
+          ]);
+          if (over || stopped) break;
+          await sayHere(l);
+          change();
+          if (outdated && !isBusy(use!)) break; // (now it can be replaced)
+        }
+      } catch (e) {
+        failure = e as Error;
+        note(o.name, failure.message);
+      }
+      if (up) downSince = performance.now();
+      const wasUp = up;
+      if (wasUp) note(o.name, "disconnected");
+      up = false;
+      control?.close();
+      control = null;
+      tunnel?.close();
+      dropReady();
+      failures++;
+      change();
+      if (!stopped) await Bun.sleep(wasUp ? 50 : WAITS[Math.min(failures, WAITS.length) - 1]!);
+    }
+  })();
+
+  // Connections opened beforehand: to open one takes two or three trips to the machine, which the next command is spared.
+  type Ready = { far: net.Socket; hello: Buffer };
+  const ready = new Map<string, Ready>();
+  function dropReady(key?: string): void {
+    for (const [k, r] of ready)
+      if (key === undefined || k === key) {
+        ready.delete(k);
+        r.far.destroy();
+      }
+  }
+  async function prepare(project: { key: string; name: string }): Promise<void> {
+    dropReady(project.key);
+    if (!up || outdated) return;
+    const far = net.connect({ path: inner });
+    far.on("error", () => {});
+    far.write(encode({ t: "open", project }));
+    const first = await firstFrame(far);
+    if (first?.msg.t !== "hello") return void far.destroy();
+    if (ready.has(project.key)) dropReady(project.key);
+    ready.set(project.key, { far, hello: first.bytes });
+    far.once("close", () => ready.get(project.key)?.far === far && ready.delete(project.key));
+    for (const old of [...ready.keys()].slice(0, -READY)) dropReady(old);
+  }
+
+  async function relay(near: net.Socket): Promise<void> {
+    near.on("error", () => {});
+    const first = await firstFrame(near);
+    if (!first) return void near.destroy();
+    const project = first.msg.t === "open" ? (first.msg as Extract<ToMachine, { t: "open" }>).project : null;
+    const waiting = project && ready.get(project.key);
+    let far: net.Socket;
+    if (waiting) {
+      ready.delete(project.key);
+      far = waiting.far;
+      near.write(waiting.hello);
+      far.write(first.bytes.subarray(first.size));
+    } else {
+      far = net.connect({ path: inner });
+      far.on("error", () => {});
+      far.write(first.bytes);
+    }
+    near.pipe(far);
+    far.pipe(near);
+    far.once("close", () => near.destroySoon());
+    near.once("close", () => {
+      far.destroySoon();
+      if (project) void prepare(project);
+    });
+    if (near.destroyed) far.destroySoon();
+  }
+  rmSync(socket, { force: true });
+  const server = net.createServer({ pauseOnConnect: true }, (near) => void relay(near));
+  const mask = process.umask(0o177);
+  server.listen(socket);
+  process.umask(mask);
+
+  const self: Contact = {
+    name: o.name,
+    socket,
+    get isUp() {
+      return up;
+    },
+    get downSince() {
+      return downSince;
+    },
+    get use() {
+      return use;
+    },
+    async up(how = {}) {
+      const before = failures;
+      while (!up) {
+        if (stopped) throw new Error("the daemon is ending");
+        if (how.firstTry && failures > before && failure) throw failure;
+        await changed.promise;
+      }
+    },
+    async ready(say, how) {
+      let told = false;
+      for (;;) {
+        await self.up(how);
+        if (!outdated) return;
+        if (!told)
+          say("the machine has a run of another version of heatpipe. This waits for it to end, then replaces it.");
+        told = true;
+        await changed.promise;
+      }
+    },
+    ask: async () => (control ? sayHere(control).catch(() => null) : null),
+    cancel: async (id) => (control ? control.wire.send({ t: "cancel", id }) : false),
+    close: async () => (control ? (await request(control, { t: "close" }, "closed")).ok : false),
+    reopen: async () => void (await control?.wire.send({ t: "reopen" })),
+    off: async () => void (await control?.wire.send({ t: "off" })),
+    stop() {
+      stopped = true;
+      dropReady();
+      control?.close();
+      tunnel?.close();
+      server.close();
+      rmSync(socket, { force: true });
+      change();
+    },
+  };
+  return self;
+}
+
+/** The first message on a connection, with all bytes that have come so far; `size` of them are the message's. The socket is
+ * paused afterwards, and nothing of it is lost. */
+function firstFrame(s: net.Socket): Promise<{ msg: { t: string }; bytes: Buffer; size: number } | null> {
+  return new Promise((done) => {
+    let all: Buffer = Buffer.alloc(0);
+    const end = (got: { msg: { t: string }; bytes: Buffer; size: number } | null) => {
+      s.off("data", take);
+      s.off("close", gone);
+      s.pause();
+      done(got);
+    };
+    const gone = () => end(null);
+    const take = (chunk: Buffer) => {
+      all = Buffer.concat([all, chunk]);
+      if (all.length < 8) return;
+      const header = all.readUInt32BE(0);
+      const size = 8 + header + all.readUInt32BE(4);
+      if (header > 4_000_000 || size > 80_000_000) return end(null); // (that is none of ours)
+      if (all.length >= size) end({ msg: JSON.parse(all.toString("utf8", 8, 8 + header)), bytes: all, size });
+    };
+    s.on("data", take);
+    s.on("close", gone);
+    s.resume();
+  });
+}

@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import { buildBase } from "./commands/base.ts";
 import { FAILED, say, UsageError } from "./commands/common.ts";
+import { downCommand } from "./commands/down.ts";
 import { runCommand } from "./commands/run.ts";
+import { runDaemon } from "./laptop/daemon.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
 
@@ -22,6 +24,8 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
   if (first === "run") return runCommand(args.slice(1));
+  if (first === "down") return downCommand(args.slice(1));
+  if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);
   if (first === "--help" || first === "-h" || first === "help") {
     process.stdout.write(`${HELP}\n`);

@@ -1,6 +1,6 @@
+import { needMachine } from "../laptop/ask.ts";
 import { requestBase } from "../laptop/base.ts";
 import { resolveProject } from "../laptop/config.ts";
-import { dialHost } from "../laptop/dial.ts";
 import { configDir } from "../laptop/places.ts";
 import { git } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
@@ -28,10 +28,15 @@ export async function buildBase(args: string[]): Promise<number> {
   const commit = await git({ gitDir }, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(() =>
     raise(`This repo has no ${ref}. Run git fetch first.`),
   );
-  const machine = dialHost(
-    { host: args[1] ?? p.account.host, sshConfig: p.account.sshConfig },
-    { key: p.key, name: p.project.name },
-  );
+  const machine = needMachine({
+    account: p.account.name,
+    host: args[1],
+    project: { key: p.key, name: p.project.name },
+    dir: process.cwd(),
+    maxMs: 0,
+    command: "heatpipe base build",
+    say: (line) => say(`heatpipe: ${line}`),
+  });
   try {
     const [c, url] = await Promise.all([machine.first(), archiveLink(p.origin, commit)]);
     const start = performance.now();

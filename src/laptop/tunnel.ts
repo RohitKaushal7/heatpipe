@@ -1,10 +1,10 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import runnerFile from "../../dist/runner.js" with { type: "file" };
 import { run } from "../shared/proc.ts";
 import { RUNNER_SOCKET } from "../shared/protocol.ts";
 import { socketDir } from "./places.ts";
+import { ownRunner } from "./version.ts";
 
 /** A machine someone made and named in their SSH configuration, or one heatpipe made, whose host key it knows beforehand. */
 export type SshTarget =
@@ -20,6 +20,8 @@ export type Tunnel = {
 /** A socket's path may take 108 bytes, the last one a zero. */
 const LONGEST = 107;
 const NOT_SET_UP = 98;
+/** For a connection to be there, finding the address included. */
+const SLOWEST = 12_000;
 const nameOf = (to: SshTarget) => ("host" in to ? to.host : to.name);
 
 async function sshArgs(to: SshTarget): Promise<string[]> {
@@ -59,8 +61,8 @@ const unreachable = (to: SshTarget, stderr: string, code: number) =>
 /** Puts this version's runner on the machine and starts it, unless it is there already. A runner of another version is replaced,
  * and what it was running ends with it. */
 export async function installRunner(to: SshTarget): Promise<"same" | "installed"> {
-  const runner = await Bun.file(runnerFile).bytes();
-  const name = `runner-${runnerHash(runner)}.js`;
+  const { bytes: runner, version } = await ownRunner();
+  const name = `runner-${version}.js`;
   const look =
     `[ -x /usr/local/bin/bun ] && [ -f /etc/systemd/system/heatpipe-runner.service ] || exit ${NOT_SET_UP}; ` +
     `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -f /var/lib/heatpipe/${name} ] && ` +
@@ -80,9 +82,6 @@ export async function installRunner(to: SshTarget): Promise<"same" | "installed"
   if (r.code !== 0) throw new Error(`The runner on ${nameOf(to)} didn't start: ${r.stderr.trim()}`);
   return "installed";
 }
-export const runnerHash = (runner: Uint8Array) =>
-  new Bun.CryptoHasher("sha256").update(runner).digest("hex").slice(0, 16);
-
 /** Opens the one connection that all talk with a machine goes over. It makes the runner's socket appear at `socket`. */
 export async function openTunnel(to: SshTarget, socket: string): Promise<Tunnel> {
   if (Buffer.byteLength(socket) > LONGEST)
@@ -90,25 +89,23 @@ export async function openTunnel(to: SshTarget, socket: string): Promise<Tunnel>
   mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
   rmSync(socket, { force: true }); // (so that its being there means that ssh made it)
   const args = await sshArgs(to);
-  const forward = [
-    "-N",
-    "-o",
-    "ExitOnForwardFailure=yes",
-    "-o",
-    "ControlPath=none",
-    "-L",
-    `${socket}:${RUNNER_SOCKET}`,
-  ];
-  // In a session of its own: Ctrl-C in a terminal goes to every process there, and would cut the line.
-  const proc = Bun.spawn([args[0]!, ...forward, ...args.slice(1)], {
-    stdin: "ignore",
+  const forward = ["-o", "ExitOnForwardFailure=yes", "-o", "ControlPath=none", "-L", `${socket}:${RUNNER_SOCKET}`];
+  // It runs a program there that waits for the end of its input, and so ends when this process does, however it does. In a
+  // session of its own: Ctrl-C in a terminal goes to every process there, and would cut the line.
+  const proc = Bun.spawn([args[0]!, ...forward, ...args.slice(1), "exec cat >/dev/null"], {
+    stdin: "pipe",
     stdout: "ignore",
     stderr: "pipe",
     detached: true,
   });
   const said = new Response(proc.stderr).text();
   const closed = proc.exited.then(async () => (await said).trim());
+  const start = performance.now();
   for (let waited = 1; ; waited = Math.min(waited * 2, 20)) {
+    if (performance.now() - start > SLOWEST) {
+      proc.kill();
+      throw new Error(`Couldn't reach ${nameOf(to)}: no answer for ${SLOWEST / 1000} s`);
+    }
     if (proc.exitCode !== null || proc.signalCode !== null) throw unreachable(to, await said, proc.exitCode ?? 255);
     if (await stat(socket).catch(() => null)) break;
     await Bun.sleep(waited);

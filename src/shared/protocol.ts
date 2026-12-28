@@ -56,6 +56,8 @@ export type RunRequest = {
 export type ErrorCode = "archive" | "mismatch" | "install" | "base" | "time" | "disk" | "closing" | "internal";
 /** What a machine is doing, by its own account. The times are how long ago, so that no clock has to agree with another. */
 export type Use = {
+  /** Which runner this is, by its contents. */
+  version: string;
   /** A run is going, or something it left is still wanted. Then the machine stays. */
   inUse: boolean;
   /** Since the last use, in ms; 0 while in use. */

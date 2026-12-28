@@ -1,5 +1,5 @@
 import type { BaseSpec, RunRequest, SentFolder, ToMachine } from "../shared/protocol.ts";
-import { type Link, LinkLostError, type ProjectLink } from "./link.ts";
+import { type Link, LinkLostError, type ProjectLink, RunnerError } from "./link.ts";
 import type { Have } from "./pack.ts";
 import { makePack } from "./pack.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -37,7 +37,12 @@ export type RunIo = {
 };
 /** How to reach the machine. `again` is asked after every loss, with when it began (as performance.now() counts, which stands
  * still while the laptop sleeps). It takes as long as it takes, and gives up with a GoneError. */
-export type Dial = { first(): Promise<ProjectLink>; again(since: number): Promise<Link> };
+export type Dial = {
+  first(): Promise<ProjectLink>;
+  again(since: number): Promise<Link>;
+  /** Told a run's name before it is sent. */
+  sending?(id: string): Promise<void>;
+};
 
 /** The machine, or what it knew of the run, is no more. */
 export class GoneError extends Error {
@@ -149,6 +154,7 @@ export function runOn(
       else if (msg.t === "log") io.log(msg.line);
       else if (msg.t === "started") started = { at: performance.now(), ...msg.ms };
       else if (msg.t === "error") {
+        if (msg.code === "closing") throw new RunnerError(msg.message, msg.code);
         await l.wire.send({ t: "done" });
         throw new Error(msg.message);
       } else if (msg.t === "exit") exit = msg;
@@ -180,8 +186,7 @@ export function runOn(
     return { code: exit.code, signal: exit.signal, ms };
   };
 
-  const done = (async () => {
-    const first = await dial.first();
+  const overOneMachine = async (first: ProjectLink): Promise<Ended> => {
     ({ runner } = first.hello);
     project = first.project;
     request = await packRun(r, first.hello.have);
@@ -194,7 +199,10 @@ export function runOn(
         if (again) {
           l = await dial.again(since);
           stdin = await attach(l);
-        } else await sendRun(l);
+        } else {
+          await dial.sending?.(id);
+          await sendRun(l);
+        }
         link = l;
         if (again) io.back();
         input.goOn(l, stdin);
@@ -209,6 +217,18 @@ export function runOn(
         if (!known) continue;
         since = performance.now();
         io.lost();
+      }
+    }
+  };
+  const done = (async () => {
+    for (;;) {
+      try {
+        return await overOneMachine(await dial.first());
+      } catch (e) {
+        // The machine was about to go when the run reached it, and has taken nothing: the next one gets it.
+        if (!(e instanceof RunnerError && e.code === "closing")) throw e;
+        link = null;
+        input.pause();
       }
     }
   })().finally(() => {

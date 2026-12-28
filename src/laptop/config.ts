@@ -53,7 +53,7 @@ function reader(t: Table, where: string, known: string[]) {
   };
 }
 
-async function readAccounts(configDir: string): Promise<Account[]> {
+export async function readAccounts(configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");
   const accounts = ((await readToml(file))?.accounts ?? {}) as Record<string, Table>;
   return Promise.all(

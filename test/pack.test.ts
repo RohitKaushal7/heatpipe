@@ -190,3 +190,10 @@ test("a large file is refused by its size, before it is packed", async () => {
   expect(e).toBeInstanceOf(LargePackError);
   expect(performance.now() - start).toBeLessThan(500);
 });
+
+test("a store that several ask for at the same moment is made once", async () => {
+  const dir = path.join(await tempDir(), "store.git");
+  const all = await Promise.all(Array.from({ length: 12 }, () => openStore(dir)));
+  expect(new Set(all).size).toBe(1);
+  expect(await all[0]!.have()).toEqual({ commits: [], shallow: [] });
+});

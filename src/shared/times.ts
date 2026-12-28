@@ -26,6 +26,10 @@ const TIMES = {
   maxRun: 6 * HOUR,
   /** Every run has to be over by this age, an hour before the watcher deletes a machine whatever it does. */
   oldAge: 23 * HOUR,
+  /** A daemon that has nothing to do and no machine ends after this. */
+  alone: HOUR,
+  /** A daemon that doesn't say anything for this long hangs, and is replaced. */
+  answer: 3 * SECOND,
   /** Without a run for this long, a new base may be built. */
   quiet: MINUTE,
 };
