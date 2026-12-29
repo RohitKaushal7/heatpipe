@@ -49,7 +49,7 @@ The first line that fits:
 | None is, and it took longer or was never seen                  | there if one is ready within 75 s, else here |
 | None can be had: offline, the month's limit, the cloud refuses | here                                         |
 
-"Last time" is the same command in the same folder, wherever it ran. If there was none, it is what three quarters of the last 20 commands of
+"Last time" is the same command in the same folder, on the laptop if it has run there. If there was none, it is what three quarters of the last 20 commands of
 the same rule stayed under. `here_under = 0` always waits for a machine, and a very large number never does.
 
 "Always" is this very command's last three runs that went well, on the laptop if it has run there. Small commands are slower on the machine, whose cores are

@@ -339,6 +339,14 @@ test("how long a command takes for sure: the longest of its last three that went
   for (const s of [9, 4, 2, 3]) here("a", s);
   here("a", 0.5, 2);
   expect(steady("a")).toBe(4000);
+  // What it took last time is the laptop's word too, where there is one: that is what it would take here.
+  const guess = (key: string, rule = "tsc") => db.guess("app-1", { key, rule });
+  there("a", 30);
+  expect(guess("a")).toEqual({ ms: 500, of: "same" });
+  there("only-there", 30);
+  expect(guess("only-there")).toEqual({ ms: 30_000, of: "same" });
+  for (let i = 0; i < 4; i++) there(`t${i}`, 60);
+  expect(guess("new")).toEqual({ ms: 4000, of: "kind" }); // (0.5 1 2 3 3 4 9)
   for (let i = 0; i < 10; i++) here(`b${i}`, 1);
   expect(steady("c")).toBeNull(); // (others of its kind say nothing: one file's test isn't all of them)
 });

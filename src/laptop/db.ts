@@ -256,25 +256,24 @@ export function openDb(stateRoot: string) {
       const all = [last("="), last("<>")].find((ms) => ms.length > 0);
       return all ? Math.max(...all) : null;
     },
-    /** What a command will take, going by those that came to their own end, wherever they ran. */
+    /** What a command would take here, going by those that came to their own end: on the laptop, or on a machine where it has run
+     * nowhere else. Small ones take longer there. */
     guess(project: string, m: { key: string; rule: string }): Guess | null {
       const done =
         "project = $project and endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
-      type Took = { ms: number };
-      const same = db
-        .query<Took, { project: string; key: string }>(
-          `select endedAt - at as ms from runs where ${done} and key = $key order by at desc limit 1`,
-        )
-        .get({ project, key: m.key });
-      if (same) return { ms: same.ms, of: "same" };
-      const kind = db
-        .query<Took, { project: string; rule: string }>(
-          `select endedAt - at as ms from runs where ${done} and rule = $rule order by at desc limit 20`,
-        )
-        .all({ project, rule: m.rule })
-        .map((r) => r.ms)
-        .sort((a, b) => a - b);
-      return kind.length < 5 ? null : { ms: kind[Math.floor(kind.length * 0.75)]!, of: "kind" };
+      const last = (what: "key" | "rule", n: number, where: string) =>
+        db
+          .query<{ ms: number }, { project: string; value: string; here: string }>(
+            `select endedAt - at as ms from runs where ${done} and ${what} = $value and machine ${where} $here
+             order by at desc limit ${n}`,
+          )
+          .all({ project, value: m[what], here: HERE })
+          .map((r) => r.ms);
+      const [same] = [...last("key", 1, "="), ...last("key", 1, "<>")];
+      if (same !== undefined) return { ms: same, of: "same" };
+      const enough = (ms: number[]) => ms.length >= 5;
+      const kind = [last("rule", 20, "="), last("rule", 20, "<>")].find(enough)?.sort((a, b) => a - b);
+      return kind ? { ms: kind[Math.floor(kind.length * 0.75)]!, of: "kind" } : null;
     },
     /** Switched on or off for the whole laptop. While it is off, nothing is noted of heavy commands. */
     routingIs(isOn: boolean, at = Date.now()): void {
