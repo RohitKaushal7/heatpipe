@@ -78,7 +78,8 @@ function startDaemon(): void {
 
 export type Machine = Dial & {
   sending(id: string): Promise<void>;
-  ended(id: string, code: number): Promise<void>;
+  /** `used`: the CPU time and the memory, if the machine said. */
+  ended(id: string, code: number, used?: { cpuMs?: number; ram?: number }): Promise<void>;
   close(): void;
 };
 
@@ -95,7 +96,7 @@ export function needMachine(
 ): Machine {
   const { command, say, step, on, ...rest } = o;
   const who = { pid: process.pid, start: identity(process.pid)!, version: version(), speaks: speaks() };
-  const need: Need = { ...rest, who };
+  const need: Need = { ...rest, who, command };
   let talk: Talk | null = null;
   let closed = false;
   let name = on ?? "";
@@ -158,9 +159,10 @@ export function needMachine(
         await Bun.sleep(50);
       }
     },
-    async ended(id, code) {
+    async ended(id, code, used = {}) {
       run = "";
-      await talk?.wire.send({ t: "ended", id, code });
+      const { cpuMs, ram } = used;
+      await talk?.wire.send({ t: "ended", id, code, cpuMs, ram });
     },
     close() {
       closed = true;

@@ -1,7 +1,9 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import path from "node:path";
 import { type ImageEntry, openDb } from "../src/laptop/db.ts";
 import type { MachineEntry } from "../src/laptop/rules.ts";
+import type { Load } from "../src/shared/protocol.ts";
 import { tempDir } from "./fixtures.ts";
 
 const MIN = 60_000;
@@ -121,6 +123,8 @@ test("runs: which are open, on which machine, and the last ones", async () => {
       at: 2,
       endedAt: null,
       code: null,
+      cpuMs: null,
+      ram: null,
     },
   ]);
   expect(db.lastRuns(2).map((r) => r.id)).toEqual(["c", "b"]);
@@ -178,4 +182,83 @@ test("what heatpipe itself wrote on the laptop is known by its size and time, fo
   expect(db.wrote.isOurs("/p/b.snap", s)).toBe(false);
   db.wrote.add("/p/b.snap", s, now);
   expect([db.wrote.isOurs("/p/a.snap", s), db.wrote.isOurs("/p/b.snap", s)]).toEqual([false, true]);
+});
+
+test("a record from before gets the new columns, and its runs have none", async () => {
+  const dir = await tempDir();
+  const old = new Database(path.join(dir, "heatpipe.db"), { create: true });
+  old.run(`create table runs (
+    id text primary key, machine text not null, project text not null, command text not null,
+    pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
+  old.run("insert into runs values ('a', 'one', 'app', 'pnpm test', 7, '99', 1, 5, 0)");
+  old.close();
+  const db = openDb(dir);
+  expect(db.run("a")).toMatchObject({ code: 0, cpuMs: null, ram: null });
+  db.startRun({ id: "b", machine: "one", project: "app", command: "x", pid: 7, pidStart: "99", at: 6 });
+  db.endRun("b", { code: 0, at: 9, cpuMs: 1234, ram: 5e9 });
+  expect(openDb(dir).run("b")).toMatchObject({ endedAt: 9, cpuMs: 1234, ram: 5e9 });
+});
+
+const minutesOf = (list: Load["minutes"], minutesAgo = 0): Load => ({
+  ...{ cores: [0], ram: 1, ramOf: 2, recent: [] },
+  ...{ minutes: list, minutesAgo },
+});
+
+test("minutes are kept by when they were, and one that comes twice is one row", async () => {
+  const db = openDb(await tempDir());
+  const now = at("2027-01-15T12:00:30");
+  const two = { n: 2, cores: 3.5, most: 8, ram: 5e9 };
+  const three = { n: 3, cores: 1, most: 2, ram: 6e9 };
+  db.addMinutes("one", minutesOf([two, three], 30_000), now);
+  // Said again later, and through a connection that takes its time.
+  db.addMinutes("one", minutesOf([{ ...two, cores: 99 }, three], 40_000), now + 11_234);
+  db.addMinutes("two", minutesOf([two], 90_000), now);
+  expect(db.past(now - HOUR).minutes).toEqual([
+    { machine: "one", at: at("2027-01-15T11:58:00"), cores: 3.5, most: 8, ram: 5e9 },
+    { machine: "two", at: at("2027-01-15T11:58:00"), cores: 3.5, most: 8, ram: 5e9 },
+    { machine: "one", at: at("2027-01-15T11:59:00"), cores: 1, most: 2, ram: 6e9 },
+  ]);
+});
+
+test("a machine that was started again counts its minutes from nought, and keeps those from before", async () => {
+  const db = openDb(await tempDir());
+  const now = at("2027-01-15T12:00:00");
+  db.addMinutes("host:mine:box", minutesOf([{ n: 7, cores: 1, most: 1, ram: 1 }]), now);
+  db.addMinutes("host:mine:box", minutesOf([{ n: 7, cores: 2, most: 2, ram: 2 }]), now + HOUR);
+  expect(db.past(now - HOUR).minutes.map((m) => m.cores)).toEqual([1, 2]);
+});
+
+test("past has what touches the time asked for", async () => {
+  const db = openDb(await tempDir());
+  const since = at("2027-01-15T00:00:00");
+  const add = (name: string, id: string | null, madeAt: number, goneAt: number | null) => {
+    db.addMachine(machine({ name, id, madeAt }));
+    if (goneAt !== null) db.dropMachine(name, "idle", goneAt);
+  };
+  add("heatpipe-before", "1", since - 5 * HOUR, since - HOUR);
+  add("heatpipe-across", "2", since - 4 * HOUR, since + HOUR);
+  add("heatpipe-stillup", "3", since - 3 * HOUR, null);
+  add("heatpipe-nevergot", null, since + HOUR, since + 2 * HOUR);
+  db.changeMachine("heatpipe-stillup", { readyAt: since - 2 * HOUR, from: "image", cpus: 16, memory: 32 * 2 ** 30 });
+  const run = (id: string, start: number, end: number | null) => {
+    db.startRun({ id, machine: "one", project: "app", command: "x", pid: 7, pidStart: "99", at: start });
+    if (end !== null) db.endRun(id, { code: 0, at: end });
+  };
+  run("before", since - 2 * HOUR, since - HOUR);
+  run("across", since - HOUR, since + 1);
+  run("going", since - HOUR, null);
+  run("after", since + HOUR, since + 2 * HOUR);
+  const past = db.past(since);
+  expect(past.machines).toEqual([
+    {
+      ...{ name: "heatpipe-across", account: "work", size: "c-16", price: 0.5, madeAt: since - 4 * HOUR },
+      ...{ readyAt: null, goneAt: since + HOUR, why: "idle", from: null, cpus: null, memory: null },
+    },
+    {
+      ...{ name: "heatpipe-stillup", account: "work", size: "c-16", price: 0.5, madeAt: since - 3 * HOUR },
+      ...{ readyAt: since - 2 * HOUR, goneAt: null, why: null, from: "image", cpus: 16, memory: 32 * 2 ** 30 },
+    },
+  ]);
+  expect(past.runs.map((r) => r.id)).toEqual(["across", "going", "after"]);
+  expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [] });
 });

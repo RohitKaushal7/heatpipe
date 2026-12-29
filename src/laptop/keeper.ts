@@ -1,4 +1,4 @@
-import type { Use } from "../shared/protocol.ts";
+import type { Load, Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
 import type { CloudAccount } from "./config.ts";
@@ -48,7 +48,21 @@ export type Down = {
 };
 export type AccountStatus = {
   account: string;
-  machines: { name: string; size: string; madeAt: number; state: string; why: string; goesAt: number | null }[];
+  machines: {
+    name: string;
+    size: string;
+    madeAt: number;
+    state: string;
+    why: string;
+    goesAt: number | null;
+    readyAt?: number;
+    cpus?: number;
+    /** In bytes. */
+    memory?: number;
+    /** What its runner says of it, while it answers. */
+    load?: Load;
+    runs?: Use["runs"];
+  }[];
   strays: string[];
   spent: number;
   limit: number;
@@ -174,7 +188,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     })();
     const done = from.then(async ({ size, id }) => {
       const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || PLAIN);
-      const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys: await keyIds(), fresh: d.fresh };
+      const about = { account: a.name, tag: d.tag, size, region: a.region, from: id ? "image" : "plain" } as const;
+      const want = { ...about, image, keys: await keyIds(), fresh: d.fresh };
       const e = await makeMachine(d, want);
       if (!id) fromPlain.add(e.name);
       await bring(e.name).catch((error) => {
@@ -254,7 +269,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         }
         reached.set(name, got);
         const at = now();
-        d.db.changeMachine(name, { state: "up", heard: { at, inUse: got.use?.inUse ?? false, usedAt: at } });
+        const { state, readyAt = state === "starting" ? at : undefined } = d.db.machine(name)!;
+        d.db.changeMachine(name, { state: "up", readyAt, heard: { at, inUse: got.use?.inUse ?? false, usedAt: at } });
       } finally {
         if (!reached.has(name)) giveUp.abort();
       }
@@ -445,6 +461,9 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     return { use, busy: use ? `${name} is in use.` : `${name} doesn't answer at the moment, and was in use before.` };
   }
 
+  /** What the cloud listed last under this laptop's tag. */
+  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[] };
+
   const self = {
     account: a,
     /** A machine whose runner answers. `say` hears what takes long. */
@@ -595,14 +614,19 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       return { ok: true, message: "the next machine is made from plain Ubuntu, in about 3 minutes" };
     },
 
-    async status(): Promise<AccountStatus> {
+    /** `live`: for someone who goes on looking. The cloud is asked once a minute then, since it only takes so many questions. */
+    async status(o: { live?: boolean } = {}): Promise<AccountStatus> {
       await Promise.all([...reached.values()].map((r) => r.ask()));
       const all = entries();
       const known = new Set(d.db.machines().map((e) => e.name)); // (another account may be the same team's)
-      const strays = (await d.cloud.list(d.tag).catch(() => [])).map((m) => m.name).filter((n) => !known.has(n));
+      if (!o.live || Math.abs(now() - listed.at) >= MINUTE) {
+        const list = await d.cloud.list(d.tag).catch(() => []);
+        listed = { at: now(), names: list.map((m) => m.name) };
+      }
+      const strays = listed.names.filter((n) => !known.has(n));
       const machines = all.map((e) => {
         const use = reached.get(e.name)?.use ?? null;
-        const { name, size, madeAt, state } = e;
+        const { name, size, madeAt, state, readyAt, cpus, memory } = e;
         let why: string = state;
         if (state === "maybe") why = e.id ? "being deleted" : "may exist: the cloud never answered";
         let goesAt: number | null = null;
@@ -614,7 +638,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
             goesAt = now() + Math.max(0, idle() - use.idleFor);
           }
         }
-        return { name, size, madeAt, state, why, goesAt };
+        const { load, runs } = use ?? {};
+        return { ...{ name, size, madeAt, state, why, goesAt }, ...{ readyAt, cpus, memory, load, runs } };
       });
       const needsYou = [
         ...(trouble && all.length > 0

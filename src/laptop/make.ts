@@ -15,6 +15,8 @@ export type Wanted = {
   size: Size;
   region: string;
   image: string;
+  /** Which kind of image that is. */
+  from?: "image" | "plain";
   keys: string[];
   fresh(): Promise<Fresh>;
 };
@@ -58,6 +60,9 @@ async function tryOnce(d: Tools, o: Wanted): Promise<MachineEntry | null> {
     image: null,
     matchedAt: null,
     refused: null,
+    from: o.from,
+    cpus: o.size.cpus,
+    memory: o.size.memory * 2 ** 20,
   };
   d.db.addMachine(e);
   try {

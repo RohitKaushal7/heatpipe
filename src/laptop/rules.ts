@@ -29,6 +29,13 @@ export type MachineEntry = {
   bareAt?: number | null;
   /** Why the cloud refused to delete it. */
   refused: string | null;
+  /** When its runner first answered. Missing for those from before heatpipe kept this, as the rest here. */
+  readyAt?: number;
+  /** What it was started from: a saved image, or the cloud's plain system. */
+  from?: "image" | "plain";
+  cpus?: number;
+  /** In bytes. */
+  memory?: number;
 };
 
 /** What is known about a machine at this moment. */

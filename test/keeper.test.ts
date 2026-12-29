@@ -4,7 +4,7 @@ import { openDb } from "../src/laptop/db.ts";
 import { digitalOcean } from "../src/laptop/digitalocean.ts";
 import { type Keeper, makeKeeper, type Reached } from "../src/laptop/keeper.ts";
 import type { MachineEntry } from "../src/laptop/rules.ts";
-import type { Holds, Use } from "../src/shared/protocol.ts";
+import type { Holds, Load, Use } from "../src/shared/protocol.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
 import { movedClock, tempDir } from "./fixtures.ts";
 
@@ -33,6 +33,7 @@ class Box implements Reached {
   askedToClose = 0;
   stopped = false;
   holds: Holds = { bases: {}, setup: {} };
+  load?: Load;
   prepared = 0;
   updates = 0;
   canPrepare = true;
@@ -46,8 +47,8 @@ class Box implements Reached {
   }
   get use(): Use | null {
     const idleFor = this.busy ? 0 : this.clock.now() - this.usedAt;
-    const { holds } = this;
-    return { version: "1", inUse: this.busy, idleFor, building: this.building, runs: [], holds };
+    const { holds, load } = this;
+    return { version: "1", inUse: this.busy, idleFor, building: this.building, runs: [], holds, load };
   }
   ask = async () => (this.silentFor > 0 ? null : this.use);
   close = async () => {
@@ -1241,4 +1242,64 @@ test("one that has no tags for longer than that was changed by somebody: it isn'
   await s.pass(5 * MIN);
   expect([s.names(), s.deletes(), s.notes.length]).toEqual([[m.name], 0, 1]);
   expect(s.db.machine(m.name)?.refused).toContain("changed");
+});
+
+const lists = (f: FakeCloud) => f.calls.filter((c) => c.startsWith("GET /v2/droplets?")).length;
+
+test("a machine remembers when it was ready and what it started from", async () => {
+  const s = await start();
+  s.slow.reach = 40_000;
+  const asked = s.clock.now();
+  const m = await s.need();
+  const e = s.db.machine(m.name)!;
+  expect(e).toMatchObject({ from: "plain", cpus: 16, memory: 32 * 2 ** 30 });
+  expect(e.readyAt! - asked).toBeGreaterThanOrEqual(40_000);
+  // The next daemon reaches it again: that isn't when it was ready.
+  s.clock.pass(5 * MIN);
+  s.keeper = s.build();
+  await s.need();
+  expect(s.db.machine(m.name)!.readyAt).toBe(e.readyAt);
+  expect((await s.keeper.status()).machines[0]).toMatchObject({ cpus: 16, memory: 32 * 2 ** 30, readyAt: e.readyAt });
+  // One that was up before heatpipe kept this has no such time, rather than a wrong one.
+  s.db.changeMachine(m.name, { readyAt: undefined });
+  s.keeper = s.build();
+  await s.need();
+  expect(s.db.machine(m.name)!.readyAt).toBeUndefined();
+});
+
+test("a machine from the saved image says so", async () => {
+  const s = await start();
+  const image = { name: "heatpipe-image", region: "blr1", bytes: 1e9, minDisk: 25 };
+  s.fake.images.set(image.name, { ...image, id: 77, readyAt: 0 });
+  const saved = { ...image, account: "work", id: "77", state: "ready" as const, madeAt: 0 };
+  s.db.addImage({ ...saved, holds: { bases: {}, setup: {} } });
+  const m = await s.need();
+  expect(s.db.machine(m.name)!.from).toBe("image");
+});
+
+test("a live status asks the cloud once a minute, any other each time", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.fake.plant({ name: "heatpipe-strayy", tags: ["heatpipe", TAG] });
+  const before = lists(s.fake);
+  for (let i = 0; i < 59; i++) {
+    const got = await s.keeper.status({ live: true });
+    expect([got.machines.map((x) => x.name), got.strays]).toEqual([[m.name], ["heatpipe-strayy"]]);
+    s.clock.pass(1000);
+  }
+  expect(lists(s.fake) - before).toBe(1);
+  s.clock.pass(2000);
+  await s.keeper.status({ live: true });
+  expect(lists(s.fake) - before).toBe(2);
+  await s.keeper.status();
+  await s.keeper.status();
+  expect(lists(s.fake) - before).toBe(4);
+});
+
+test("a status has what the machine says of itself", async () => {
+  const s = await start();
+  const m = await s.need();
+  const box = s.boxes.get(m.name)!;
+  box.load = { cores: [0.5, 1], ram: 1, ramOf: 2, recent: [[1.5, 1]], minutes: [], minutesAgo: 0 };
+  expect((await s.keeper.status({ live: true })).machines[0]).toMatchObject({ load: box.load, runs: [] });
 });

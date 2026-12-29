@@ -5,6 +5,7 @@ import type {
   SentFolder,
   Setup,
   Size,
+  ToLaptop,
   ToMachine,
   ToolVersions,
 } from "../shared/protocol.ts";
@@ -76,7 +77,7 @@ export class GoneError extends Error {
   }
 }
 export type Timing = { pack: number; packBytes: number; apply: number; verify: number; command: number; wait: number };
-export type Ended = { code: number; signal: string | null; ms: Timing };
+export type Ended = { code: number; signal: string | null; ms: Timing; cpuMs?: number; ram?: number };
 
 /** What a machine that holds `have` needs for this run. */
 export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; body: Uint8Array }> {
@@ -126,7 +127,7 @@ export function runOn(
   let packBytes = 0;
   let at = 0;
   let confirmed = 0;
-  let exit: { code: number; signal: string | null; ms: number } | null = null;
+  let exit: Extract<ToLaptop, { t: "exit" }> | null = null;
   let stopped: RunnerError | null = null; // by the machine, because its time was up
   const files = new Set<string>();
   let part: { path: string; at: number } | undefined;
@@ -217,7 +218,8 @@ export function runOn(
     if (!exit) throw stopped;
     const { apply, verify } = started;
     const ms = { pack: sent - start, packBytes, apply, verify, command: exit.ms, wait: started.at - sent };
-    return { code: exit.code, signal: exit.signal, ms };
+    const { code, signal, cpuMs, ram } = exit;
+    return { code, signal, ms, cpuMs, ram };
   };
 
   const overOneMachine = async (first: ProjectLink): Promise<Ended> => {

@@ -11,7 +11,7 @@ import { digitalOcean } from "./digitalocean.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
 import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
-import type { FromDaemon, Need, Status, ToDaemon } from "./messages.ts";
+import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts";
 import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
@@ -35,7 +35,12 @@ function notify(title: string, text: string): void {
     Bun.spawn([show, "-a", "heatpipe", "-u", "critical", title, text], { stdio: ["ignore", "ignore", "ignore"] });
 }
 
-type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string | null; run: string | null };
+type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string | null; run: string | null } & {
+  /** Since when it waits for a machine to run on, as performance.now() counts. Null once it runs, or won't. */
+  waitsSince: number | null;
+  /** Its project's base was being built when somebody last looked. */
+  waitsForBase: boolean;
+};
 /** Tells a command something. `step`: one of many, for who wants to know exactly. */
 type Say = (line: string, step?: boolean) => void;
 type FirstBase = { about: string; hear: Set<Say>; done: Promise<"built" | "failed" | "lost"> };
@@ -227,7 +232,8 @@ export async function runDaemon(): Promise<void> {
       for await (const { msg } of wire.frames()) {
         usedAt = performance.now();
         if (msg.t === "need" || msg.t === "again") {
-          command ??= { wire, need: msg, machine: null, run: null };
+          command ??= { wire, need: msg, machine: null, run: null, waitsSince: null, waitsForBase: false };
+          if (msg.t === "need") command.waitsSince ??= performance.now();
           if (msg.who.version !== own) {
             if (msg.who.speaks !== speaks()) {
               await outlive(say);
@@ -253,16 +259,18 @@ export async function runDaemon(): Promise<void> {
                 ? { t: "gone", message: e.message }
                 : { t: "refused", message: e.message, status: e instanceof CloudRefused ? e.status : undefined },
           );
+          if (gave.t !== "machine") command.waitsSince = null;
           await wire.send(gave);
         } else if (msg.t === "run") {
           const { id, machine, command: text } = msg;
-          command!.run = id;
+          Object.assign(command!, { run: id, waitsSince: null });
           connected.add(id);
           db.startRun({ id, machine, project: command!.need.project.key, command: text, ...pidOf(), at: Date.now() });
         } else if (msg.t === "ended") {
           connected.delete(msg.id);
-          db.endRun(msg.id, { code: msg.code, at: Date.now() });
-        } else if (msg.t === "status") await wire.send({ t: "status", status: await status() });
+          const { code, cpuMs, ram } = msg;
+          db.endRun(msg.id, { code, at: Date.now(), cpuMs, ram });
+        } else if (msg.t === "status") await wire.send({ t: "status", status: await status(msg.live === true) });
         else if (msg.t === "down") {
           const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
           await wire.send(got);
@@ -282,15 +290,35 @@ export async function runDaemon(): Promise<void> {
     }
   }
 
-  async function status(): Promise<Status> {
+  /** What stood in the way of an account when a live status last asked for it. */
+  const inTheWay = new Map<string, { at: number; error: string }>();
+  async function accountStatus(a: CloudAccount, live: boolean): Promise<Status["accounts"][number]> {
+    const last = inTheWay.get(a.name);
+    // (without a token there is no keeper, and each try reads the keychain)
+    if (live && last && performance.now() - last.at < 10_000) return { account: a.name, error: last.error };
+    try {
+      const got = await (await keeperFor(a, !live)).status({ live });
+      inTheWay.delete(a.name);
+      return { ...got, watcher: db.watcher(a.name) };
+    } catch (e) {
+      const { message: error } = e as Error;
+      inTheWay.set(a.name, { at: performance.now(), error });
+      return { account: a.name, error };
+    }
+  }
+  const waiting = (): Waiting[] =>
+    [...commands].flatMap((one) => {
+      const { need, machine, waitsSince } = one;
+      if (waitsSince === null) return [];
+      const { command = "", account, project } = need;
+      // (when the base is there, the command is on its way, but not yet running)
+      one.waitsForBase = machine !== null && (one.waitsForBase || firstBases.has(`${machine} ${project.key}`));
+      const why = one.waitsForBase ? "base" : "machine";
+      return [{ command, project: project.key, account, machine, for: performance.now() - waitsSince, why }];
+    });
+  async function status(live: boolean): Promise<Status> {
     const { accounts: every, mistake } = await everyAccount();
-    const accounts: Status["accounts"] = await Promise.all(
-      every.map((a) =>
-        keeperFor(a, true)
-          .then(async (k) => ({ ...(await k.status()), watcher: db.watcher(a.name) }))
-          .catch((e) => ({ account: a.name, error: (e as Error).message })),
-      ),
-    );
+    const accounts = await Promise.all(every.map((a) => accountStatus(a, live)));
     if (mistake) accounts.push({ account: "config.toml", error: mistake });
     await Promise.all([...contacts.values()].map((c) => c.ask()));
     const hands = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
@@ -299,7 +327,11 @@ export async function runDaemon(): Promise<void> {
         .filter((r) => r.state === "kept")
         .map((r) => ({ id: r.id, command: db.run(r.id)?.command ?? "", for: r.for })),
     );
-    return { accounts, hands, kept, broken: db.broken(), running: db.openRuns(), last: db.lastRuns(10) };
+    const [running, last] = [db.openRuns(), db.lastRuns(10)];
+    return {
+      ...{ accounts, hands, kept, broken: db.broken(), running, last, waiting: waiting() },
+      ...(live ? { live } : {}),
+    };
   }
   async function down(o: Extract<ToDaemon, { t: "down" }>): Promise<FromDaemon> {
     const { accounts, mistake } = await everyAccount();
@@ -599,6 +631,18 @@ export async function runDaemon(): Promise<void> {
     const theirs = await Promise.all([...keepers.keys()].map(keeperNow));
     return [...contacts.values(), ...theirs.flatMap((k) => (k ? (k.everyReached() as Contact[]) : []))];
   };
+  /** What each machine said last, and which of its minutes were the newest then. */
+  const noted = new Map<string, { use: Use; newest: number }>();
+  /** Writes the minutes it has had to the record, whoever was the daemon then. */
+  async function noteMinutes(): Promise<void> {
+    for (const { name, use } of await all()) {
+      const last = noted.get(name);
+      if (!use || use === last?.use) continue;
+      const newest = use.load?.minutes.at(-1)?.n ?? -1;
+      noted.set(name, { use, newest });
+      if (use.load && newest !== (last?.newest ?? -1)) db.addMinutes(name, use.load, Date.now());
+    }
+  }
   let freshenedAt = 0;
   const clock = setInterval(() => {
     if (performance.now() - freshenedAt > Math.min(times().quiet, 15_000)) {
@@ -606,6 +650,7 @@ export async function runDaemon(): Promise<void> {
       void all().then((cs) => cs.map((c) => freshen(c).catch(console.error)));
     }
     void reap().catch(console.error);
+    void noteMinutes().catch(console.error);
     void askWatchers().catch(console.error);
     if (!tending) {
       tending = true;

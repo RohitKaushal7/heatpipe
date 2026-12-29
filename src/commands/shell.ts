@@ -55,9 +55,9 @@ async function lookInto(id: string): Promise<number> {
   terminal.onResize(job.resize);
   process.on("SIGTERM", () => process.exit(143));
   try {
-    const { code } = await job.done;
-    await machine.ended(job.id, code);
-    return code;
+    const end = await job.done;
+    await machine.ended(job.id, end.code, end);
+    return end.code;
   } catch (e) {
     throw e instanceof GoneError ? new Error(none) : e;
   } finally {

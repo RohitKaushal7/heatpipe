@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import type { Holds } from "../shared/protocol.ts";
+import type { Holds, Load } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
 import type { CloudAccount } from "./config.ts";
 import type { MachineEntry } from "./rules.ts";
 
@@ -32,7 +33,30 @@ export type RunRow = {
   at: number;
   endedAt: number | null;
   code: number | null;
+  /** The CPU time it used, and the most memory it had, in bytes. Null when the machine didn't say. */
+  cpuMs: number | null;
+  ram: number | null;
 };
+
+/** A machine of heatpipe's as it was, or is. What wasn't noted at the time is null. */
+export type PastMachine = {
+  name: string;
+  account: string;
+  size: string;
+  /** Dollars an hour. */
+  price: number;
+  madeAt: number;
+  readyAt: number | null;
+  goneAt: number | null;
+  why: string | null;
+  from: "image" | "plain" | null;
+  cpus: number | null;
+  /** In bytes. */
+  memory: number | null;
+};
+/** A minute of a machine, from `at` on: its cores in use, the most of them, and the most memory in use, in bytes. */
+export type MinuteRow = { machine: string; at: number; cores: number; most: number; ram: number };
+export type Past = { machines: PastMachine[]; runs: RunRow[]; minutes: MinuteRow[] };
 
 const IMAGE_PRICE = 0.06; // dollars per GB and month
 const RETRY = 3_600_000;
@@ -57,6 +81,12 @@ export function openDb(stateRoot: string) {
   db.run(`create table if not exists runs (
     id text primary key, machine text not null, project text not null, command text not null,
     pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
+  for (const column of ["cpuMs", "ram"])
+    if (!db.query("select 1 from pragma_table_info('runs') where name = $column").get({ column }))
+      db.run(`alter table runs add column ${column} integer`);
+  db.run(`create table if not exists minutes (
+    machine text not null, at integer not null, cores real not null, most real not null, ram integer not null,
+    primary key (machine, at)) without rowid`);
 
   db.run(
     "create table if not exists daemon (one integer primary key check (one = 1), pid integer not null, start text not null)",
@@ -151,14 +181,17 @@ export function openDb(stateRoot: string) {
       },
     },
 
-    startRun(r: Omit<RunRow, "endedAt" | "code">): void {
+    startRun(r: Omit<RunRow, "endedAt" | "code" | "cpuMs" | "ram">): void {
       db.query(
         `insert or replace into runs (id, machine, project, command, pid, pidStart, at)
          values ($id, $machine, $project, $command, $pid, $pidStart, $at)`,
       ).run(r);
     },
-    endRun(id: string, r: { code: number | null; at: number }): void {
-      db.query("update runs set code = $code, endedAt = $at where id = $id and endedAt is null").run({ id, ...r });
+    endRun(id: string, r: { code: number | null; at: number; cpuMs?: number; ram?: number }): void {
+      const { code, at, cpuMs = null, ram = null } = r;
+      db.query(
+        "update runs set code = $code, endedAt = $at, cpuMs = $cpuMs, ram = $ram where id = $id and endedAt is null",
+      ).run({ id, code, at, cpuMs: cpuMs && Math.round(cpuMs), ram });
     },
     openRuns(machine?: string): RunRow[] {
       const all = db.query<RunRow, []>("select * from runs where endedAt is null order by at, id").all();
@@ -171,6 +204,46 @@ export function openDb(stateRoot: string) {
     lastRuns(n: number): RunRow[] {
       const rows = db.query<RunRow, { n: number }>("select * from runs order by at desc, id desc limit $n").all({ n });
       return rows.map((r) => ({ ...r }));
+    },
+
+    /** The minutes a machine says it has had. They are told apart by when they were, as the laptop's clock has it, give or take
+     * what the word took to get here: a machine that was started again counts them from nought. */
+    addMinutes(machine: string, load: Load, now: number): void {
+      const { minute } = times();
+      const newest = load.minutes.at(-1);
+      const add = db.query(
+        `insert into minutes (machine, at, cores, most, ram) select $machine, $at, $cores, $most, $ram
+         where not exists (select 1 from minutes where machine = $machine and at > $at - $half and at < $at + $half)`,
+      );
+      db.transaction(() => {
+        for (const { n, cores, most, ram } of load.minutes) {
+          const at = Math.round(now - load.minutesAgo - (newest!.n - n + 1) * minute);
+          add.run({ machine, at, cores, most, ram, half: minute / 2 });
+        }
+      }).immediate();
+    },
+    /** Everything that touches the time from `since` on, the oldest first. A machine that never got an id never was. */
+    past(since: number): Past {
+      const machines = db
+        .query<Row & { price: number; gone_at: number | null; why: string | null }, { since: number }>(
+          `select entry, price, gone_at, why from machines
+           where (gone_at is null or gone_at > $since) and json_extract(entry, '$.id') is not null order by made_at, name`,
+        )
+        .all({ since })
+        .map(({ entry, price, gone_at, why }): PastMachine => {
+          const e = JSON.parse(entry) as MachineEntry;
+          const { name, account, size, madeAt, readyAt = null, from = null, cpus = null, memory = null } = e;
+          return { name, account, size, price, madeAt, readyAt, goneAt: gone_at, why, from, cpus, memory };
+        });
+      const runs = db
+        .query<RunRow, { since: number }>(
+          "select * from runs where at >= $since or endedAt is null or endedAt > $since order by at, id",
+        )
+        .all({ since });
+      const minutes = db
+        .query<MinuteRow, { since: number }>("select * from minutes where at >= $since order by at, machine")
+        .all({ since });
+      return { machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })) };
     },
 
     /** An account's settings as they were when they were last used. Its machines are looked after by them when the configuration

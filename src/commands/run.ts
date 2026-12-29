@@ -252,7 +252,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         return back.drop();
       });
     const code = end?.code ?? FAILED;
-    await machine.ended(job.id, code);
+    await machine.ended(job.id, code, end ?? undefined);
     for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
     for (const n of back.notes) say(`heatpipe: ${n}`);
     if (o.timing && end) {

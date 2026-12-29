@@ -17,6 +17,8 @@ export type Need = {
   dir: string;
   /** The project has a [base] in its configuration. If the machine lacks it, it is built first. */
   base: boolean;
+  /** What it is to run, for who looks. */
+  command?: string;
   /** For how many ms it waits until a machine is ready for the project. Without it, for as long as that takes. */
   patience?: number;
   maxMs: number;
@@ -27,8 +29,9 @@ export type ToDaemon =
   | ({ t: "again"; machine: string } & Need)
   /** Said before a run is sent, so that no run is ever unknown here. */
   | { t: "run"; id: string; machine: string; command: string }
-  | { t: "ended"; id: string; code: number }
-  | { t: "status" }
+  | { t: "ended"; id: string; code: number; cpuMs?: number; ram?: number }
+  /** `live`: from someone who goes on looking and asks every second, so what costs something is left as it was. */
+  | { t: "status"; live?: boolean }
   /** `stray`: also one that isn't in the record; a person has typed its name. */
   | { t: "down"; name?: string; force: boolean; stray?: boolean }
   /** Forget the saved image of this account, or of the only one. */
@@ -47,6 +50,16 @@ export type FromDaemon =
   | { t: "gone"; message: string }
   | { t: "status"; status: Status }
   | ({ t: "down" } & Down);
+/** A command that has no machine yet, or one that isn't ready for its project. */
+export type Waiting = {
+  command: string;
+  project: string;
+  account: string;
+  machine: string | null;
+  /** In ms. */
+  for: number;
+  why: "machine" | "base";
+};
 export type Status = {
   accounts: ((AccountStatus & { watcher: WatcherRow | null }) | { account: string; error: string })[];
   /** Machines someone made themselves. */
@@ -57,4 +70,7 @@ export type Status = {
   kept: { id: string; command: string; for: number }[];
   running: RunRow[];
   last: RunRow[];
+  /** It was asked for as `live`, and this daemon knows what that means. */
+  live?: true;
+  waiting?: Waiting[];
 };
