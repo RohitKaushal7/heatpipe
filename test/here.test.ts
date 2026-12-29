@@ -21,10 +21,12 @@ esac
 `;
 let run: (script: string, o?: { state?: string }) => { out: string; err: string; code: number | null };
 let state: string;
+let config: string;
+const CLI = path.resolve(import.meta.dir, "../src/cli.ts");
 let start: (script: string) => Bun.Subprocess<"ignore", "pipe", "pipe">;
 beforeAll(async () => {
-  const [config, share, real] = [await tempDir(), await tempDir(), await tempDir()];
-  state = await tempDir();
+  const [share, real] = [await tempDir(), await tempDir()];
+  [state, config] = [await tempDir(), await tempDir()];
   const dir = await tempRepo({ "a.txt": "a\n" });
   sh(dir, "git", "remote", "add", "origin", "https://github.com/acme/app.git");
   await writeFile(path.join(real, "pnpm"), PNPM, { mode: 0o755 });
@@ -36,7 +38,7 @@ beforeAll(async () => {
     ...{ HOME: process.env.HOME!, PATH: `${real}:/usr/bin:/bin`, LANG: "C.UTF-8" },
     ...{ HEATPIPE_CONFIG: config, HEATPIPE_STATE: state, HEATPIPE_SHARE: share },
   };
-  const program = [process.execPath, path.resolve(import.meta.dir, "../src/cli.ts")];
+  const program = [process.execPath, CLI];
   await refresh({ configDir: config, share, state, program, path: env.PATH }, { force: true });
   const cmd = (script: string) => ["bash", "-c", `. '${share}/hook.sh'\n${script}`];
   start = (script) =>
@@ -64,6 +66,15 @@ test("whatever goes wrong with heatpipe's own notes is none of its concern", asy
   db.close();
   const r = run("X=1 pnpm test exit 4", { state: other });
   expect(r).toEqual({ out: "", err: expect.stringMatching(/^heatpipe: X is set for it[^\n]*\n$/), code: 4 });
+});
+
+test("any heatpipe command has the stand-ins look for new rules", async () => {
+  expect(run("LINT=1 pnpm lint a.txt").err).toBe("");
+  await write(config, {
+    "projects/app.toml": 'repo = "github.com/acme/app"\n[route]\ncommands = ["pnpm test", "pnpm lint"]\n',
+  });
+  run(`'${process.execPath}' '${CLI}' --help`);
+  expect(run("LINT=1 pnpm lint a.txt").err).toContain("LINT is set for it");
 });
 
 test("a Ctrl-C ends the loop it is in, as without heatpipe", async () => {

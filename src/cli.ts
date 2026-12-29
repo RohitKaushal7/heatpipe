@@ -66,8 +66,6 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
-  // (rules may have changed since; one that is new may have a word that no stand-in looks for yet)
-  if (first !== "daemon" && first !== "check") void refresh().catch(() => {});
   if (first === "run") return runCommand(args.slice(1));
   if (first === "shell") return shellCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
@@ -91,8 +89,14 @@ async function main(args: string[]): Promise<number> {
 
 // `heatpipe run … | head`: the reader has what it wanted, so there is nothing to say.
 process.stdout.on("error", () => process.exit(0));
-main(process.argv.slice(2)).then(
-  (code) => leave(code),
+const args = process.argv.slice(2);
+// Rules may have changed since the last command: a new one may have a word that no stand-in looks for yet.
+const fresh = args[0] === "daemon" || args[0] === "check" ? null : refresh().catch(() => {});
+main(args).then(
+  async (code) => {
+    await fresh;
+    leave(code);
+  },
   (e) => {
     say(e instanceof UsageError ? e.message : `heatpipe: ${e.message}`);
     process.exit(FAILED);
