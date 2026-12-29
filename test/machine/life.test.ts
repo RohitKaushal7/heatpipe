@@ -54,6 +54,9 @@ test.concurrent("an edit made while the machine starts isn't in that run", async
   const s = await start();
   const r = await s.l.start(s.dir, "cat a.txt");
   await r.until("starting a machine", "err");
+  // (the folder is looked at meanwhile, and its index is put in place when that is done)
+  const isTaken = () => new Bun.Glob("folders/*/index.*").scanSync({ cwd: s.l.state }).next().done === false;
+  for (let i = 0; i < 200 && !isTaken(); i++) await Bun.sleep(20);
   await write(s.dir, { "a.txt": "later\n" });
   expect((await r.end()).stdout).toBe("a\n");
 }, 60_000);
