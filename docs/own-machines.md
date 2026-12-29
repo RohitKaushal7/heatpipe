@@ -32,14 +32,14 @@ Other limits count from the next command on. A command that takes more memory th
 
 Accounts that list the same owner are tried in the order they are written. `heatpipe init` puts your own machine before the first cloud.
 
-| Your machine                               | The command                                                                               |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| answers                                    | runs there, also when it is busy                                                          |
-| is off                                     | waits 2 seconds, then goes to the next account. Those after it don't wait                 |
-| answers, but is slow to get into           | waits up to 30 seconds, and then goes to the next account                                 |
-| was there a minute ago, and isn't now      | waits 10 seconds, so that a short break in the Wi-Fi doesn't start a machine that costs money |
-| is back                                    | runs there again from the next command on                                                 |
-| goes away while a command runs             | stays: the run goes on, and the command picks it up when the machine is back              |
+| Your machine                          | The command                                                                                   |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| answers                               | runs there, also when it is busy                                                              |
+| is off                                | waits 2 seconds, then goes to the next account. Those after it don't wait                     |
+| answers, but is slow to get into      | waits up to 30 seconds, and then goes to the next account                                     |
+| was there a minute ago, and isn't now | waits 10 seconds, so that a short break in the Wi-Fi doesn't start a machine that costs money |
+| is back                               | runs there again from the next command on                                                     |
+| goes away while a command runs        | stays: the run goes on, and the command picks it up when the machine is back                  |
 
 A project that you allowed with `heatpipe allow` goes to that one account only.
 
