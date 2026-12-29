@@ -353,6 +353,7 @@ test.concurrent("the text says what it always did", () => {
         watcher: { url: "", ok: true, message: null, askedAt: 0 },
       },
       { ...account, account: "play", needsYou: [], machines: [], image: null, watcher: null },
+      { ...account, account: "sea", needsYou: [], machines: [], image: null, watcher: null, stopsItself: true },
       { account: "config.toml", error: "a mistake" },
     ],
     hands: [{ name: "host:mine:box", up: false, use: null }],
@@ -367,6 +368,9 @@ test.concurrent("the text says what it always did", () => {
 play: $2.50 of $50 this month
   no machine
   no watcher: if the laptop goes to sleep, a machine may stay on until it wakes up (add one with heatpipe watcher on)
+sea: $2.50 of $50 this month
+  no machine
+  no watcher needed: if the laptop goes to sleep, a machine there stops itself
 config.toml: a mistake
 mine:box: can't be reached
 ! the base of app can't be built, so heatpipe uses an older one or none: registry

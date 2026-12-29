@@ -63,7 +63,9 @@ export function statusText(s: Status, now: number): string {
       lines.push(
         a.watcher
           ? "  watcher: on"
-          : "  no watcher: if the laptop goes to sleep, a machine may stay on until it wakes up (add one with heatpipe watcher on)",
+          : a.stopsItself
+            ? "  no watcher needed: if the laptop goes to sleep, a machine there stops itself"
+            : "  no watcher: if the laptop goes to sleep, a machine may stay on until it wakes up (add one with heatpipe watcher on)",
       );
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }

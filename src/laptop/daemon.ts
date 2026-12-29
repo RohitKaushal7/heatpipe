@@ -324,12 +324,26 @@ export async function runDaemon(): Promise<void> {
               : patience === undefined
                 ? give(command, say)
                 : giveSoon(command, patience, say);
-          const gave = await giving.catch(
-            (e): FromDaemon =>
-              e instanceof GoneError
-                ? { t: "gone", message: e.message }
-                : { t: "refused", message: e.message, status: e instanceof CloudRefused ? e.status : undefined },
+          const gave = await giving.catch((e): FromDaemon | "can't" =>
+            e instanceof GoneError
+              ? { t: "gone", message: e.message }
+              : e instanceof CloudRefused
+                ? { t: "refused", message: e.message, status: e.status }
+                : msg.who.version !== own
+                  ? "can't"
+                  : { t: "refused", message: e.message },
           );
+          if (gave === "can't") {
+            // Perhaps only we can't: a newer heatpipe may have written what we don't understand, as a setting in config.toml. Its own daemon
+            // says so if it can't either.
+            commands.delete(command);
+            if (msg.t === "need" && msg.patience !== undefined) {
+              await wire.send(LATER);
+              continue;
+            }
+            await outlive(say);
+            return stop();
+          }
           if (gave.t !== "machine") command.waitsSince = null;
           await wire.send(gave);
         } else if (msg.t === "run") {
@@ -383,7 +397,7 @@ export async function runDaemon(): Promise<void> {
     try {
       const got = await (await keeperFor(a, !live)).status({ live });
       inTheWay.delete(a.name);
-      return { ...got, watcher: db.watcher(a.name) };
+      return { ...got, watcher: db.watcher(a.name), ...(a.cloud === "oracle" && { stopsItself: true as const }) };
     } catch (e) {
       const { message: error } = e as Error;
       inTheWay.set(a.name, { at: performance.now(), error });

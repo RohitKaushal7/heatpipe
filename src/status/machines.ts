@@ -158,7 +158,7 @@ function drawLead(s: Sheet, m: MachinesView, now: number): void {
       : "no saved image yet";
     put(`${whose}${saved}`, C.dim);
     if (a.watcher === "broken") put("the watcher doesn't work", C.bad);
-    else put(a.watcher === "on" ? "watcher: on" : "no watcher", C.dim);
+    else put({ on: "watcher: on", off: "no watcher", "not needed": "no watcher needed" }[a.watcher], C.dim);
   }
 }
 

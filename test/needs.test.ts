@@ -29,7 +29,13 @@ test("what shells, git, mise, agents and heatpipe itself change isn't counted", 
     },
     ...{ TZ: "UTC", LANG: "C", LC_ALL: "C", CI: "1", NO_COLOR: "1", COLORTERM: "" }, // (these go along with every run)
     ...{ CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", AI_AGENT: "x", CODEX_CI: "1", PAGER: "cat", GH_PAGER: "cat" },
-    ...{ CLAUDE_CODE_MESSAGING_TOKEN: "x", CLAUDE_EFFORT: "x", T3CODE_THREAD_ID: "x", MCP_CONNECTION_NONBLOCKING: "0" },
+    ...{
+      CLAUDE_CODE_MESSAGING_TOKEN: "x",
+      CLAUDE_EFFORT: "x",
+      __CLAUDE_CC_COMMAND_TEXT: "x",
+      T3CODE_THREAD_ID: "x",
+      MCP_CONNECTION_NONBLOCKING: "0",
+    },
     ...{ HUSKY: "1", GOROOT: "/x", GOBIN: "/x", CARGO_HOME: "/x", RUSTUP_TOOLCHAIN: "x", VIRTUAL_ENV: "/x" },
   };
   expect(setForIt(theirs, " ")).toEqual([]);

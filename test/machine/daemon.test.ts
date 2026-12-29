@@ -2,7 +2,7 @@ import { afterEach, beforeAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { processStart } from "../../src/laptop/process.ts";
-import { write } from "../fixtures.ts";
+import { tempDir, write } from "../fixtures.ts";
 import { byHand, closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
 import { type Machine, startMachine } from "./machine.ts";
 
@@ -137,6 +137,27 @@ test("one that says other things waits for the old one's run and says for which,
   expect((await old.end()).stdout).toBe("up\nold done\n");
   expect(await next.end()).toMatchObject({ code: 0, stdout: "new\n" });
   expect(l.daemon()).not.toBe(first);
+});
+
+test("an older heatpipe's daemon that can't read a newer one's configuration makes way for it", async () => {
+  const [l, dir] = [await laptop({ config: byHand(m), env: { HEATPIPE_VERSION: "1" } }), await repo()];
+  const old = await l.start(dir, "echo up; sleep 1.5; echo old done");
+  await old.until("up");
+  const first = l.daemon();
+  // What only the newer one understands: here the older one's configuration breaks, and the newer one has a good one.
+  const newer = { HEATPIPE_VERSION: "2", HEATPIPE_CONFIG: await tempDir({ "config.toml": byHand(m) }) };
+  await write(l.configDir, { "config.toml": byHand(m, "disc = 50\n") });
+  const next = await l.start(dir, "echo new", { env: newer });
+  await next.until("Waiting for it to finish", "err");
+  expect((await old.end()).stdout).toBe("up\nold done\n");
+  expect(await next.end()).toMatchObject({ code: 0, stdout: "new\n" });
+  expect(l.daemon()).not.toBe(first);
+  // One that nobody can read is said, as ever, and not asked about again and again.
+  const wrong = await l.heatpipe(dir, ["run", "--", "echo", "no"]);
+  expect([wrong.code, wrong.stderr]).toEqual([125, expect.stringContaining("disc")]);
+  await write(newer.HEATPIPE_CONFIG, { "config.toml": byHand(m, "disc = 50\n") });
+  const both = await l.heatpipe(dir, ["run", "--", "echo", "no"], { env: { ...newer, HEATPIPE_VERSION: "3" } });
+  expect([both.code, both.stderr]).toEqual([125, expect.stringContaining("disc")]);
 });
 
 test("a runner of another version is replaced when nothing runs on it", async () => {

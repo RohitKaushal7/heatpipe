@@ -239,7 +239,7 @@ export type MachinesView = {
   accounts: {
     name: string;
     image: { madeAt: number; bytes: number } | null;
-    watcher: "on" | "off" | "broken";
+    watcher: "on" | "off" | "broken" | "not needed";
   }[];
 };
 export function machinesView(s: Status | null, p: Past, now: number): MachinesView {
@@ -274,7 +274,8 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
       .map((l) => ({ ms: l.readyAt! - l.madeAt, from: l.from })),
     accounts: (s?.accounts ?? []).flatMap((a) => {
       if ("error" in a) return [];
-      const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : "off";
+      const without = a.stopsItself ? "not needed" : "off";
+      const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : without;
       return [{ name: a.account, image: a.image, watcher }];
     }),
   };

@@ -217,6 +217,8 @@ test("the second line has the saved image and the watcher", () => {
   const account = statusOf(FLEETS.one, NOW).accounts[0] as Extract<Status["accounts"][number], { spent: number }>;
   const watched = (ok: boolean) => draw(FLEETS.one, { status: { accounts: [{ ...account, watcher: { url: "", ok, message: "403", askedAt: 0 } }] } }).s; // biome-ignore format: a line
   expect(watched(true).toString()).toContain("watcher: on");
+  const without = draw(FLEETS.one, { status: { accounts: [{ ...account, watcher: null, stopsItself: true }] } }).s;
+  expect(without.toString()).toContain("no watcher needed");
   const broken = watched(false).find("the watcher doesn't work")!;
   expect(watched(false).at(broken.x, broken.y).fg).toBe(C.bad);
   const two = draw(FLEETS.one, { status: { accounts: [account, { ...account, account: "play", machines: [], image: null }] } }).s; // biome-ignore format: a line

@@ -69,7 +69,14 @@ export type Waiting = {
   why: "machine" | "base";
 };
 export type Status = {
-  accounts: ((AccountStatus & { watcher: WatcherRow | null }) | { account: string; error: string })[];
+  accounts: (
+    | (AccountStatus & {
+        watcher: WatcherRow | null;
+        /** A machine there stops itself when the laptop is away, so no watcher is needed. */
+        stopsItself?: true;
+      })
+    | { account: string; error: string }
+  )[];
   /** Machines of somebody's own. */
   hands: { name: string; up: boolean; use: Use | null }[];
   /** Bases that couldn't be built. */
