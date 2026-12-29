@@ -6,13 +6,13 @@ import { degreesOf } from "../src/status/laptop.ts";
 import { drawNow } from "../src/status/now.ts";
 import { firstView, type Spot, type View } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
-import { type Box, FLEETS, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
+import { type Box, DAY, FLEETS, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
 import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
 
 type Options = {
   size?: readonly [number, number];
@@ -356,4 +356,46 @@ test("only what can be done is offered: to stop a run that runs, to look into on
   // One that waits has nothing to stop from here.
   const waits = draw(FLEETS.three);
   expect(waits.spots.filter((x) => "run" in x.is && x.is.run.startsWith("waits") && "stop" in x.is)).toEqual([]);
+});
+
+/** A record in which some heavy commands stayed on the laptop. */
+function withStayed(): Past {
+  const past = structuredClone(pastOf(FLEETS.one, NOW));
+  for (const r of past.runs) if (r.endedAt) Object.assign(r, { because: "ready", rule: "tests" });
+  const last = past.runs.filter((r) => r.endedAt !== null).at(-1)!;
+  past.runs.push({
+    ...{ ...last, id: "stayed1", machine: "here", command: "pnpm test packages/web/cart", at: NOW - 100 * SECOND },
+    ...{ endedAt: NOW - 96 * SECOND, cpuMs: null, ram: null, because: "short", reason: "it took 4 s last time" },
+  });
+  return past;
+}
+
+test("a heavy command that stayed is among the finished ones, on the laptop, with the reason", () => {
+  for (const size of [WIDE, [180, 50]] as const) {
+    const { s } = draw(FLEETS.one, { past: withStayed(), size });
+    const line = s.lines()[rowOf(s, "Finished") + 1]!;
+    expect(line.trimEnd()).toMatch(/^ {4}✓ pnpm test packages\/web\/cart .* on laptop .*it took 4 s last time +4s$/);
+  }
+  const { s } = draw(FLEETS.one, { past: withStayed(), size: [80, 24] });
+  expect(s.toString()).toContain("on laptop");
+  // It is the laptop's own work, so it wasn't spared that; and how much left is said under it.
+  const spared = (past: Past) => /([\d.]+ (?:h|min)) of work/.exec(draw(FLEETS.one, { past }).s.toString())![1];
+  const much = withStayed();
+  much.runs.at(-1)!.at -= 5 * 60 * MINUTE;
+  expect(spared(much)).toBe(spared(withStayed()));
+  expect(draw(FLEETS.one, { past: withStayed() }).s.toString()).toMatch(/moved off it,[\s\S]*\n {5}\d+% of all/);
+  expect(draw(FLEETS.one).s.toString()).toContain("this month");
+});
+
+test("routing that is switched off is said at the top, and the wire from the laptop is cut", () => {
+  const off = { ...pastOf(FLEETS.one, NOW), routing: [{ at: NOW - DAY, isOn: true }, { at: NOW - MINUTE, isOn: false }] }; // biome-ignore format: a line
+  const { s } = draw(FLEETS.one, { past: off });
+  const at = s.find("routing is off")!;
+  expect([at.y, s.at(at.x, at.y).fg, s.at(at.x, at.y).bold]).toEqual([3, C.bad, true]);
+  expect(s.lines()[3]).toContain("heavy commands stay on the laptop. heatpipe route on");
+  const wire = s.lines()[rowOf(s, "47°")]!.slice(16, 28);
+  expect(wire).toMatch(/^━╸ +╺━+/);
+  const on = { ...off, routing: [{ at: NOW - DAY, isOn: false }, { at: NOW - MINUTE, isOn: true }] }; // biome-ignore format: a line
+  expect(draw(FLEETS.one, { past: on }).s.toString()).not.toContain("routing is off");
+  for (const size of SIZES) expect(draw(FLEETS.one, { past: off, size }).s.toString()).toContain("routing is off");
 });

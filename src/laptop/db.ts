@@ -68,7 +68,13 @@ export type PastMachine = {
 };
 /** A minute of a machine, from `at` on: its cores in use, the most of them, and the most memory in use, in bytes. */
 export type MinuteRow = { machine: string; at: number; cores: number; most: number; ram: number };
-export type Past = { machines: PastMachine[]; runs: RunRow[]; minutes: MinuteRow[] };
+export type Past = {
+  machines: PastMachine[];
+  runs: RunRow[];
+  minutes: MinuteRow[];
+  /** Each time heavy commands were switched to go to a machine by themselves, or not to, the oldest first, from the beginning. */
+  routing: { at: number; isOn: boolean }[];
+};
 
 const IMAGE_PRICE = 0.06; // dollars per GB and month
 const RETRY = 3_600_000;
@@ -304,7 +310,8 @@ export function openDb(stateRoot: string) {
       const minutes = db
         .query<MinuteRow, { since: number }>("select * from minutes where at >= $since order by at, machine")
         .all({ since });
-      return { machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })) };
+      const routing = this.routing();
+      return { machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })), routing };
     },
 
     /** An account's settings as they were when they were last used. Its machines are looked after by them when the configuration

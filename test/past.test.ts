@@ -10,6 +10,7 @@ import {
   lives,
   type Sentence,
   sentences,
+  stayed,
   typicalStart,
   work,
 } from "../src/status/past.ts";
@@ -35,7 +36,7 @@ const machine = (madeAt: number, goneAt: number | null, o: Partial<PastMachine> 
   ...{ why: goneAt === null ? null : "idle", from: "image" as const, cpus: 16, memory: 32 * 2 ** 30 },
   ...o,
 });
-const past = (o: Partial<Past> = {}): Past => ({ machines: [], runs: [], minutes: [], ...o });
+const past = (o: Partial<Past> = {}): Past => ({ machines: [], runs: [], minutes: [], routing: [], ...o });
 
 test("days begin at midnight by the laptop's own calendar", () => {
   const starts = dayStarts(NOW, 7);
@@ -287,4 +288,74 @@ test("a month of 20,000 runs is worked out in a moment", () => {
   busyHours(p.runs, NOW, 30);
   sentences(p, NOW, 30, 10);
   expect(performance.now() - start).toBeLessThan(process.env.CI ? 300 : 60);
+});
+
+const routed = (at: number, ms: number, because: string, o: Partial<RunRow> = {}): RunRow =>
+  run(at, ms, { because, rule: "tests", machine: because === "ready" ? "heatpipe-aaaaaa" : "here", cpuMs: null, ...o });
+
+test("how much of the heavy work left the laptop is counted in time, and what nobody routed counts on neither side", () => {
+  const today = at("2027-01-15T09:00:00");
+  const runs = [
+    routed(today, 6 * MIN, "ready"),
+    routed(today + HOUR, 3 * MIN, "waited", { machine: "heatpipe-aaaaaa" }),
+    ...Array.from({ length: 12 }, (_, i) =>
+      routed(today + i * MIN, 5 * S, i < 6 ? "short" : i < 9 ? "file" : i < 11 ? "late" : "no-machine"),
+    ),
+    run(today, HOUR), // (typed as `heatpipe run`)
+    routed(today - 40 * DAY, HOUR, "short"),
+  ];
+  expect(stayed(past({ runs }), NOW, 7)).toEqual({
+    share: 0.9,
+    stayed: 12,
+    reasons: [["were short", 6], ["needed an ignored file", 3], ["had no machine ready", 3]],
+    offDays: 0,
+  }); // biome-ignore format: a table
+  expect(stayed(past({ runs: [run(today, HOUR)] }), NOW, 7)).toBeNull();
+  const odd = stayed(
+    past({ runs: ["variable", "ffmpeg", "input", "whatever"].map((b) => routed(today, S, b)) }),
+    NOW,
+    7,
+  )!;
+  expect(odd.reasons).toEqual([["had a variable of its own", 1], ["needed the same ffmpeg", 1], ["was given input", 1]]); // biome-ignore format: a table
+  expect(odd.share).toBe(0);
+});
+
+test("days on which routing was off are counted, also when that goes on", () => {
+  const p = past({ runs: [routed(at("2027-01-15T09:00:00"), MIN, "ready")] });
+  const off = (from: string, to?: string) =>
+    stayed({ ...p, routing: [{ at: at(from), isOn: false }, ...(to ? [{ at: at(to), isOn: true }] : [])] }, NOW, 7)!
+      .offDays;
+  expect(off("2027-01-12T00:00:00", "2027-01-14T00:00:00")).toBe(2);
+  expect(off("2027-01-12T10:00:00", "2027-01-12T11:00:00")).toBe(0); // (an hour is no day)
+  expect(off("2026-12-01T00:00:00", "2027-01-10T00:00:00")).toBe(1);
+  expect(off("2027-01-14T01:00:00")).toBe(2);
+});
+
+test("the first sentence says how much left the laptop, and why the rest stayed", () => {
+  const p = daily(7, [[0, 3], [4, 3], [8, 3]], { up: 20, price: 0.1 }); // biome-ignore format: a line
+  for (const r of p.runs) Object.assign(r, { because: "ready", rule: "tests" });
+  const here = Array.from({ length: 14 }, (_, i) =>
+    routed(at("2027-01-14T10:00:00") + i * MIN, 27 * S, i < 9 ? "short" : i < 12 ? "file" : "late"),
+  );
+  p.runs.push(...here);
+  expect(say(sentences(p, NOW, 7, 10))[0]).toBe(
+    "91% of the heavy work left the laptop: 14 stayed: 9 were short, 3 needed an ignored file, 2 had no machine ready",
+  );
+  p.routing = [{ at: at("2027-01-10T00:00:00"), isOn: false }, { at: at("2027-01-12T00:00:00"), isOn: true }]; // biome-ignore format: a line
+  expect(say(sentences(p, NOW, 7, 10))[0]).toContain("routing was off on 2 days, which aren't counted");
+  p.runs = p.runs.filter((r) => r.machine !== "here");
+  p.routing = [];
+  expect(say(sentences(p, NOW, 7, 10))[0]).toBe("100% of the heavy work left the laptop");
+  expect(sentences(p, NOW, 7, 10).length).toBeLessThanOrEqual(4);
+});
+
+test("what ran on the laptop is no machine, costs nothing, and doesn't make a command look faster or slower", () => {
+  const today = at("2027-01-15T09:00:00");
+  const runs = [run(today, 20 * S), run(today + MIN, 90 * S, { machine: "here", because: "short" })];
+  const p = past({ runs, machines: [machine(today - MIN, today + HOUR)] });
+  const [l] = [lives(p, NOW)];
+  expect([l.length, l[0]!.runs.length]).toEqual([1, 1]);
+  expect(days(l, runs, NOW, 7)[6]).toMatchObject({ runs: 1, work: 20 });
+  expect(busyHours(runs, NOW, 7)[6]![9]).toBe(20);
+  expect(heaviest(runs, NOW, 7)[0]).toMatchObject({ runs: 1, typical: 20 * S });
 });

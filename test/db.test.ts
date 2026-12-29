@@ -261,7 +261,10 @@ test("past has what touches the time asked for", async () => {
     },
   ]);
   expect(past.runs.map((r) => r.id)).toEqual(["across", "going", "after"]);
-  expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [] });
+  expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [], routing: [] });
+  // Whether routing is on now may have been said long before that time.
+  db.routingIs(false, since - 90 * HOUR);
+  expect(db.past(since).routing).toEqual([{ at: since - 90 * HOUR, isOn: false }]);
 });
 
 test("how long a command will take: as the same one last time, or as most of its kind", async () => {

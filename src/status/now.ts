@@ -3,7 +3,7 @@ import { drawFoot, EDGE } from "./frame.ts";
 import { about, hoursOf } from "./past.ts";
 import { bar, clean, cut, fit, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
-import type { MachineNow, NowView, RunNow } from "./views.ts";
+import { type MachineNow, type NowView, type RunNow, shortName } from "./views.ts";
 
 // The laptop, a line to each machine, and what runs on them. A machine heads a group and its commands hang from it; the last
 // minutes have one axis for the whole screen, so what is above one another happened together.
@@ -163,7 +163,13 @@ function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
   const starting = n.machines.filter((m) => m.state === "starting").length;
   const more = starting > 0 ? (on > 0 ? `${starting} more starting` : `${count(starting, "machine")} starting`) : "";
   const said = isOld ? `asking the daemon${n.heardAt > 0 ? " again" : ""}` : more;
-  s.text(said, EDGE + lead.length + 3, 3, C.cold);
+  const at = EDGE + lead.length + 3;
+  if (n.isOff && !isOld) {
+    const what = "routing is off";
+    s.text(what, at, 3, C.bad, { bold: true });
+    const more = "heavy commands stay on the laptop. heatpipe route on";
+    s.text(cut(more, s.width - EDGE - at - what.length - 2), at + what.length + 2, 3, C.soft);
+  } else s.text(said, at, 3, C.cold);
 
   if (n.needs.length === 0) return 6;
   const room = s.height >= 38 ? 6 : s.height >= 29 ? 4 : 2;
@@ -391,8 +397,8 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     if (c.hasRam && ram !== null) s.right(`${(ram / GB).toFixed(1)} GB`, c.end + 20, y, C.memory);
     s.right(spell(took, true), c.right, y, isOver && !isOn ? C.soft : C.ink);
     if (isOver && c.isWide) {
-      const text = r.state === "held" ? "held for a look" : `${about(now - r.endedAt!)} ago`;
-      s.text(text, c.x, y, r.state === "held" ? C.ink : dim);
+      const text = r.state === "held" ? "held for a look" : r.stayed || `${about(now - r.endedAt!)} ago`;
+      s.text(cut(clean(text), c.end - c.x), c.x, y, r.state === "held" ? C.ink : dim);
     } else if (!isOver) {
       const { recent = [] } = r.load ?? {};
       const of = (k: number) =>
@@ -406,12 +412,8 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   if (isOver) {
     s.text(fit(r.command, end - 22 - start), start, y, ink);
     s.text(fit(r.project, 9), end - 21, y, dim);
-    s.text(
-      fit(`on ${m?.short ?? r.machine.replace(/^heatpipe-/, "").replace(/^host:[^:]*:/, "")}`, 11),
-      end - 11,
-      y,
-      dim,
-    );
+    const where = r.stayed !== null ? "on laptop" : `on ${m?.short ?? shortName(r.machine)}`;
+    s.text(fit(where, 11), end - 11, y, r.stayed !== null ? C.ink : dim);
   } else {
     const hasProject = end - start >= 30;
     s.text(fit(r.command, end - start - (hasProject ? 11 : 0)), start, y, ink);
@@ -452,8 +454,8 @@ function drawLaptop(
   // What it was spared, if that costs the finished ones no line they need.
   if (n.workThisMonth > MINUTE && (mid + 8 <= at.below || at.foot - (mid + 9) > FINISHED)) {
     s.text(`${hoursOf(n.workThisMonth)} of work`, 5, mid + 5, C.soft);
-    s.text("moved off it", 5, mid + 6, C.dim);
-    s.text("this month", 5, mid + 7, C.dim);
+    s.text(n.share === null ? "moved off it" : "moved off it,", 5, mid + 6, C.dim);
+    s.text(n.share === null ? "this month" : `${Math.round(n.share * 100)}% of all`, 5, mid + 7, C.dim);
     end = mid + 8;
   }
 
@@ -473,7 +475,10 @@ function drawLaptop(
     s.text("━━╸", OUT, mid, C.wire);
     return end;
   }
-  for (let x = OUT; x < FORK; x++) wire("━", x, mid, x - OUT, machines);
+  if (n.isOff) {
+    s.text("━╸", OUT, mid, C.wire);
+    s.text("╺", FORK - 1, mid, C.wire);
+  } else for (let x = OUT; x < FORK; x++) wire("━", x, mid, x - OUT, machines);
   const [first, last] = [heads[0]!, heads.at(-1)!];
   for (let y = first; y <= last; y++) {
     const beyond = machines.filter((_, i) => (y === mid ? true : y < mid ? heads[i]! <= y : heads[i]! >= y));

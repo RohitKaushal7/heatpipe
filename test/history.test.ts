@@ -11,7 +11,7 @@ import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
 const PAST = pastOf([], NOW);
 type Options = { size?: readonly [number, number]; view?: Partial<View>; past?: Past };
 function draw(o: Options = {}): { s: TestSheet; spots: Spot[]; v: View } {
@@ -144,7 +144,7 @@ test("the hours begin where work begins", () => {
 
 test("a record that begins in the middle: the days before are empty, and don't say nought dollars", () => {
   const since = dayStarts(NOW, 7)[4]!;
-  const past = { machines: PAST.machines.filter((m) => m.madeAt >= since), runs: PAST.runs.filter((r) => r.at >= since), minutes: [] }; // biome-ignore format: a line
+  const past = { machines: PAST.machines.filter((m) => m.madeAt >= since), runs: PAST.runs.filter((r) => r.at >= since), minutes: [], routing: [] }; // biome-ignore format: a line
   const { s } = draw({ past, view: { day: dayStarts(NOW, 7)[1]! } });
   expect(s.lines()[3]).toContain("nothing is recorded");
   expect(s.toString()).not.toContain("$0.00");

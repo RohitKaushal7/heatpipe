@@ -1,4 +1,4 @@
-import type { MinuteRow, Past, RunRow } from "../laptop/db.ts";
+import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
 import { needsOf } from "./needs.ts";
@@ -13,10 +13,12 @@ import {
   type Life,
   lives,
   median,
+  onMachines,
   projectName,
   type Range,
   type Sentence,
   sentences,
+  stayed,
   typicalStart,
   work,
 } from "./past.ts";
@@ -58,6 +60,8 @@ export type RunNow = {
   cpuMs: number | null;
   ram: number | null;
   load: RunLoad | null;
+  /** A heavy command that stayed on the laptop: why, in words. */
+  stayed: string | null;
 };
 export type NowView = {
   needs: string[];
@@ -66,8 +70,12 @@ export type NowView = {
   /** What runs or waits, the oldest first, then what is over, the newest first. */
   runs: RunNow[];
   degrees: number | null;
-  /** Core-ms. */
+  /** Core-ms, on machines. */
   workThisMonth: number;
+  /** How much of the heavy work of 30 days left the laptop, from 0 to 1. Null: heatpipe didn't decide about any. */
+  share: number | null;
+  /** Heavy commands were switched to stay on the laptop. */
+  isOff: boolean;
   /** When the daemon said this. 0: it hasn't said anything yet. */
   heardAt: number;
   /** It is asked every second, not twice a minute. */
@@ -135,6 +143,7 @@ export function nowView(s: Status | null, p: Past, heardAt: number, degrees: num
   const runOf = (r: RunRow, state: RunNow["state"]): RunNow => ({
     ...{ id: r.id, command: r.command, project: projectName(r.project), machine: r.machine, state },
     ...{ at: r.at, endedAt: r.endedAt, code: r.code, cpuMs: r.cpuMs, ram: r.ram },
+    stayed: r.machine === HERE ? (r.reason ?? "") : null,
     load: (state === "runs" && uses.get(r.machine)?.find((u) => u.id === r.id)?.load) || null,
   });
   const seen = new Map<string, number>();
@@ -147,7 +156,7 @@ export function nowView(s: Status | null, p: Past, heardAt: number, degrees: num
     return {
       ...{ id: `waits ${n} ${text}`, command: w.command, project: projectName(w.project), machine, state: "waits" },
       ...{ waitsFor: w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
-      ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null },
+      ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null, stayed: null },
     };
   });
   const first = waiting.filter((w) => w.machine === NEW).toSorted((a, b) => a.at - b.at)[0];
@@ -177,7 +186,9 @@ export function nowView(s: Status | null, p: Past, heardAt: number, degrees: num
       ...waiting,
       ...over.slice(0, OVER).map((r) => runOf(r, held.has(r.id) ? "held" : "over")),
     ],
-    workThisMonth: over.reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0),
+    share: stayed(p, heardAt || Date.now(), 30)?.share ?? null,
+    isOff: p.routing.at(-1)?.isOn === false,
+    workThisMonth: onMachines(over).reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0),
     ...{ degrees, heardAt, live: s?.live === true },
   };
 }
@@ -269,7 +280,7 @@ export function historyView(
   const chosen = all.findIndex((d) => d.at === v.day);
   const some = chosen < 0 ? all : [all[chosen]!];
   const add = (pick: (d: Day) => number) => some.reduce((sum, d) => sum + pick(d), 0);
-  const runs = p.runs.filter((r) => r.at >= from);
+  const runs = onMachines(p.runs).filter((r) => r.at >= from);
   const ofDay = chosen < 0 ? null : Map.groupBy(runs.filter((r) => r.at >= edges[chosen]! && r.at < edges[chosen + 1]!), keyOf); // biome-ignore format: a line
   const begins = [...p.runs.slice(0, 1).map((r) => r.at), ...p.machines.slice(0, 1).map((m) => m.madeAt)];
   const first = begins.length > 0 ? new Date(Math.min(...begins)).setHours(0, 0, 0, 0) : null;

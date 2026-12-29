@@ -1,4 +1,4 @@
-import type { Past, PastMachine, RunRow } from "../laptop/db.ts";
+import { HERE, type Past, type PastMachine, type RunRow } from "../laptop/db.ts";
 
 // Everything the page says about the past, worked out from the record: no drawing, no clock and no database in here.
 
@@ -22,8 +22,12 @@ export function dayStarts(now: number, n: number): number[] {
 /** Core-ms: the CPU time it used, or how long it took where the machine didn't say. */
 export const work = (r: RunRow): number => r.cpuMs ?? (r.endedAt === null ? 0 : Math.max(0, r.endedAt - r.at));
 
+/** Those that ran on a machine. A heavy command that stayed on the laptop is in the record too, but it is no machine's work, and how
+ * long it took there says nothing about how long it takes here. */
+export const onMachines = (runs: RunRow[]): RunRow[] => runs.filter((r) => r.machine !== HERE);
+
 /** What makes two runs the same command. */
-export const keyOf = (r: RunRow & { key?: string | null }): string => `${r.project}\0${r.key ?? r.command}`;
+export const keyOf = (r: RunRow): string => `${r.project}\0${r.key ?? r.command}`;
 
 /** A project's name, without what tells it from another of that name. */
 export const projectName = (key: string): string => key.replace(/-[0-9a-f]{8}$/, "");
@@ -131,7 +135,7 @@ export function days(l: Life[], runs: RunRow[], now: number, n: Range): Day[] {
       pay(b, "idle", -1);
     }
   }
-  for (const r of runs) {
+  for (const r of onMachines(runs)) {
     count(r.at, "runs");
     shareWork(r, edges, (i, coreMs) => {
       all[i]!.work += coreMs / SECOND;
@@ -154,7 +158,7 @@ export function busyHours(runs: RunRow[], now: number, n: Range, key?: string): 
       places.push([day, new Date(h).getHours()]);
     }
   edges.push(starts[n]!);
-  for (const r of runs)
+  for (const r of onMachines(runs))
     if (key === undefined || keyOf(r) === key)
       shareWork(r, edges, (i, coreMs) => {
         const [day, hour] = places[i]!;
@@ -184,7 +188,7 @@ type Group = { command: Command; before: number | null; after: number | null; wo
 function commands(runs: RunRow[], now: number, n: Range): Group[] {
   const edges = dayStarts(now, n);
   const groups = Map.groupBy(
-    runs.filter((r) => r.at >= edges[0]! && r.at < edges[n]!),
+    onMachines(runs).filter((r) => r.at >= edges[0]! && r.at < edges[n]!),
     keyOf,
   );
   return [...groups]
@@ -260,6 +264,59 @@ const dollars = (n: number) => `$${n.toFixed(2)}`;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const percent = (part: number) => `${Math.round(part * 100)}%`;
 
+/** Why a heavy command stayed on the laptop, as said of one and of several. A reason that isn't known here has no words. */
+const REASONS: Record<string, [one: string, several: string]> = {
+  short: ["was short", "were short"],
+  late: ["had no machine ready", "had no machine ready"],
+  "no-machine": ["had no machine ready", "had no machine ready"],
+  file: ["needed an ignored file", "needed an ignored file"],
+  variable: ["had a variable of its own", "had a variable of their own"],
+  ffmpeg: ["needed the same ffmpeg", "needed the same ffmpeg"],
+  input: ["was given input", "were given input"],
+};
+const OTHER: [string, string] = ["for another reason", "for another reason"];
+
+export type Stayed = {
+  /** Of the time that heavy commands took, how much of it on a machine, from 0 to 1. */
+  share: number;
+  /** How many stayed on the laptop, and the three most frequent reasons. */
+  stayed: number;
+  reasons: [words: string, count: number][];
+  /** Days on which nothing was routed, so nothing is known of them. */
+  offDays: number;
+};
+/** Of the commands that heatpipe decided about: how much left the laptop. Null if there were none. One that somebody sent by hand
+ * counts on neither side. */
+export function stayed(p: Past, now: number, n: Range): Stayed | null {
+  const edges = dayStarts(now, n);
+  const decided = p.runs.filter((r) => r.because !== null && r.endedAt !== null && r.at >= edges[0]!);
+  const time = (runs: RunRow[]) => runs.reduce((sum, r) => sum + r.endedAt! - r.at, 0);
+  const all = time(decided);
+  if (all <= 0) return null;
+  const here = decided.filter((r) => r.machine === HERE);
+  // (by the words for several: two reasons can have the same)
+  const groups = Map.groupBy(here, (r) => (REASONS[r.because!] ?? OTHER)[1]);
+  const reasons = [...groups].map(([several, runs]): [string, number] => {
+    const [one] = REASONS[runs[0]!.because!] ?? OTHER;
+    return [runs.length === 1 ? one : several, runs.length];
+  });
+  const offDays = edges.slice(0, n).filter((from, i) => {
+    const to = Math.min(edges[i + 1]!, now);
+    return offTime(p.routing, from, to) > (to - from) / 2;
+  }).length;
+  return {
+    ...{ share: 1 - time(here) / all, stayed: here.length, offDays },
+    reasons: reasons.toSorted((a, b) => b[1] - a[1]).slice(0, 3),
+  };
+}
+/** For how long routing was switched off between these two times. */
+function offTime(routing: Past["routing"], from: number, to: number): number {
+  return routing.reduce((sum, { at, isOn }, i) => {
+    const until = routing[i + 1]?.at ?? to;
+    return isOn ? sum : sum + Math.max(0, Math.min(to, until) - Math.max(from, at));
+  }, 0);
+}
+
 /** What a person would want to be told. `weight`: how much, from 0 to 1. */
 export type Sentence = { lead: string; rest: string; weight: number };
 /** Up to four, the weightiest first. None with too few runs to say anything. */
@@ -267,18 +324,33 @@ export function sentences(p: Past, now: number, n: Range, idleMinutes: number): 
   const edges = dayStarts(now, n);
   const from = edges[0]!;
   if (p.runs.filter((r) => r.at >= from).length < 20) return [];
+  const left = stayed(p, now, n);
   const all = lives(p, now);
   const mine = all.filter((l) => l.madeAt >= from);
   const cost = days(all, [], now, n);
   const idle = cost.reduce((sum, d) => sum + d.idle, 0);
   const paid = idle + cost.reduce((sum, d) => sum + d.running + d.starting, 0);
   const found = [
+    left && whatLeft(left),
     slower(commands(p.runs, now, n)),
     paid >= 1 && idle / paid >= 0.25 ? idleTime(all, typicalStart(p), { from, now, paid, idle, idleMinutes }) : null,
     tooLarge(p, mine, from, paid),
     coldStarts(p, mine),
   ];
-  return found.filter((s) => s !== null).toSorted((a, b) => b.weight - a.weight);
+  return found
+    .filter((s) => s !== null)
+    .toSorted((a, b) => b.weight - a.weight)
+    .slice(0, 4);
+}
+
+function whatLeft(l: Stayed): Sentence {
+  const why = l.reasons.map(([words, n]) => `${n} ${words}`).join(", ");
+  const off = `routing was off on ${count(l.offDays, "day")}, which ${l.offDays === 1 ? "isn't" : "aren't"} counted`;
+  return {
+    lead: `${percent(l.share)} of the heavy work left the laptop`,
+    rest: l.offDays > 0 ? off : l.stayed > 0 ? `${l.stayed} stayed: ${why}` : "",
+    weight: 1.1, // (it is what heatpipe is for, so it comes first)
+  };
 }
 
 function slower(groups: Group[]): Sentence | null {

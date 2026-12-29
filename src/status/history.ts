@@ -87,7 +87,7 @@ export function drawHistory(s: Sheet, v: View, h: HistoryView, now: number): Spo
   const rows = drawCommands(pen, v, commandsAt);
   for (const [i, x] of h.sentences.slice(0, shape.sentences).entries()) {
     const y = end + 1 + i;
-    s.text("●", EDGE, y, heat(0.35 + 0.6 * x.weight));
+    s.text("●", EDGE, y, heat(Math.min(0.95, 0.35 + 0.6 * x.weight)));
     const lead = cut(x.lead, s.width - 2 * EDGE - 2);
     s.text(lead, EDGE + 2, y, C.ink, { bold: true });
     const at = EDGE + 2 + widthOf(lead) + 2;

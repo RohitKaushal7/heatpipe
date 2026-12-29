@@ -11,7 +11,7 @@ import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
 type Options = { size?: readonly [number, number]; view?: Partial<View>; status?: Partial<Status>; past?: Past };
 /** A record that takes a while to make up is made up once. */
 const pasts = new Map<Box[], Past>();
