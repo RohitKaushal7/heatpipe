@@ -62,7 +62,7 @@ type Next = {
 const PLAIN = "Canonical-Ubuntu-24.04-2026.11.05-0";
 
 /** Speaks as much of Oracle's API as heatpipe uses, checks every signature, and can misbehave. */
-export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: number } = {}) {
+export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: number; plain?: string } = {}) {
   const clock = o.clock ?? realClock;
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const ocid = (kind: string) => `ocid1.${kind}.oc1.ap-test-1.${crypto.randomUUID().replaceAll("-", "")}`;
@@ -194,7 +194,7 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     if (o.host) {
       const userData = Buffer.from(body.metadata.user_data, "base64").toString();
       const tags = Object.values(m.freeformTags);
-      const from = image ? (process.env.HEATPIPE_PLAIN_IMAGE ?? PLAIN) : disk.displayName;
+      const from = image ? (o.plain ?? PLAIN) : disk.displayName;
       Object.assign(
         m,
         await o.host.create({

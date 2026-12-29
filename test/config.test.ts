@@ -6,6 +6,7 @@ import {
   addAllowed,
   addOwnAccount,
   allowedOn,
+  type CloudAccount,
   NoAccountError,
   type Resolved,
   readAccounts,
@@ -420,6 +421,7 @@ test("a machine of one's own has a name that can't be an option of ssh, and limi
 test("a machine of one's own is written above the first cloud, whatever is written around that", async () => {
   const desk = { name: "desk", host: "desk", owners: ["acme"], folders: [], memory: 8 };
   const cloud = {
+    cloud: "digitalocean" as const,
     name: "work",
     owners: ["acme"],
     folders: [],
@@ -500,4 +502,37 @@ test("the last word about an allowed project counts, and is the only one", async
     { repo: "github.com/acme/app", account: "two" },
     { folder: "/x", account: "two" },
   ]);
+});
+
+test("an account at Oracle: what init writes is read back the same, and a size or disk that can't be is named", async () => {
+  const dir = await tempDir();
+  const mine: CloudAccount = {
+    ...{
+      name: "mine",
+      owners: ["me"],
+      folders: [],
+      cloud: "oracle",
+      region: "ap-mumbai-1",
+      size: "e5-16-32",
+      disk: 50,
+    },
+    ...{ monthlyLimit: 20, idleMinutes: 10, maxRunHours: 6 },
+  };
+  await addAccount(dir, mine);
+  expect(await readAccounts(dir)).toEqual([mine]);
+  const text = await Bun.file(`${dir}/config.toml`).text();
+  expect(text).toContain('cloud = "oracle"');
+  const wrong: [string, string, string][] = [
+    ['size = "e5-16-32"', 'size = "c-16"', "e5-16-32"],
+    ['size = "e5-16-32"', 'size = "e5-15-32"', "e5-16-32"],
+    [/^disk = .*$/m.exec(text)![0], "disk = 40", "disk"],
+    ['cloud = "oracle"', 'cloud = "digitalocean"', "disk"],
+    ['cloud = "oracle"', 'cloud = "aws"', '"digitalocean" and "oracle"'],
+  ];
+  for (const [now, then, says] of wrong) {
+    const other = await tempDir({ "config.toml": text.replace(now, then) });
+    await expect(readAccounts(other)).rejects.toThrow(says);
+  }
+  const without = await tempDir({ "config.toml": text.replace(/^disk = .*\n/m, "") });
+  expect((await readAccounts(without))[0]).not.toHaveProperty("disk");
 });

@@ -14,7 +14,8 @@ import {
   useBox,
 } from "../laptop/box.ts";
 import { distance, nearest, offered, suggestSize } from "../laptop/choose.ts";
-import { type Cloud, CloudRefused, type Size } from "../laptop/cloud.ts";
+import { type Cloud, type CloudName, CloudRefused, type Size, TITLES } from "../laptop/cloud.ts";
+import { openCloud } from "../laptop/clouds.ts";
 import {
   type Account,
   addAccount,
@@ -35,14 +36,14 @@ import {
 } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { type Detected, detectProject } from "../laptop/detect.ts";
-import { digitalOcean } from "../laptop/digitalocean.ts";
 import { ownKey } from "../laptop/make.ts";
+import { type NewKey, newKey, readPaste, setupBlock } from "../laptop/oracle-setup.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { installService } from "../laptop/service.ts";
 import { setupVersion } from "../laptop/settle.ts";
 import { isOff, isSetUp } from "../laptop/stand-ins.ts";
-import { readToken, saveToken } from "../laptop/token.ts";
+import { deleteToken, readToken, saveToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
 import { say, tilde, UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
@@ -89,7 +90,7 @@ export async function initCommand(args: string[]): Promise<number> {
   const account = await accountOf(cwd);
   if (o.host) await ownMachine(place, asker, o);
   else if (!account) await newAccount(place, asker, { ...o, piped });
-  else if (isCloud(account)) await tokenFor(account.name, asker, piped);
+  else if (isCloud(account)) await tokenFor(account.name, account.cloud, asker, piped);
   else await stillThere(account, asker);
   const p = await project(cwd, place, asker);
   if (isCloud(p.resolved.account)) await offerWatcher(p.resolved.account, asker);
@@ -259,14 +260,18 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
       `This creates a new account for ${nameOf(place)}. To use one that you already have, press Ctrl-C and run: ${there.map((a) => `heatpipe allow ${a.name}`).join(", or ")}`,
     );
 
+  let which: CloudName = o.piped.startsWith("{") ? "oracle" : "digitalocean";
   if (!o.piped) {
     line("Where should its commands run?");
-    line("   1  in a cloud: heatpipe creates a machine when it needs one and deletes it afterwards");
-    line("   2  on your own Linux machine that you can reach with SSH, such as a desktop at home");
-    if ((await asker.ask("   1 or 2?", { usual: "1" })) === "2") return ownMachine(place, asker, { ...o, host: "" });
+    line("   1  at DigitalOcean: heatpipe creates a machine when it needs one and deletes it afterwards");
+    line("   2  at Oracle Cloud: the same, for less money, but it can run out of machines");
+    line("   3  on your own Linux machine that you can reach with SSH, such as a desktop at home");
+    const said = await asker.ask("   1, 2 or 3?", { usual: "1" });
+    if (said === "3") return ownMachine(place, asker, { ...o, host: "" });
+    if (said === "2") which = "oracle";
   }
-  step(1, "Cloud account");
-  const cloud = await tokenFor(name, asker, o.piped);
+  step(1, `${TITLES[which]} account`);
+  const cloud = await tokenFor(name, which, asker, o.piped);
   const both = await whose(place, asker);
 
   step(2, "Machine");
@@ -276,10 +281,12 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
     ? sells
     : (region: string) => sizes.some((s) => s.regions.includes(region));
   // (another API than the cloud's own, as in tests, has its machines nowhere)
-  const measure = async (r: string) => (process.env.HEATPIPE_DO_API ? null : distance(cloud.near(r)));
+  const isTest = process.env.HEATPIPE_DO_API || process.env.HEATPIPE_OCI_API;
+  const measure = async (r: string) => (isTest ? null : distance(cloud.near(r)));
   const [region] = await nearest(regions, some, measure);
   if (!region) throw new Error(`${cloud.title} doesn't offer this account a machine in any region.`);
-  line(`Region   ${region.name}${region.ms === null ? "" : `, ${Math.round(region.ms)} ms away (the closest)`}`);
+  const why = which === "oracle" ? "your account's own" : "the closest";
+  line(`Region   ${region.name}${region.ms === null ? "" : `, ${Math.round(region.ms)} ms away (${why})`}`);
   const size = await chooseSize(sizes, region.slug, asker);
   const limit = await number(
     asker,
@@ -290,7 +297,9 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
   );
   line(`         ${dollars(limit)} pays for ${Math.floor(limit / size.price)} hours.`);
   const settings = { region: region.slug, size: size.slug, monthlyLimit: limit, idleMinutes: 10, maxRunHours: 6 };
-  await addAccount(configDir(), { name, ...both, ...settings });
+  // (small, so that two of them fit in what Oracle gives everybody: a machine's own, and the one kept for the next)
+  const disk = which === "oracle" ? { disk: 50 } : {};
+  await addAccount(configDir(), { name, cloud: which, ...both, ...settings, ...disk });
   done(`added [accounts.${name}] to ${tilde(path.join(configDir(), "config.toml"))}`);
   if (!(await accountOf(place.root)))
     throw new Error(`${nameOf(place)} doesn't belong to any of these owners, so setup stops here.`);
@@ -319,17 +328,18 @@ async function chooseSize(sizes: Size[], region: string, asker: Asker): Promise<
 }
 
 /** The cloud, with a token that works and may do all that is needed. The one there is, or one that is asked for. */
-async function tokenFor(name: string, asker: Asker, piped: string): Promise<Cloud> {
+async function tokenFor(name: string, which: CloudName, asker: Asker, piped: string): Promise<Cloud> {
   const had = piped ? null : await readToken(name);
   if (had) {
-    const cloud = digitalOcean(had);
+    const cloud = openCloud({ cloud: which, size: "" }, had);
     const wrong = await whatIsWrong(name, cloud);
     if (!wrong) {
-      done(`the token of "${name}" works`);
+      done(`the ${which === "oracle" ? "key" : "token"} of "${name}" works`);
       return cloud;
     }
     line(wrong);
   }
+  if (which === "oracle" && !piped) return oracleKeyFor(name, asker);
   if (!piped) {
     line(`Create a token at ${TOKENS}`);
     line('Choose "Custom Scopes" and select these:');
@@ -337,8 +347,9 @@ async function tokenFor(name: string, asker: Asker, piped: string): Promise<Clou
   }
   for (let tries = 1; ; tries++) {
     const token = piped || (await asker.ask("   Token (hidden while you type):", { hidden: true }));
-    const cloud = digitalOcean(token);
-    const wrong = /^\S{10,}$/.test(token) ? await whatIsWrong(name, cloud) : "That doesn't look like a token.";
+    const isToken = which === "oracle" || /^\S{10,}$/.test(token);
+    const cloud = openCloud({ cloud: which, size: "" }, isToken ? token : "none");
+    const wrong = isToken ? await whatIsWrong(name, cloud) : "That doesn't look like a token.";
     if (!wrong) {
       const { team } = await cloud.account();
       const where = await saveToken(name, token);
@@ -350,6 +361,83 @@ async function tokenFor(name: string, asker: Asker, piped: string): Promise<Clou
     line(wrong);
     if (piped || tries === 3)
       throw new Error("No token was saved. Run heatpipe init again when you have a working one.");
+  }
+}
+/** Oracle has no page that makes a token. So heatpipe makes a key, and what the person pastes into Oracle's own terminal lets it in.
+ * The key is kept until then, so that run again it is still the one that was pasted. */
+async function oracleKeyFor(name: string, asker: Asker): Promise<Cloud> {
+  const pending = `${name}-pending`;
+  let key = JSON.parse((await readToken(pending)) ?? "null") as NewKey | null;
+  if (!key) {
+    key = newKey();
+    await saveToken(pending, JSON.stringify(key));
+  }
+  line("1. Sign in at https://cloud.oracle.com");
+  line('2. Open "Cloud Shell" from the developer tools icon at the top right, and wait for its prompt');
+  line("3. Paste all of this there and press Enter:");
+  say(`\n${setupBlock(key)}\n`);
+  line(
+    "It creates a compartment called heatpipe, a user that can only work in it, and a network. It creates no machine and",
+  );
+  line("costs nothing. Oracle sends you an activation email for that user, which you can ignore.");
+  const lines: string[] = [];
+  let ask = "   4. When it's done, paste the lines from tenancy= on here:";
+  for (;;) {
+    const said = await asker.ask(ask);
+    ask = "";
+    if (said) lines.push(said);
+    const got = readPaste(lines, key);
+    if ("key" in got) {
+      const token = JSON.stringify(got.key);
+      const cloud = openCloud({ cloud: "oracle", size: "" }, token);
+      const wrong = (await onceKnown(cloud)) ?? (await whatIsWrong(name, cloud));
+      if (wrong) throw new Error(`${wrong} Nothing was saved. Run heatpipe init again.`);
+      const where = await saveToken(name, token);
+      await deleteToken(pending);
+      done(
+        `the key works. It is stored in ${where === "keychain" ? "your system keychain" : `${tilde(where)}, which only you can read`}`,
+      );
+      return cloud;
+    }
+    if (!said) {
+      line(
+        `Something is still missing: ${got.missing.join(", ")}. Copy all the lines that the block printed at its end.`,
+      );
+      ask = "   Paste them here:";
+    }
+  }
+}
+/** Some of Oracle's servers refuse a new key for minutes while others take it already, and what it may do becomes known bit by bit. So it
+ * is tried until it has been right a few times in a row. Null then, or what is still wrong. */
+async function onceKnown(cloud: Cloud): Promise<string | null> {
+  const start = performance.now();
+  const shown = progress();
+  let wait = 1000;
+  try {
+    for (let good = 0; good < 3; ) {
+      let wrong: string | null = null;
+      let patience = 3 * 60_000;
+      try {
+        const lacks = await cloud.missing();
+        if (lacks.length > 0) wrong = `This key is missing some permissions: ${lacks.join(", ")}.`;
+      } catch (e) {
+        if (!(e instanceof CloudRefused)) throw e;
+        wrong = e.message;
+        if (e.status === 401) patience = 10 * 60_000;
+      }
+      if (!wrong) {
+        good++;
+        continue;
+      }
+      if (performance.now() - start > patience) return wrong;
+      good = 0;
+      shown.begin("waiting until Oracle knows the key, which can take a few minutes");
+      await Bun.sleep(wait);
+      wait = Math.min(wait * 2, 10_000);
+    }
+    return null;
+  } finally {
+    shown.end();
   }
 }
 /** Null if nothing is. */
@@ -453,11 +541,20 @@ async function offerRouting(p: Resolved, asker: Asker): Promise<void> {
 
 /** Asked once for each account; heatpipe watcher on does it later. */
 async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> {
+  if (account.cloud === "oracle") {
+    step(4, "If your laptop goes to sleep");
+    line(
+      "The machine stops itself when nothing runs on it, and then costs only its disk. It is deleted when you are back.",
+    );
+    return;
+  }
   const db = openDb(stateRoot());
   const answered = `watcher declined ${account.name}`;
   if (db.watcher(account.name) || db.wasSaid(answered)) return;
   step(4, "If your laptop goes to sleep");
-  const hours = (await digitalOcean((await readToken(account.name))!).sizes()).find((s) => s.slug === account.size);
+  const hours = (await openCloud(account, (await readToken(account.name))!).sizes()).find(
+    (s) => s.slug === account.size,
+  );
   const night = hours ? `, which can cost ${dollars(Math.round(hours.price * 14))} per night` : "";
   line(`If you close the lid during a run, the machine stays on until you are back${night}.`);
   line(
@@ -577,14 +674,15 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
 async function offerSmaller(a: CloudAccount, e: Error): Promise<boolean> {
   line(e.message);
   if (/limit/i.test(e.message)) return false; // (of how many machines there may be: a smaller one is one more too)
-  const cloud = digitalOcean((await readToken(a.name))!);
+  const cloud = openCloud(a, (await readToken(a.name))!);
   const all = offered(await cloud.sizes(), a.region);
   const now = all.find((s) => s.slug === a.size);
   const next = all.filter((s) => s.cpus < (now?.cpus ?? 0)).at(-1);
   if (!next) return false;
-  line(
-    "New accounts can't use every size. You can ask DigitalOcean's support to raise the limit: https://cloudsupport.digitalocean.com",
-  );
+  if (a.cloud === "digitalocean")
+    line(
+      "New accounts can't use every size. You can ask DigitalOcean's support to raise the limit: https://cloudsupport.digitalocean.com",
+    );
   const asker = openAsker();
   const yes = await asker?.yes(`   Continue with ${next.cpus} CPUs, ${dollars(next.price)} an hour?`);
   asker?.close();

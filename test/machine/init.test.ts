@@ -39,7 +39,7 @@ const config = (s: Cloudy) => Bun.file(path.join(s.l.configDir, "config.toml")).
 const init = (s: Cloudy, ...args: string[]) => terminal(s.l.env, s.dir, ["init", ...args]);
 /** All answers of someone who agrees with everything, up to the first machine. */
 async function agree(t: ReturnType<typeof terminal>, s: Cloudy, proof = "cat notes.txt") {
-  await t.answer("1 or 2?", "");
+  await t.answer("1, 2 or 3?", "");
   await t.answer("Token (hidden while you type):", s.fake.token);
   await t.answer("Whose projects may run there?", "");
   await t.answer("How many CPUs?", "");
@@ -91,7 +91,7 @@ test.concurrent("a token that can't delete is refused before anything is made or
   const s = await nothing();
   s.fake.next.forbid = ["DELETE /v2/droplets"];
   const t = init(s);
-  await t.answer("1 or 2?", "");
+  await t.answer("1, 2 or 3?", "");
   await t.answer("Token (hidden while you type):", s.fake.token);
   await t.until("missing some permissions: droplet:delete");
   await t.answer(/missing[\s\S]*Token \(hidden while you type\):/, "nonsense-nonsense");

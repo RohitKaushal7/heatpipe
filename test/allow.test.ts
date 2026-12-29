@@ -85,7 +85,7 @@ test("what is asked for in secret isn't shown, however soon it is typed", async 
   });
   await executable(`${bin}/stty`);
   const t = terminal({ ...s.env, PATH: `${bin}:${process.env.PATH}` }, dir, ["init"]);
-  await t.answer("1 or 2?", "1");
+  await t.answer("1, 2 or 3?", "1");
   await t.answer("Token (hidden while you type):", "a-secret-that-nobody-sees");
   await t.until("no longer accepts");
   expect(t.seen()).not.toContain("nobody-sees");
@@ -133,7 +133,8 @@ test("what is allowed counts only for an account there is, and a file that was c
 test("an account is added at the end of the file, which stays as it was", async () => {
   const before = "# mine\n[accounts.old] # keep\nhost = 'h'";
   const dir = await tempDir({ "config.toml": before });
-  const a = { name: "acme", owners: ["acme"], folders: [], region: "blr1", size: "c-16" };
+  const cloud = "digitalocean" as const;
+  const a = { name: "acme", cloud, owners: ["acme"], folders: [], region: "blr1", size: "c-16" };
   await addAccount(dir, { ...a, monthlyLimit: 40, idleMinutes: 10, maxRunHours: 6 });
   const text = await Bun.file(`${dir}/config.toml`).text();
   expect(text).toStartWith(`${before}\n`);
@@ -146,7 +147,8 @@ test("an account is added at the end of the file, which stays as it was", async 
 
 test("an account that is added twice at the same time is there once, and the file can be read", async () => {
   const dir = await tempDir();
-  const a = { name: "acme", owners: ["acme"], folders: [], region: "blr1", size: "c-16" };
+  const cloud = "digitalocean" as const;
+  const a = { name: "acme", cloud, owners: ["acme"], folders: [], region: "blr1", size: "c-16" };
   const both = { ...a, monthlyLimit: 50, idleMinutes: 10, maxRunHours: 6 };
   const got = await Promise.allSettled([
     addAccount(dir, both),

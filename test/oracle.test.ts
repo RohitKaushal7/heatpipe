@@ -315,7 +315,7 @@ test("more than the account may have is refused at once, and says how much that 
 });
 
 test("the sizes: those the account may have, and the one that somebody wrote down", async () => {
-  const s = start({ size: "e5-10-64" });
+  const s = start({ size: "e5-10-64", disk: 100 });
   const sizes = await s.cloud.sizes();
   expect(sizes.filter((x) => x.isOffered).map((x) => x.slug)).toEqual([
     ...["e5-4-8", "e5-8-16", "e5-12-24", "e5-16-32", "e5-24-48"],

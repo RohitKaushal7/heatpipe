@@ -1,5 +1,14 @@
 import { createHash, createPrivateKey, type KeyObject, sign } from "node:crypto";
-import { type Cloud, type CloudMachine, CloudRefused, CloudUnreachable, type Size, TITLES } from "./cloud.ts";
+import {
+  type Cloud,
+  type CloudMachine,
+  CloudRefused,
+  CloudUnreachable,
+  type Kind,
+  readSize,
+  type Size,
+  TITLES,
+} from "./cloud.ts";
 
 const TRIES = 4;
 const TIMEOUT = 15_000;
@@ -35,22 +44,14 @@ export function readOracleKey(token: string): OracleKey {
 
 /** The kinds of machines heatpipe uses there: any number of CPUs and any memory. In dollars an hour, a core has two CPUs. The first
  * is what is offered; the others stand in when there is no room for it. */
-const KINDS = {
+const KINDS: Record<Kind, { shape: string; core: number; gb: number }> = {
   e5: { shape: "VM.Standard.E5.Flex", core: 0.03, gb: 0.002 },
   e6: { shape: "VM.Standard.E6.Flex", core: 0.03, gb: 0.002 },
   e4: { shape: "VM.Standard.E4.Flex", core: 0.025, gb: 0.0015 },
 };
-type Kind = keyof typeof KINDS;
 const CPUS = [4, 8, 12, 16, 24, 32];
 /** Where nothing is written. A disk there is as fast as it is large. */
-const DISK = 100;
-
-/** "e5-16-32" is 16 CPUs and 32 GB. Null if it isn't anything like that. */
-export function readSize(slug: string): { kind: Kind; cpus: number; memory: number } | null {
-  const [, kind, cpus, memory] = slug.match(/^(e[456])-(\d+)-(\d+)$/) ?? [];
-  if (!kind || Number(cpus) < 2 || Number(cpus) % 2 !== 0 || Number(memory) < Number(cpus) / 2) return null;
-  return { kind: kind as Kind, cpus: Number(cpus), memory: Number(memory) };
-}
+const DISK = 50;
 
 type Instance = {
   id: string;

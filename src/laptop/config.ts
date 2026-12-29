@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { BaseSpec, ToolVersions } from "../shared/protocol.ts";
-import type { CloudName } from "./cloud.ts";
+import { type CloudName, readSize } from "./cloud.ts";
 import { HERE_UNDER } from "./decide.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { isVersion, TOOLS } from "./versions.ts";
@@ -182,14 +182,16 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
           `${where} has both host and cloud. Use host for your own machine, or cloud to let heatpipe create machines.`,
         );
       if (t.host === undefined && t.cloud === undefined)
-        throw new Error(`${where} needs a host = "…" or a cloud = "digitalocean". heatpipe init sets one up.`);
+        throw new Error(
+          `${where} needs a host = "…" or a cloud = "digitalocean" or "oracle". heatpipe init sets one up.`,
+        );
       const hand = t.host !== undefined;
       const r = reader(
         t,
         where,
         hand
           ? ["host", "ssh_config", "memory", "cpus", ...both]
-          : ["cloud", "region", "size", "monthly_limit", "idle_minutes", "max_run_hours", ...both],
+          : ["cloud", "region", "size", "disk", "monthly_limit", "idle_minutes", "max_run_hours", ...both],
       );
       const folders = r.list("folders").map(expand);
       const allowed: Allowed = {
@@ -214,14 +216,22 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         };
       }
       const cloud = r.text("cloud");
-      if (cloud !== "digitalocean")
-        throw new Error(`${where}: heatpipe doesn't support "${cloud}" yet, only "digitalocean"`);
+      if (cloud !== "digitalocean" && cloud !== "oracle")
+        throw new Error(`${where}: heatpipe doesn't support "${cloud}" yet, only "digitalocean" and "oracle"`);
       const need = (k: string) => r.text(k) ?? raise(`${where}: ${k} is missing`);
+      const [size, disk] = [need("size"), r.number("disk", 50, 1000)];
+      if (cloud === "digitalocean" && disk !== undefined)
+        throw new Error(`${where}: disk is only for Oracle Cloud. At DigitalOcean each size has its own disk.`);
+      if (cloud === "oracle" && !readSize(size))
+        throw new Error(
+          `${where}: "${size}" isn't a size at Oracle Cloud. They look like e5-16-32: 16 CPUs and 32 GB.`,
+        );
       return {
         ...allowed,
         cloud,
         region: need("region"),
-        size: need("size"),
+        size,
+        ...(disk === undefined ? {} : { disk }),
         monthlyLimit: r.number("monthly_limit", 1, 1_000_000) ?? 50,
         idleMinutes: r.number("idle_minutes", 1, 600) ?? 10,
         maxRunHours: r.number("max_run_hours", 0.1, 22) ?? 6, // (a machine takes one for an hour, and doesn't get older than a day)
@@ -230,7 +240,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
   );
 }
 /** Adds an account at the end of config.toml, and changes nothing of what is there. */
-export const addAccount = (configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> =>
+export const addAccount = (configDir: string, a: CloudAccount): Promise<void> =>
   alone(configDir, async () => {
     if ((await readAccounts(configDir)).some((x) => x.name === a.name))
       throw new Error(
@@ -238,15 +248,16 @@ export const addAccount = (configDir: string, a: Omit<CloudAccount, "cloud">): P
       );
     await appendAccount(configDir, a);
   });
-async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
+async function appendAccount(configDir: string, a: CloudAccount): Promise<void> {
   const file = path.join(configDir, "config.toml");
   const before = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
   const block = [
     `[accounts.${keyOf(a.name)}]`,
-    'cloud = "digitalocean"',
+    `cloud = "${a.cloud}"`,
     ...listsOf(a),
     `region = "${a.region}"`,
     `size = "${a.size}"`,
+    ...(a.disk === undefined ? [] : [`disk = ${a.disk}   # GB`]),
     `monthly_limit = ${a.monthlyLimit}   # dollars. When it is reached, no new machine is started`,
     `idle_minutes = ${a.idleMinutes}   # the machine is deleted after this many idle minutes`,
     `max_run_hours = ${a.maxRunHours}`,

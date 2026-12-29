@@ -21,6 +21,10 @@ export async function watcherCommand(args: string[]): Promise<number> {
         ? "There is no cloud account yet. Run heatpipe init in a terminal."
         : `Which account? ${accounts.map((a) => `heatpipe watcher ${what} ${a.name}`).join(", or ")}`,
     );
+  if (account.cloud === "oracle") {
+    say(`heatpipe: "${account.name}" needs no watcher, because a machine at Oracle Cloud can stop itself.`);
+    return 0;
+  }
   const asker = openAsker();
   if (!asker)
     throw new Error(

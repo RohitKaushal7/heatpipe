@@ -96,3 +96,12 @@ export class CloudRefused extends Error {
 }
 /** No answer, or an answer that isn't the cloud's, as from a hotel's login page. What was asked may or may not have happened. */
 export class CloudUnreachable extends Error {}
+
+/** Oracle sells any number of CPUs and any memory, of a few kinds of machines. */
+export type Kind = "e4" | "e5" | "e6";
+/** "e5-16-32" is 16 CPUs and 32 GB. Null if it isn't anything like that. */
+export function readSize(slug: string): { kind: Kind; cpus: number; memory: number } | null {
+  const [, kind, cpus, memory] = slug.match(/^(e[456])-(\d+)-(\d+)$/) ?? [];
+  if (!kind || Number(cpus) < 2 || Number(cpus) % 2 !== 0 || Number(memory) < Number(cpus) / 2) return null;
+  return { kind: kind as Kind, cpus: Number(cpus), memory: Number(memory) };
+}

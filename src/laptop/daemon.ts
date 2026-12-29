@@ -107,7 +107,7 @@ export async function runDaemon(): Promise<void> {
     const settings = JSON.stringify(account);
     if (kept.settings !== settings) {
       kept.settings = settings;
-      kept.keeper.renew(account);
+      kept.keeper.renew(account, openCloud(account, kept.token)); // (at Oracle the cloud goes by the size and the disk too)
       db.keepAccount(account);
     }
     const token = asked ? await readToken(account.name) : null;
@@ -126,7 +126,11 @@ export async function runDaemon(): Promise<void> {
     const keeper = makeKeeper(account, {
       ...{ cloud: openCloud(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
       keys: async (cloud) => [await cloud.addKey("heatpipe", key.public)],
-      reach: (e, giveUp, about, letIn) => reach(e, key.file, giveUp, about, letIn),
+      reach: (e, giveUp, about, letIn) => {
+        // (at Oracle a machine that is told to go off costs next to nothing from then on, as with a watcher)
+        const canGo = () => account.cloud === "oracle" || db.watcher(e.account)?.ok === true;
+        return reach(e, key.file, giveUp, () => ({ ...about(), watcher: canGo() }), letIn);
+      },
     });
     return { keeper, token, settings: JSON.stringify(account) };
   }
@@ -134,7 +138,7 @@ export async function runDaemon(): Promise<void> {
     e: MachineEntry,
     keyFile: string,
     giveUp: AbortSignal,
-    about: () => { idle: number; closing: boolean },
+    about: () => { idle: number; closing: boolean; watcher: boolean },
     letIn: () => void,
   ): Promise<Contact> {
     const { name, hostKey } = e;
@@ -146,7 +150,6 @@ export async function runDaemon(): Promise<void> {
         busy: isWaitedFor(name),
         ...about(),
         lost: times().lost,
-        watcher: db.watcher(e.account)?.ok === true,
       }),
     });
     giveUp.addEventListener("abort", () => c.stop(), { once: true });
