@@ -1,8 +1,8 @@
-import type { Past, RunRow } from "../laptop/db.ts";
+import type { MinuteRow, Past, RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
 import { needsOf } from "./needs.ts";
-import { projectName, typicalStart, work } from "./past.ts";
+import { dayStarts, type Life, lives, projectName, typicalStart, work } from "./past.ts";
 
 // What each screen shows, put together from what the daemon says and what the record has. No drawing in here.
 
@@ -161,5 +161,63 @@ export function nowView(s: Status | null, p: Past, heardAt: number, degrees: num
     ],
     workThisMonth: over.reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0),
     ...{ degrees, heardAt, live: s?.live === true },
+  };
+}
+
+export type MachineRow = Life & {
+  short: string;
+  /** It is there now. */
+  live: boolean;
+  own: boolean;
+  /** Something runs on it now. */
+  busy: boolean;
+  /** The oldest first. */
+  minutes: MinuteRow[];
+};
+export type MachinesView = {
+  /** The one that is up longest first, the person's own last. */
+  up: MachineRow[];
+  /** The newest first. */
+  gone: MachineRow[];
+  /** Cold starts of the last 30 days, in ms. */
+  starts: { ms: number; from: "image" | "plain" | null }[];
+  accounts: {
+    name: string;
+    image: { madeAt: number; bytes: number } | null;
+    watcher: "on" | "off" | "broken";
+  }[];
+};
+export function machinesView(s: Status | null, p: Past, now: number): MachinesView {
+  const minutes = Map.groupBy(p.minutes, (m) => m.machine);
+  const running = new Set((s?.running ?? p.runs.filter((r) => r.endedAt === null)).map((r) => r.machine));
+  const all = lives(p, now).map((l): MachineRow => {
+    const { name, goneAt } = l;
+    const more = { short: shortName(name), live: goneAt === null, own: false, busy: running.has(name) };
+    return { ...l, ...more, minutes: minutes.get(name) ?? [] };
+  });
+  const own = (s?.hands ?? []).map((h): MachineRow => {
+    const its = minutes.get(h.name) ?? [];
+    const runs = p.runs.filter((r) => r.machine === h.name);
+    const cpus = h.use?.load?.cores.length ?? (Math.ceil(Math.max(0, ...its.map((m) => m.most))) || null);
+    return {
+      ...{ name: h.name, account: h.name.split(":")[1] ?? "", size: "yours", price: 0, dollars: 0 },
+      ...{ madeAt: Math.min(now, its[0]?.at ?? now, runs[0]?.at ?? now), readyAt: null, goneAt: null, why: null },
+      ...{ from: null, cpus, memory: h.use?.load?.ramOf ?? null, runs, minutes: its },
+      ...{ idleMs: 0, runningMs: 0, startingMs: null },
+      ...{ short: shortName(h.name), live: true, own: true, busy: running.has(h.name) },
+    };
+  });
+  const from = dayStarts(now, 30)[0]!;
+  return {
+    up: [...all.filter((l) => l.live).toReversed(), ...own],
+    gone: all.filter((l) => !l.live),
+    starts: all
+      .filter((l) => l.madeAt >= from && l.readyAt !== null)
+      .map((l) => ({ ms: l.readyAt! - l.madeAt, from: l.from })),
+    accounts: (s?.accounts ?? []).flatMap((a) => {
+      if ("error" in a) return [];
+      const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : "off";
+      return [{ name: a.account, image: a.image, watcher }];
+    }),
   };
 }

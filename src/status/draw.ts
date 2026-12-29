@@ -1,10 +1,11 @@
 import type { Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { drawFrame } from "./frame.ts";
+import { drawMachines } from "./machines.ts";
 import { drawNow } from "./now.ts";
 import type { Sheet } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
-import { type NowView, nowView } from "./views.ts";
+import { machinesView, type NowView, nowView } from "./views.ts";
 
 /** Everything the page is drawn from. */
 export type Shown = {
@@ -46,21 +47,26 @@ export function makeWarm(): (n: NowView, now: number) => NowView {
   };
 }
 
+/** Put together once for each answer of the daemon's and each look at the record, and drawn many times. */
+function once<T>(make: (x: Shown) => T): (x: Shown) => T {
+  let last: { status: Status | null; past: Past; made: T } | null = null;
+  return (x) => {
+    if (last?.status !== x.status || last.past !== x.past) last = { status: x.status, past: x.past, made: make(x) };
+    return last.made;
+  };
+}
+
 export function makeDrawer(): Drawer {
   const warm = makeWarm();
-  let made: { from: Shown["status"]; past: Past; n: NowView } | null = null;
-  /** Put together once for each answer, and drawn many times. */
-  const nowOf = (x: Shown): NowView => {
-    if (made?.from !== x.status || made.past !== x.past)
-      made = { from: x.status, past: x.past, n: nowView(x.status, x.past, x.heardAt, x.degrees) };
-    return made.n;
-  };
+  const nowOf = once((x) => nowView(x.status, x.past, x.heardAt, x.degrees));
+  const machinesOf = once((x) => machinesView(x.status, x.past, x.heardAt || Date.now()));
   return {
     draw(s, v, x, now) {
       const accounts = (x.status?.accounts ?? []).filter((a) => "spent" in a);
       const spots = drawFrame(s, v, accounts, now);
       const lines = x.output?.run === v.run ? (x.output?.lines ?? null) : null;
       if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x), now), lines, now));
+      if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x), now));
       return spots;
     },
     isMoving(v, x, now) {

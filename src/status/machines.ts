@@ -1,0 +1,308 @@
+import { C, heat } from "./colors.ts";
+import { drawKeys, EDGE } from "./frame.ts";
+import { about, dayStarts, median, projectName, took } from "./past.ts";
+import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
+import type { Spot, View } from "./view.ts";
+import type { MachineRow, MachinesView } from "./views.ts";
+
+// Every machine there was: what is up, then what is gone, by day. Each one's life is a line, all on one scale; below, the chosen
+// one's runs, and how long cold starts took.
+
+const MINUTE = 60_000;
+const GB = 2 ** 30;
+const TOP = 6;
+
+type Columns = {
+  /** Where the name, the size and the line begin, and how wide the last two are. */
+  name: number;
+  size: number;
+  line: number;
+  wide: number;
+  isShort: boolean;
+  /** Where "ready in", "up for", "runs" and "cost" end. */
+  ends: [number, number, number, number];
+};
+function columns(s: Sheet): Columns {
+  const right = s.width - EDGE;
+  const isShort = s.width < 100;
+  const line = isShort ? 34 : 43;
+  const ends: Columns["ends"] = [right - 26, right - 16, right - 8, right];
+  return { name: 19, size: isShort ? 28 : 37, line, wide: Math.max(0, ends[0] - 9 - line), isShort, ends };
+}
+/** The part of a list that is shown, with the chosen one in it and the one after that. */
+function part<T>(list: T[], chosen: number, room: number): [T, number][] {
+  const from = Math.max(0, Math.min(chosen - room + Math.min(2, room), list.length - room));
+  return list.map((x, i): [T, number] => [x, i]).slice(from, from + Math.max(0, room));
+}
+const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+
+export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): Spot[] {
+  const all = [...m.up, ...m.gone];
+  drawLead(s, m, now);
+  if (all.length === 0) {
+    s.text("No machine yet. The first heavy command makes one.", EDGE, TOP, C.soft);
+    drawKeys(s, [["tab", "next screen"], ["q", "quit"]]); // biome-ignore format: a line of keys
+    return [];
+  }
+  const c = columns(s);
+  const chosen = all.find((x) => x.name === v.machine) ?? all[0]!;
+  const lower = s.height >= 38 ? 12 : s.height >= 29 ? 9 : 7;
+  const bottom = s.height - 3 - lower; // (where the details begin)
+  const room = bottom - 1 - (TOP + 1);
+  const upRoom = m.gone.length > 0 ? Math.min(m.up.length, Math.max(1, room - 4)) : room;
+  const up = part(m.up, m.up.indexOf(chosen), upRoom);
+  const goneAt = TOP + (up.length > 0 ? up.length + 2 : 0);
+  const gone = part(m.gone, m.gone.indexOf(chosen), bottom - 1 - (goneAt + 1));
+
+  const seen = [...up, ...gone].map(([x]) => x);
+  const longest = Math.max(MINUTE, ...seen.filter((x) => !x.own).map((x) => (x.goneAt ?? now) - x.madeAt));
+  const grown = ease((now - v.openedAt) / 700);
+  const row = (x: MachineRow, y: number, ground: string | null, day: string) => {
+    if (ground) s.ground(EDGE, y, s.width - EDGE - EDGE + 1, 1, ground);
+    drawRow(s, c, x, y, { isOn: x === chosen, day, longest, grown, now });
+  };
+  const places = new Map<string, number>();
+  if (up.length > 0) {
+    drawTitle(s, c, up.length < m.up.length ? `Up, ${up.length} of ${m.up.length}` : "Up", TOP, true);
+    for (const [i, [x]] of up.entries()) {
+      row(x, TOP + 1 + i, x === chosen ? C.chosen : null, "");
+      places.set(x.name, TOP + 1 + i);
+    }
+  }
+  if (gone.length > 0) {
+    drawTitle(s, c, "Gone", goneAt, up.length === 0);
+    const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+    const today = dayOf(now);
+    // (which of the two grounds a day has doesn't change while one goes down the list)
+    const days = [...new Set(m.gone.map((x) => dayOf(x.madeAt)))];
+    for (const [i, [x]] of gone.entries()) {
+      const day = dayOf(x.madeAt);
+      const isFirst = i === 0 || dayOf(gone[i - 1]![0].madeAt) !== day;
+      const ground = x === chosen ? C.chosen : days.indexOf(day) % 2 === 0 ? C.groundA : C.groundB;
+      row(x, goneAt + 1 + i, ground, isFirst ? (day === today ? "Today" : dayName(day)) : "");
+      places.set(x.name, goneAt + 1 + i);
+    }
+  }
+
+  const hasChart = s.width >= 110;
+  const half = hasChart ? EDGE + Math.floor((s.width - 2 * EDGE) * 0.49) : s.width - EDGE;
+  drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now);
+  if (hasChart) drawStarts(s, m.starts, { x: half + 7, y: bottom, foot: s.height - 3 });
+  drawKeys(s, [["↑↓", "choose a machine"], ["tab", "next screen"], ["q", "quit"]]); // biome-ignore format: a line of keys
+  return all.map(({ name }) => {
+    const y = places.get(name);
+    const is = { machine: name };
+    return y === undefined ? { x: 0, y: 0, w: 0, h: 0, is } : { x: 2, y, w: s.width - 6, h: 1, is };
+  });
+}
+
+/** How many there were, how long they were up and took to start, and what the next one begins with. */
+function drawLead(s: Sheet, m: MachinesView, now: number): void {
+  const from = dayStarts(now, 7)[0]!;
+  const all = [...m.up, ...m.gone].filter((x) => !x.own);
+  const week = all.filter((x) => x.madeAt >= from);
+  const lead = `${week.length} ${week.length === 1 ? "machine" : "machines"} in 7 days`;
+  s.text(lead, EDGE, 3, C.ink, { bold: true });
+  const up = median(week.filter((x) => x.goneAt !== null).map((x) => x.goneAt! - x.madeAt));
+  const ready = median(m.starts.map((x) => x.ms));
+  const typical = [up === null ? "" : `up for ${about(up)}`, ready === null ? "" : `ready in ${about(ready)}`];
+  const said = typical.filter(Boolean).join(", ");
+  if (said) s.text(`typically ${said}`, EDGE + lead.length + 3, 3, C.soft);
+
+  let x = EDGE;
+  const put = (text: string, color: string) => {
+    s.text(cut(text, s.width - EDGE - x), x, 4, color);
+    x += widthOf(text) + 3;
+  };
+  for (const a of m.accounts) {
+    const whose = m.accounts.length > 1 ? `${a.name}: ` : "";
+    const image = a.image;
+    const saved = image
+      ? `saved image: ${(image.bytes / 1e9).toFixed(1)} GB, ${about(now - image.madeAt)} old`
+      : "no saved image yet";
+    put(`${whose}${saved}`, C.dim);
+    if (a.watcher === "broken") put("the watcher doesn't work", C.bad);
+    else put(a.watcher === "on" ? "watcher: on" : "no watcher", C.dim);
+  }
+}
+
+/** A section's name. The first one also names the columns, and what the colours of the lines mean. */
+function drawTitle(s: Sheet, c: Columns, title: string, y: number, isFirst: boolean): void {
+  s.text(title, EDGE, y, C.ink, { bold: true });
+  if (!isFirst) {
+    const from = EDGE + title.length + 2;
+    s.text("─".repeat(s.width - EDGE - from), from, y, C.hairline);
+    return;
+  }
+  let x = c.line;
+  const legend = [["▄", "starting", C.cold], ["▄", "running", heat(0.68)], ["▁", "idle", C.idle]] as const; // biome-ignore format: a table
+  if (c.wide > 32)
+    for (const [mark, name, color] of legend) {
+      s.text(mark, x, y, color);
+      s.text(name, x + 2, y, C.dim);
+      x += name.length + 4;
+    }
+  for (const [i, name] of ["ready in", "up for", "runs", "cost"].entries()) s.right(name, c.ends[i]!, y, C.dim);
+}
+
+type RowOptions = { isOn: boolean; day: string; longest: number; grown: number; now: number };
+function drawRow(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions): void {
+  const { isOn, now } = o;
+  const strong = isOn || m.live ? C.ink : C.soft;
+  const dim = isOn ? C.soft : C.dim; // (dim is hard to read on the ground of what is chosen)
+  if (isOn) s.text("›", 2, y, heat(0.72), { bold: true });
+  if (m.live) {
+    const isStarting = !m.own && m.readyAt === null;
+    s.text("●", EDGE, y, isStarting ? C.cold : m.busy ? heat(0.7) : C.idle);
+    if (!m.own && m.madeAt < new Date(now).setHours(0, 0, 0, 0)) s.text(weekday(m.madeAt), EDGE + 2, y, dim);
+  } else s.text(o.day, EDGE, y, C.ink);
+  if (!m.own) s.text(hhmm(m.madeAt), 12, y, dim);
+  const name = c.isShort || m.own ? m.short : m.name;
+  s.text(cut(name, c.size - c.name - 1), c.name, y, strong, { bold: m.live });
+  s.text(cut(m.size, c.line - c.size - 1), c.size, y, dim);
+  drawLife(s, c, m, y, o);
+
+  const [ready, up, runs, cost] = c.ends;
+  const plain = m.startingMs !== null && m.startingMs > 100_000;
+  if (m.own) {
+    s.right("free", cost, y, dim);
+  } else {
+    if (m.live && m.readyAt === null) s.right("starting", ready, y, C.cold);
+    else if (m.readyAt === null) s.right("–", ready, y, dim);
+    else s.right(spell(m.startingMs!, true), ready, y, plain ? C.ink : C.cold, { bold: plain });
+    s.right(spell((m.goneAt ?? now) - m.madeAt, true), up, y, strong);
+    s.right(`$${m.dollars.toFixed(2)}`, cost, y, strong);
+  }
+  s.right(`${m.runs.length}`, runs, y, strong);
+}
+
+/** Its life as a line: starting, then how busy its cores were, and a thin line while nothing ran. A longer one was up for longer;
+ * of the person's own it is the last part. */
+function drawLife(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions): void {
+  if (c.wide < 8) return;
+  const each = o.longest / c.wide; // (ms to a letter)
+  const end = m.goneAt ?? o.now;
+  const begin = m.own ? end - o.longest : m.madeAt;
+  const ready = m.startingMs === null ? begin : m.readyAt === null ? end : m.readyAt;
+  const cells = Math.min(c.wide, Math.max(2, Math.round(((end - begin) / each) * o.grown)));
+  const cpus = Math.max(1, m.cpus ?? 1, ...(m.cpus ? [] : m.minutes.map((x) => x.most)));
+  let k = 0;
+  for (let q = 0; q < cells; q++) {
+    const [from, to] = [begin + q * each, begin + (q + 1) * each];
+    if (ready > begin && (q === 0 || ready === end || (ready - from) / each > 0.5)) {
+      s.text("▄", c.line + q, y, C.cold);
+      continue;
+    }
+    let share = 0;
+    if (m.minutes.length > 0) {
+      while (k < m.minutes.length && m.minutes[k]!.at + MINUTE <= from) k++;
+      let known = 0;
+      for (let i = k; i < m.minutes.length && m.minutes[i]!.at < to; i++) {
+        const both = Math.min(to, m.minutes[i]!.at + MINUTE) - Math.max(from, m.minutes[i]!.at);
+        share += (m.minutes[i]!.cores / cpus) * both;
+        known += both;
+      }
+      share = known > 0 ? share / known : 0;
+    } else if (m.runs.some((r) => r.at < to && (r.endedAt ?? o.now) > from)) share = 0.4;
+    // (a root, so that a core or two of many can be seen)
+    if (share > 0.02) s.text(bar(Math.sqrt(share)), c.line + q, y, heat(0.34 + 0.55 * Math.sqrt(share)));
+    else s.text("▁", c.line + q, y, C.idle);
+  }
+}
+
+/** What became of a machine, in words. */
+function fate(m: MachineRow): string {
+  if (m.live) return m.own ? "is your own" : m.readyAt === null ? "is starting" : "is up";
+  const words: Record<string, string> = {
+    idle: "went when idle",
+    "asked to": "was deleted by hand",
+    "the laptop left": "went when the laptop left",
+    "the cloud doesn't know it any more": "isn't known to the cloud any more",
+    off: "was found switched off",
+    silent: "had stopped answering",
+    check: "was left behind, and went with a check",
+  };
+  return words[m.why ?? ""] ?? `is gone: ${m.why ?? "nobody noted why"}`;
+}
+/** The chosen one: what became of it, the most memory it used, and what ran on it. */
+function drawDetails(s: Sheet, m: MachineRow, at: { y: number; foot: number; half: number }, now: number): void {
+  const { y, foot, half } = at;
+  const name = m.own ? m.short : m.name;
+  s.text("›", 2, y, heat(0.72), { bold: true });
+  s.text(name, EDGE, y, C.ink, { bold: true });
+  const most = Math.max(0, ...m.minutes.map((x) => x.ram));
+  const memory =
+    most > 0 ? `${Math.round(most / GB)}${m.memory ? ` of ${Math.round(m.memory / GB)}` : ""} GB at most` : "";
+  s.right(memory, half, y, C.memory);
+  const from = EDGE + widthOf(name) + 1;
+  s.text(cut(clean(fate(m)), half - widthOf(memory) - 2 - from), from, y, C.soft);
+
+  if (m.runs.length === 0) s.text("Nothing has run on it yet.", EDGE, y + 1, C.dim);
+  const room = foot - y - 1;
+  const shown = m.runs.length > room ? room - 1 : m.runs.length;
+  for (const [i, r] of m.runs.toReversed().slice(0, shown).entries()) {
+    const row = y + 1 + i;
+    const isOver = r.endedAt !== null;
+    const failed = isOver && r.code !== null && r.code !== 0;
+    s.text(hhmm(r.at), EDGE, row, C.dim);
+    const [mark, color] = !isOver
+      ? ["●", heat(0.7)]
+      : failed
+        ? ["✗", C.bad]
+        : r.code === null
+          ? ["·", C.dim]
+          : ["✓", C.good];
+    s.text(mark!, 11, row, color!);
+    s.text(fit(r.command, half - 19 - 13), 13, row, isOver ? C.soft : C.ink);
+    s.text(fit(projectName(r.project), 9), half - 18, row, C.dim);
+    s.right(spell((r.endedAt ?? now) - r.at, true), half, row, isOver ? C.soft : C.ink);
+  }
+  if (shown < m.runs.length) s.text(`and ${m.runs.length - shown} more`, 13, y + 1 + shown, C.dim);
+}
+
+/** How long cold starts took: a heap for the saved image, and one for plain Ubuntu, each named where it is. */
+function drawStarts(s: Sheet, starts: MachinesView["starts"], at: { x: number; y: number; foot: number }): void {
+  const { x, y, foot } = at;
+  const right = s.width - EDGE;
+  const title = `${starts.length} cold ${starts.length === 1 ? "start" : "starts"} in 30 days`;
+  s.text(title, x, y, C.ink, { bold: true });
+  const typical = median(starts.map((b) => b.ms));
+  if (typical === null) return;
+  if (starts.length < 5) {
+    s.text(`typically ${took(typical)}`, x, y + 1, C.soft);
+    return;
+  }
+  const wide = right - x;
+  const [low, high] = [Math.min(...starts.map((b) => b.ms)) * 0.8, Math.max(...starts.map((b) => b.ms)) * 1.05];
+  const where = (ms: number) => Math.min(wide - 1, Math.floor(((ms - low) / (high - low)) * wide));
+  const heap = Array<number>(wide).fill(0);
+  for (const b of starts) heap[where(b.ms)]!++;
+  // Two lines for the names, then the heaps, and the times beneath them.
+  const [top, base] = [y + 3, foot - 2];
+  const tall = base - top + 1;
+  const most = Math.max(...heap);
+  const eighths = heap.map((n) => (n > 0 ? Math.max(1, Math.round(Math.sqrt(n / most) * tall * 8)) : 0));
+  for (const [i, n] of eighths.entries())
+    for (let q = 0; q * 8 < n; q++) s.text(bar((n - q * 8) / 8), x + i, base - q, C.cold);
+  let free = x;
+  for (const seconds of [10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 600, 900]) {
+    const label = seconds < 60 || seconds === 90 ? `${seconds} s` : `${seconds / 60} min`;
+    const place = x + where(seconds * 1000);
+    if (seconds * 1000 < low || seconds * 1000 > high || place < free || place + label.length > right) continue;
+    s.text(label, place, base + 1, C.dim);
+    free = place + label.length + 3;
+  }
+  const names = [["image", "from the saved image"], ["plain", "from plain Ubuntu"]] as const; // biome-ignore format: a table
+  let last = null as { from: number; to: number; row: number } | null;
+  for (const [from, name] of names) {
+    const ms = median(starts.filter((b) => b.from === from).map((b) => b.ms));
+    if (ms === null) continue;
+    const text = `${took(ms).replace(/ 0 s$/, "")} ${name}`;
+    // Right above its heap, and whatever else stands beneath these letters.
+    const at = Math.max(0, Math.min(where(ms), wide - text.length));
+    let row = base - Math.ceil(Math.max(...eighths.slice(at, at + text.length)) / 8);
+    if (last?.row === row && at < last.to + 2 && last.from < at + text.length + 2) row--;
+    s.text(text, x + at, row, from === "image" ? C.cold : C.soft);
+    last = { from: at, to: at + text.length, row };
+  }
+}

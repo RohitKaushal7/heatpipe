@@ -73,6 +73,7 @@ const useRuns = (b: Box): Use["runs"] =>
   }));
 const row = (o: Partial<RunRow> & { id: string; machine: string; command: string; at: number }): RunRow => ({
   ...{ project: project("shop"), pid: 1, pidStart: "1", endedAt: null, code: null, cpuMs: null, ram: null },
+  ...{ rule: null, key: null, because: null, reason: null },
   ...o,
 });
 

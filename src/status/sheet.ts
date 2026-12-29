@@ -85,6 +85,15 @@ export function spell(ms: number, short = false): string {
   return `${Math.round(s / 86_400)} days`;
 }
 
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const two = (n: number) => String(n).padStart(2, "0");
+/** "16:20", by the laptop's clock. */
+export const hhmm = (at: number): string => `${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
+/** "Tue". */
+export const weekday = (at: number): string => DAYS[new Date(at).getDay()]!;
+/** "Tue 12", or "Tue  5". */
+export const dayName = (at: number): string => `${weekday(at)} ${String(new Date(at).getDate()).padStart(2)}`;
+
 export type Cells = Sheet & {
   at(x: number, y: number): Cell;
   /** Empty again, on the page's own black. */

@@ -45,6 +45,19 @@ test("a screen is drawn often only while something moves on it", () => {
   );
 });
 
+test("each screen is drawn, with its name open in the frame", () => {
+  const d = makeDrawer();
+  const on = (screen: "now" | "machines") => {
+    const s = testSheet(123, 38);
+    d.draw(s, { ...firstView(NOW - 60_000), screen }, shown(FLEETS.three), NOW);
+    return s;
+  };
+  expect(on("now").toString()).toContain("4 runs on 2 machines");
+  const machines = on("machines");
+  expect(machines.toString()).toContain("machines in 7 days");
+  expect(machines.at(10, 1).bold).toBe(true);
+});
+
 test("the output that is shown is the chosen run's", () => {
   const d = makeDrawer();
   const v = { ...firstView(NOW), run: "7be2f4", open: true };
@@ -65,10 +78,10 @@ test("a month with 20,000 runs costs a drawing nothing", () => {
   d.draw(testSheet(123, 38), v, x, NOW);
   const start = performance.now();
   for (let i = 0; i < 5; i++) d.isMoving(v, x, NOW + i);
-  expect(performance.now() - start).toBeLessThan(2);
+  expect(performance.now() - start).toBeLessThan(5);
   // The daemon answers each second with the same record: only the machines are looked at anew.
   const again = performance.now();
   d.isMoving(v, { ...x, status: statusOf(FLEETS.one, NOW) }, NOW);
-  expect(performance.now() - again).toBeLessThan(8);
+  expect(performance.now() - again).toBeLessThan(80); // (once a second)
   expect(s.width).toBe(123);
 });

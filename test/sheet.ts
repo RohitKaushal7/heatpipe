@@ -6,6 +6,7 @@ const KNOWN = new Set<string>([...Object.values(C), ...Array.from({ length: 1001
 /** A sheet that is strict: no letter on top of another, and no colour that isn't in DESIGN.md. */
 export function testSheet(width: number, height: number) {
   const sheet = makeSheet(width, height);
+  const alone = makeSheet(width, 1);
   const known = (hex: string | undefined) => {
     if (hex !== undefined && !KNOWN.has(hex)) throw new Error(`${hex} isn't a colour of DESIGN.md`);
   };
@@ -15,11 +16,11 @@ export function testSheet(width: number, height: number) {
     text(s, x, y, fg, style) {
       known(fg);
       known(style?.bg);
-      // Drawn on a sheet of its own first, to see which cells it takes.
-      const alone = makeSheet(width, height);
-      alone.text(s, x, y, fg, style);
-      for (let q = 0; q < width; q++) {
-        const [there, here] = [sheet.at(q, y).char, alone.at(q, y).char];
+      // Drawn on a line of its own first, to see which cells it takes.
+      alone.clear();
+      alone.text(s, x, 0, fg, style);
+      for (let q = 0; q < width && y >= 0 && y < height; q++) {
+        const [there, here] = [sheet.at(q, y).char, alone.at(q, 0).char];
         if (there !== " " && here !== " ")
           throw new Error(`"${s}" lies over "${there}" at ${q}, ${y}:\n${sheet.lines().join("\n")}`);
       }

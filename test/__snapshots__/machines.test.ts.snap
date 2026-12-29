@@ -1,0 +1,613 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`one at 80 by 24 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                    ready in    up for    runs    cost
+  › ●       16:16  kvqmna   c-16               43s    3m 46s       3   $0.03
+
+    Gone  ──────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16               41s   19m 18s       6   $0.16
+
+  › heatpipe-kvqmna is up
+    16:19  ● pnpm test packages/web                       shop            9s
+    16:19  ● cargo build --release                        engine         21s
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4    reel         1m 4s
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`three at 80 by 24 1`] = `
+"
+
+
+    46 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up, 2 of 3                            ready in    up for    runs    cost
+  › ●       16:16  kvqmna   c-16               43s    3m 46s       3   $0.03
+    ●       16:19  xhdwtr   c-8           starting       12s       0   $0.00
+
+    Gone  ──────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
+
+  › heatpipe-kvqmna is up
+    16:19  ● pnpm test packages/web                       shop            9s
+    16:19  ● cargo build --release                        engine         21s
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4    reel         1m 4s
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`seven at 80 by 24 1`] = `
+"
+
+
+    50 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up, 2 of 7                            ready in    up for    runs    cost
+  › ●       15:58  wmfrtb   c-32               47s    22m 0s       1   $0.37
+    ●       16:05  bqznsk   g-8                44s    15m 0s       0   $0.06
+
+    Gone  ──────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
+
+  › heatpipe-wmfrtb is up
+    16:19  ● pnpm test --shard 1/2                        shop           52s
+
+
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`none at 80 by 24 1`] = `
+"
+
+
+    44 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Gone                                  ready in    up for    runs    cost
+  › Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16               41s   19m 18s       6   $0.16
+            11:57  scrmvq   c-16               47s   20m 16s       7   $0.17
+            11:42  xgsczf   c-16               51s   11m 19s       1   $0.09
+            11:25  jnrjvc   c-16               37s    14m 9s       7   $0.12
+
+  › heatpipe-hgpgfv went when idle                        7 of 32 GB at most
+    16:07  ✓ pnpm test packages/web                       shop           12s
+    16:07  ✓ tsc --noEmit                                 shop           19s
+    16:06  ✗ tsc --noEmit                                 shop           25s
+    16:06  ✓ tsc --noEmit                                 shop           19s
+    16:05  ✓ tsc --noEmit                                 shop           19s
+             and 9 more
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`one at 97 by 29 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                                     ready in    up for    runs    cost
+  › ●       16:16  kvqmna   c-16  ▄▁▅                           43s    3m 46s       3   $0.03
+
+    Gone  ───────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16  ▄▄▃▁▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16  ▄▃▁▁▁▁▁▁▁▁                    48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16  ▄▃▁▁▁▁▁▃▃▁▁▁▁▁▁▁▁             41s   19m 18s       6   $0.16
+            11:57  scrmvq   c-16  ▄▅▄▄▂▃▁▁▁▁▁▁▁▁▁▁▁▁            47s   20m 16s       7   $0.17
+            11:42  xgsczf   c-16  ▄▂▁▁▁▁▁▁▁▁                    51s   11m 19s       1   $0.09
+            11:25  jnrjvc   c-16  ▄▃▄▂▁▁▁▁▁▁▁▁▁                 37s    14m 9s       7   $0.12
+
+  › heatpipe-kvqmna is up
+    16:19  ● pnpm test packages/web                                        shop            9s
+    16:19  ● cargo build --release                                         engine         21s
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4                     reel         1m 4s
+
+
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`three at 97 by 29 1`] = `
+"
+
+
+    46 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                                     ready in    up for    runs    cost
+  › ●       16:16  kvqmna   c-16  ▄▁▅                           43s    3m 46s       3   $0.03
+    ●       16:19  xhdwtr   c-8   ▄▄                       starting       12s       0   $0.00
+    ●              attic    yours ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅                          1    free
+
+    Gone  ───────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16  ▄▄▃▁▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16  ▄▃▁▁▁▁▁▁▁▁                    48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16  ▄▃▁▁▁▁▁▃▃▁▁▁▁▁▁▁▁             41s   19m 18s       6   $0.16
+            11:57  scrmvq   c-16  ▄▅▄▄▂▃▁▁▁▁▁▁▁▁▁▁▁▁            47s   20m 16s       7   $0.17
+
+  › heatpipe-kvqmna is up
+    16:19  ● pnpm test packages/web                                        shop            9s
+    16:19  ● cargo build --release                                         engine         21s
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4                     reel         1m 4s
+
+
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`seven at 97 by 29 1`] = `
+"
+
+
+    50 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up, 5 of 7                                             ready in    up for    runs    cost
+  › ●       15:58  wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅          47s    22m 0s       1   $0.37
+    ●       16:05  bqznsk   g-8   ▄▁▁▁▁▁▁▁▁▁▁▁▁                 44s    15m 0s       0   $0.06
+    ●       16:09  mjgvcd   c-4   ▄▁▁▁▁▁▁▁▁▁                    39s    11m 0s       0   $0.02
+    ●       16:15  txpdgh   c-48  ▄▁▁▅                          51s     5m 0s       1   $0.13
+    ●       16:16  kvqmna   c-16  ▄▁▅                           43s    3m 46s       3   $0.03
+
+    Gone  ───────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16  ▄▄▃▁▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16  ▄▃▁▁▁▁▁▁▁▁                    48s   11m 28s       2   $0.10
+
+  › heatpipe-wmfrtb is up
+    16:19  ● pnpm test --shard 1/2                                         shop           52s
+
+
+
+
+
+
+
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`none at 97 by 29 1`] = `
+"
+
+
+    44 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Gone                                                   ready in    up for    runs    cost
+  › Today   15:50  hgpgfv   c-16  ▄▂▁▁▁▁▄▂▁▁▁▁▁                 44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16  ▄▁▁▁▁                         48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16  ▄▁▁▂▂▁▁▁▁                     41s   19m 18s       6   $0.16
+            11:57  scrmvq   c-16  ▄▄▃▁▁▁▁▁▁                     47s   20m 16s       7   $0.17
+            11:42  xgsczf   c-16  ▄▁▁▁▁                         51s   11m 19s       1   $0.09
+            11:25  jnrjvc   c-16  ▄▃▁▁▁▁▁                       37s    14m 9s       7   $0.12
+            10:25  hzcgkc   c-16  ▄▂▁▁▁▄▄▄▂▁▁▂▁▂▄▁▂▃▃▂▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  nmwzqm   c-16  ▄▅▁▄▄▅▃▁▁▁▁▁                  49s   24m 50s      10   $0.21
+            22:41  rpxmgj   c-16  ▄▁▁▁▂▁▁▁▁                     39s   20m 17s       3   $0.17
+
+  › heatpipe-hgpgfv went when idle                                         7 of 32 GB at most
+    16:07  ✓ pnpm test packages/web                                        shop           12s
+    16:07  ✓ tsc --noEmit                                                  shop           19s
+    16:06  ✗ tsc --noEmit                                                  shop           25s
+    16:06  ✓ tsc --noEmit                                                  shop           19s
+    16:05  ✓ tsc --noEmit                                                  shop           19s
+    16:05  ✓ pnpm test packages/web                                        shop           13s
+    16:04  ✓ pnpm test packages/web                                        shop           14s
+             and 7 more
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`one at 123 by 38 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle             ready in    up for    runs    cost
+  › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▅                                            43s    3m 46s       3   $0.03
+
+    Gone  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁                          44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▂▁▁▁▁▁▁▁                                      48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▂▁▁▁▁▃▃▁▁▁▁▁▁▁                                41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▃▄▂▂▁▁▁▁▁▁▁▁▁▁                               47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▂▁▁▁▁▁▁▁                                      51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▄▁▁▁▁▁▁▁▁                                    37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▃▃▁▁▁▁▁▁▅▅▄▅▂▁▂▁▁▁▂▁▁▁▃▄▂▁▁▃▃▂▃▃▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▇▆▁▁▃▄▃▅▅▄▂▁▁▁▁▁▁▁▁                           49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▂▁▁▁▁▁▂▂▁▁▁▁▁▁▁                               39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▂▄▂▁▁▁▁▁▁▁                                    37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▅▆▅▂▁▁▁▁▁▁▁                                   52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▂▁▁▁▁▁▁▁                                     39s   12m 21s       2   $0.10
+
+  › heatpipe-kvqmna is up                                          152 cold starts in 30 days
+    16:19  ● pnpm test packages/web       shop            9s
+    16:19  ● cargo build --release        engine         21s           44 s from the saved image
+    16:18  ● ffmpeg -i take-4.mov -prese… reel         1m 4s         ▇▇█▇
+                                                                     ████
+                                                                     ████
+                                                                     █████
+                                                                     █████
+                                                                     █████                 2 min 57 s from plain Ubuntu
+                                                                     █████                                ██▃ ▃▃▃ ▃ ▃
+                                                                     █████                                ███ ███ █ █
+                                                                   30 s    1 min    90 s    2 min             3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`three at 123 by 38 1`] = `
+"
+
+
+    46 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle             ready in    up for    runs    cost
+  › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▅                                            43s    3m 46s       3   $0.03
+    ●       16:19  heatpipe-xhdwtr   c-8   ▄▄                                        starting       12s       0   $0.00
+    ●              attic             yours ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅                          1    free
+
+    Gone  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁                          44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▂▁▁▁▁▁▁▁                                      48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▂▁▁▁▁▃▃▁▁▁▁▁▁▁                                41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▃▄▂▂▁▁▁▁▁▁▁▁▁▁                               47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▂▁▁▁▁▁▁▁                                      51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▄▁▁▁▁▁▁▁▁                                    37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▃▃▁▁▁▁▁▁▅▅▄▅▂▁▂▁▁▁▂▁▁▁▃▄▂▁▁▃▃▂▃▃▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▇▆▁▁▃▄▃▅▅▄▂▁▁▁▁▁▁▁▁                           49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▂▁▁▁▁▁▂▂▁▁▁▁▁▁▁                               39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▂▄▂▁▁▁▁▁▁▁                                    37s   13m 46s       3   $0.11
+
+  › heatpipe-kvqmna is up                                          152 cold starts in 30 days
+    16:19  ● pnpm test packages/web       shop            9s
+    16:19  ● cargo build --release        engine         21s           44 s from the saved image
+    16:18  ● ffmpeg -i take-4.mov -prese… reel         1m 4s         ▇▇█▇
+                                                                     ████
+                                                                     ████
+                                                                     █████
+                                                                     █████
+                                                                     █████                 2 min 57 s from plain Ubuntu
+                                                                     █████                                ██▃ ▃▃▃ ▃ ▃
+                                                                     █████                                ███ ███ █ █
+                                                                   30 s    1 min    90 s    2 min             3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`seven at 123 by 38 1`] = `
+"
+
+
+    50 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle             ready in    up for    runs    cost
+  › ●       15:58  heatpipe-wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅              47s    22m 0s       1   $0.37
+    ●       16:05  heatpipe-bqznsk   g-8   ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                        44s    15m 0s       0   $0.06
+    ●       16:09  heatpipe-mjgvcd   c-4   ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                              39s    11m 0s       0   $0.02
+    ●       16:15  heatpipe-txpdgh   c-48  ▄▁▁▁▁▁▅▅                                       51s     5m 0s       1   $0.13
+    ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▅▅                                         43s    3m 46s       3   $0.03
+    ●       16:19  heatpipe-xhdwtr   c-8   ▄▄                                        starting       12s       0   $0.00
+    ●              attic             yours ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅                          1    free
+
+    Gone  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▅▃▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁                              48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▄▃▁▁▁▁▁▁▁▁▂▃▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁                  41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▅▄▃▃▄▂▁▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁                              51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▃▃▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁                          37s    14m 9s       7   $0.12
+
+  › heatpipe-wmfrtb is up                                          156 cold starts in 30 days
+    16:19  ● pnpm test --shard 1/2        shop           52s
+                                                                       44 s from the saved image
+                                                                     ▆▅█▅
+                                                                     ████
+                                                                     ████
+                                                                     █████
+                                                                     █████
+                                                                     █████                 2 min 57 s from plain Ubuntu
+                                                                     █████                                ▇▇▃ ▃▃▃ ▃ ▃
+                                                                     █████                                ███ ███ █ █
+                                                                   30 s    1 min    90 s    2 min             3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`none at 123 by 38 1`] = `
+"
+
+
+    44 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Gone                                   ▄ starting  ▄ running  ▁ idle             ready in    up for    runs    cost
+  › Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁                          44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▂▁▁▁▁▁▁▁                                      48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▂▁▁▁▁▃▃▁▁▁▁▁▁▁                                41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▃▄▂▂▁▁▁▁▁▁▁▁▁▁                               47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▂▁▁▁▁▁▁▁                                      51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▄▁▁▁▁▁▁▁▁                                    37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▃▃▁▁▁▁▁▁▅▅▄▅▂▁▂▁▁▁▂▁▁▁▃▄▂▁▁▃▃▂▃▃▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▇▆▁▁▃▄▃▅▅▄▂▁▁▁▁▁▁▁▁                           49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▂▁▁▁▁▁▂▂▁▁▁▁▁▁▁                               39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▂▄▂▁▁▁▁▁▁▁                                    37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▅▆▅▂▁▁▁▁▁▁▁                                   52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▂▁▁▁▁▁▁▁                                     39s   12m 21s       2   $0.10
+            15:09  heatpipe-ndvznc   c-16  ▄▂▁▂▆▇▄▁▁▁▁▁▁▁                                 49s    18m 3s       6   $0.15
+            11:35  heatpipe-dhssts   c-16  ▄▄▂▅▄▁▁▁▁▁▃▅▄▅▄▃▄▂▁▁▁▁▁▁▁                   2m 53s   31m 23s      12   $0.26
+            10:57  heatpipe-brdmqp   c-16  ▄▃▁▁▁▁▁▁▂▂▁▁▁▂▃▃▃▁▃▄▃▄▃▁▁▁▁▁▁▁                 43s   38m 23s      21   $0.32
+
+  › heatpipe-hgpgfv went when idle        7 of 32 GB at most       151 cold starts in 30 days
+    16:07  ✓ pnpm test packages/web       shop           12s
+    16:07  ✓ tsc --noEmit                 shop           19s           44 s from the saved image
+    16:06  ✗ tsc --noEmit                 shop           25s         ▇▆█▇
+    16:06  ✓ tsc --noEmit                 shop           19s         ████
+    16:05  ✓ tsc --noEmit                 shop           19s         ████
+    16:05  ✓ pnpm test packages/web       shop           13s         █████
+    16:04  ✓ pnpm test packages/web       shop           14s         █████
+    16:04  ✓ cargo build --release        engine       1m 1s         █████                 2 min 57 s from plain Ubuntu
+    16:03  ✓ pnpm test packages/core      shop           22s         █████                                ██▃ ▃▃▃ ▃ ▃
+    15:53  ✗ tsc --noEmit                 shop           25s         █████                                ███ ███ █ █
+             and 4 more                                            30 s    1 min    90 s    2 min             3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`one at 180 by 50 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle                                                                      ready in    up for    runs    cost
+  › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▁▅▅                                                                                                 43s    3m 46s       3   $0.03
+
+    Gone  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                     44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                  48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▄▄▂▁▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                   41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▅▅▄▃▃▄▄▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▃▃▃▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                             37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▄▂▃▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▆▅▄▄▄▅▆▄▄▁▁▁▂▃▂▁▁▁▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▃▄▄▄▂▁▁▁▁▁▁▁▄▄▃▂▂▃▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▄▆▇█▆▅▂▁▁▁▁▁▄▄▄▄▃▄▅▅▆▅▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▃▃▁▁▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                              37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▄▅▅▆▆▆▅▅▄▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                           52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▅▅▅▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 39s   12m 21s       2   $0.10
+            15:09  heatpipe-ndvznc   c-16  ▄▄▃▂▁▁▁▁▁▅▅▇▇▇▆▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                      49s    18m 3s       6   $0.15
+            11:35  heatpipe-dhssts   c-16  ▄▄▄▄▄▂▂▄▅▅▅▂▁▁▁▁▁▁▁▁▁▁▁▁▂▃▅▅▄▄▄▄▅▅▄▄▃▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                         2m 53s   31m 23s      12   $0.26
+            10:57  heatpipe-brdmqp   c-16  ▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▂▃▃▃▃▃▄▃▃▁▁▃▃▅▅▃▃▂▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                               43s   38m 23s      21   $0.32
+            10:24  heatpipe-bxmsqj   c-16  ▄▄▄▄▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         3m 5s   23m 47s       5   $0.20
+            10:13  heatpipe-rzmbfd   c-16  ▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 41s   12m 19s       3   $0.10
+    Sat  9  23:07  heatpipe-xdpwpg   c-16  ▄▄▁▁▁▁▂▅▆▆▆▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                         48s   16m 10s       2   $0.13
+            22:48  heatpipe-fmbbwk   c-16  ▄▅▅▃▂▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                          44s   15m 54s       2   $0.13
+            22:20  heatpipe-cjrwjg   c-16  ▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                 44s   20m 36s       2   $0.17
+            21:52  heatpipe-xznjkc   c-16  ▄▄▅▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                            50s    23m 3s       3   $0.19
+            21:37  heatpipe-dxbpnd   c-16  ▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   46s   11m 15s       1   $0.09
+            11:18  heatpipe-mpgzsf   c-16  ▄▃▃▁▁▃▃▂▂▁▁▁▁▁▁▁▄▅▃▁▁▂▁▁▂▂▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                        40s   25m 22s       7   $0.21
+            10:35  heatpipe-pmcvnj   c-16  ▄▃▃▂▁▃▃▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▂▃▅▅▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                      40s   34m 41s       9   $0.29
+
+  › heatpipe-kvqmna is up                                                                      152 cold starts in 30 days
+    16:19  ● pnpm test packages/web                                   shop            9s
+    16:19  ● cargo build --release                                    engine         21s             44 s from the saved image
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4                reel         1m 4s           █▅ ▁▃▃
+                                                                                                   ██▆███
+                                                                                                  ███████
+                                                                                                  ███████
+                                                                                                  ███████                                           2 min 57 s from plain Ubuntu
+                                                                                                  ███████                                                     ▆
+                                                                                                  ███████                                                   ▅▅█   ▅ ▅▅   ▅ ▅
+                                                                                                  ███████                                                   ███   █ ██   █ █
+                                                                                               30 s         1 min        90 s          2 min                      3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`three at 180 by 50 1`] = `
+"
+
+
+    46 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle                                                                      ready in    up for    runs    cost
+  › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▁▅▅                                                                                                 43s    3m 46s       3   $0.03
+    ●       16:19  heatpipe-xhdwtr   c-8   ▄▄                                                                                                 starting       12s       0   $0.00
+    ●              attic             yours ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅                          1    free
+
+    Gone  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                     44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                  48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▄▄▂▁▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                   41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▅▅▄▃▃▄▄▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▃▃▃▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                             37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▄▂▃▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▆▅▄▄▄▅▆▄▄▁▁▁▂▃▂▁▁▁▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▃▄▄▄▂▁▁▁▁▁▁▁▄▄▃▂▂▃▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▄▆▇█▆▅▂▁▁▁▁▁▄▄▄▄▃▄▅▅▆▅▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▃▃▁▁▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                              37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▄▅▅▆▆▆▅▅▄▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                           52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▅▅▅▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 39s   12m 21s       2   $0.10
+            15:09  heatpipe-ndvznc   c-16  ▄▄▃▂▁▁▁▁▁▅▅▇▇▇▆▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                      49s    18m 3s       6   $0.15
+            11:35  heatpipe-dhssts   c-16  ▄▄▄▄▄▂▂▄▅▅▅▂▁▁▁▁▁▁▁▁▁▁▁▁▂▃▅▅▄▄▄▄▅▅▄▄▃▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                         2m 53s   31m 23s      12   $0.26
+            10:57  heatpipe-brdmqp   c-16  ▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▂▃▃▃▃▃▄▃▃▁▁▃▃▅▅▃▃▂▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                               43s   38m 23s      21   $0.32
+            10:24  heatpipe-bxmsqj   c-16  ▄▄▄▄▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         3m 5s   23m 47s       5   $0.20
+            10:13  heatpipe-rzmbfd   c-16  ▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 41s   12m 19s       3   $0.10
+    Sat  9  23:07  heatpipe-xdpwpg   c-16  ▄▄▁▁▁▁▂▅▆▆▆▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                         48s   16m 10s       2   $0.13
+            22:48  heatpipe-fmbbwk   c-16  ▄▅▅▃▂▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                          44s   15m 54s       2   $0.13
+            22:20  heatpipe-cjrwjg   c-16  ▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                 44s   20m 36s       2   $0.17
+            21:52  heatpipe-xznjkc   c-16  ▄▄▅▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                            50s    23m 3s       3   $0.19
+            21:37  heatpipe-dxbpnd   c-16  ▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   46s   11m 15s       1   $0.09
+
+  › heatpipe-kvqmna is up                                                                      152 cold starts in 30 days
+    16:19  ● pnpm test packages/web                                   shop            9s
+    16:19  ● cargo build --release                                    engine         21s             44 s from the saved image
+    16:18  ● ffmpeg -i take-4.mov -preset slow out.mp4                reel         1m 4s           █▅ ▁▃▃
+                                                                                                   ██▆███
+                                                                                                  ███████
+                                                                                                  ███████
+                                                                                                  ███████                                           2 min 57 s from plain Ubuntu
+                                                                                                  ███████                                                     ▆
+                                                                                                  ███████                                                   ▅▅█   ▅ ▅▅   ▅ ▅
+                                                                                                  ███████                                                   ███   █ ██   █ █
+                                                                                               30 s         1 min        90 s          2 min                      3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`seven at 180 by 50 1`] = `
+"
+
+
+    50 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Up                                     ▄ starting  ▄ running  ▁ idle                                                                      ready in    up for    runs    cost
+  › ●       15:58  heatpipe-wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅                                                              47s    22m 0s       1   $0.37
+    ●       16:05  heatpipe-bqznsk   g-8   ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                            44s    15m 0s       0   $0.06
+    ●       16:09  heatpipe-mjgvcd   c-4   ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   39s    11m 0s       0   $0.02
+    ●       16:15  heatpipe-txpdgh   c-48  ▄▄▁▁▁▁▁▅▅                                                                                               51s     5m 0s       1   $0.13
+    ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▁▅▅                                                                                                 43s    3m 46s       3   $0.03
+    ●       16:19  heatpipe-xhdwtr   c-8   ▄▄                                                                                                 starting       12s       0   $0.00
+    ●              attic             yours ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅                          1    free
+
+    Gone  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                     44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                  48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▄▄▂▁▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                   41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▅▅▄▃▃▄▄▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▃▃▃▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                             37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▄▂▃▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▆▅▄▄▄▅▆▄▄▁▁▁▂▃▂▁▁▁▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▃▄▄▄▂▁▁▁▁▁▁▁▄▄▃▂▂▃▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▄▆▇█▆▅▂▁▁▁▁▁▄▄▄▄▃▄▅▅▆▅▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▃▃▁▁▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                              37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▄▅▅▆▆▆▅▅▄▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                           52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▅▅▅▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 39s   12m 21s       2   $0.10
+            15:09  heatpipe-ndvznc   c-16  ▄▄▃▂▁▁▁▁▁▅▅▇▇▇▆▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                      49s    18m 3s       6   $0.15
+            11:35  heatpipe-dhssts   c-16  ▄▄▄▄▄▂▂▄▅▅▅▂▁▁▁▁▁▁▁▁▁▁▁▁▂▃▅▅▄▄▄▄▅▅▄▄▃▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                         2m 53s   31m 23s      12   $0.26
+            10:57  heatpipe-brdmqp   c-16  ▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▂▃▃▃▃▃▄▃▃▁▁▃▃▅▅▃▃▂▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                               43s   38m 23s      21   $0.32
+            10:24  heatpipe-bxmsqj   c-16  ▄▄▄▄▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         3m 5s   23m 47s       5   $0.20
+            10:13  heatpipe-rzmbfd   c-16  ▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 41s   12m 19s       3   $0.10
+    Sat  9  23:07  heatpipe-xdpwpg   c-16  ▄▄▁▁▁▁▂▅▆▆▆▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                         48s   16m 10s       2   $0.13
+
+  › heatpipe-wmfrtb is up                                                                      156 cold starts in 30 days
+    16:19  ● pnpm test --shard 1/2                                    shop           52s
+                                                                                                     44 s from the saved image
+                                                                                                   █▄ ▂▂▃
+                                                                                                   ██▇███
+                                                                                                  ▇██████
+                                                                                                  ███████
+                                                                                                  ███████                                           2 min 57 s from plain Ubuntu
+                                                                                                  ███████                                                     ▆
+                                                                                                  ███████                                                   ▅▅█   ▅ ▅▅   ▅ ▅
+                                                                                                  ███████                                                   ███   █ ██   █ █
+                                                                                               30 s         1 min        90 s          2 min                      3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
+
+exports[`none at 180 by 50 1`] = `
+"
+
+
+    44 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   no watcher
+
+    Gone                                   ▄ starting  ▄ running  ▁ idle                                                                      ready in    up for    runs    cost
+  › Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                     44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                  48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▄▄▂▁▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                   41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▅▅▄▃▃▄▄▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▃▃▃▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                             37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▄▂▃▃▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▆▅▄▄▄▅▆▄▄▁▁▁▂▃▂▁▁▁▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▃▄▄▄▂▁▁▁▁▁▁▁▄▄▃▂▂▃▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▄▆▇█▆▅▂▁▁▁▁▁▄▄▄▄▃▄▅▅▆▅▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                  39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▃▃▁▁▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                              37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▄▅▅▆▆▆▅▅▄▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                           52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▅▅▅▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 39s   12m 21s       2   $0.10
+            15:09  heatpipe-ndvznc   c-16  ▄▄▃▂▁▁▁▁▁▅▅▇▇▇▆▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                      49s    18m 3s       6   $0.15
+            11:35  heatpipe-dhssts   c-16  ▄▄▄▄▄▂▂▄▅▅▅▂▁▁▁▁▁▁▁▁▁▁▁▁▂▃▅▅▄▄▄▄▅▅▄▄▃▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                         2m 53s   31m 23s      12   $0.26
+            10:57  heatpipe-brdmqp   c-16  ▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▁▁▁▁▁▁▁▁▁▁▂▃▃▃▃▃▄▃▃▁▁▃▃▅▅▃▃▂▃▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                               43s   38m 23s      21   $0.32
+            10:24  heatpipe-bxmsqj   c-16  ▄▄▄▄▄▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                         3m 5s   23m 47s       5   $0.20
+            10:13  heatpipe-rzmbfd   c-16  ▄▄▄▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                 41s   12m 19s       3   $0.10
+    Sat  9  23:07  heatpipe-xdpwpg   c-16  ▄▄▁▁▁▁▂▅▆▆▆▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                         48s   16m 10s       2   $0.13
+            22:48  heatpipe-fmbbwk   c-16  ▄▅▅▃▂▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                          44s   15m 54s       2   $0.13
+            22:20  heatpipe-cjrwjg   c-16  ▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                 44s   20m 36s       2   $0.17
+            21:52  heatpipe-xznjkc   c-16  ▄▄▅▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                            50s    23m 3s       3   $0.19
+            21:37  heatpipe-dxbpnd   c-16  ▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                                   46s   11m 15s       1   $0.09
+            11:18  heatpipe-mpgzsf   c-16  ▄▃▃▁▁▃▃▂▂▁▁▁▁▁▁▁▄▅▃▁▁▂▁▁▂▂▅▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                        40s   25m 22s       7   $0.21
+            10:35  heatpipe-pmcvnj   c-16  ▄▃▃▂▁▃▃▁▁▁▁▁▁▁▁▁▂▃▃▃▂▁▁▁▂▃▅▅▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                      40s   34m 41s       9   $0.29
+            10:03  heatpipe-rjpvnk   c-16  ▄▁▁▂▂▁▁▁▁▁▁▁▁▁▁▃▃▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                           47s   23m 45s       6   $0.20
+    Fri  8  23:10  heatpipe-vthnfw   c-16  ▄▅▅▅▅▃▁▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                        46s   16m 39s       5   $0.14
+            22:30  heatpipe-hfxvcr   c-16  ▄▄▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▄▄▃▁▁▁▁▂▄▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                   49s    28m 8s       7   $0.23
+
+  › heatpipe-hgpgfv went when idle                                    7 of 32 GB at most       151 cold starts in 30 days
+    16:07  ✓ pnpm test packages/web                                   shop           12s
+    16:07  ✓ tsc --noEmit                                             shop           19s             44 s from the saved image
+    16:06  ✗ tsc --noEmit                                             shop           25s           █▄ ▁▃▃
+    16:06  ✓ tsc --noEmit                                             shop           19s           ██▆███
+    16:05  ✓ tsc --noEmit                                             shop           19s          ███████
+    16:05  ✓ pnpm test packages/web                                   shop           13s          ███████
+    16:04  ✓ pnpm test packages/web                                   shop           14s          ███████                                           2 min 57 s from plain Ubuntu
+    16:04  ✓ cargo build --release                                    engine       1m 1s          ███████                                                     ▆
+    16:03  ✓ pnpm test packages/core                                  shop           22s          ███████                                                   ▅▅█   ▅ ▅▅   ▅ ▅
+    15:53  ✗ tsc --noEmit                                             shop           25s          ███████                                                   ███   █ ██   █ █
+             and 4 more                                                                        30 s         1 min        90 s          2 min                      3 min
+
+    ↑↓ choose a machine   tab next screen   q quit
+"
+`;
