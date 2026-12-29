@@ -89,6 +89,25 @@ has one of the cool colours.
 **The Barely There Rule.** A background is found when looked for and not noticed otherwise. If someone asks what a lighter patch means, it is
 too light.
 
+## Logo
+
+A base with six cores above it: the laptop below, cool, and its work spread over cores that run hot. The files are in `brand/`.
+
+| File                                    | Where                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `mark.svg`                              | alone, in colour, on black or white                                                      |
+| `mark-mono.svg`                         | where there is one colour, as in a desktop's bar. It takes the text's (`currentColor`)   |
+| `favicon.svg`                           | a browser's tab: the mark with a pixel around it, so that its edges fall on pixels at 16 |
+| `logo-on-dark.svg`, `logo-on-light.svg` | with the name                                                                            |
+
+It is drawn on a grid of 14: cores of 4 with 1 between them, a base of 14 by 4. So it is sharpest at 14 pixels and its multiples.
+Beside the name it is as tall as the `h`, and its base stands on the line that the letters stand on. The name is always small letters, in
+JetBrains Mono Bold.
+
+Its colours are its own, a little brighter than the page's so that they hold on white too: `#7440d8` for the base, `#c93172` `#e34a3e` `#d3385e`
+for the lower cores, `#f27429` `#ffce45` `#fa9022` for the upper ones. Where the mark is live, its cores take the colour of the machine's load and
+nothing else about it changes.
+
 ## Typography
 
 The terminal's own font in its own size. Hierarchy comes from weight, from ink, soft and dim, and from place. No large letters made of blocks.

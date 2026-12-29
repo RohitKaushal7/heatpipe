@@ -139,3 +139,10 @@ more, but needs weeks of data, is hard to explain, and only pays off if heatpipe
 unless `waiting_costs` says otherwise, because by money alone the shortest idle time always wins: a cold start costs under a cent. How sure a
 suggestion is comes from mixing the days anew, and since every mix of one day agrees, nothing is suggested with fewer than 7. A bigger machine is
 never suggested, because the record can't say how much faster it would have been.
+
+## D-19: The logo is a base with six cores above it
+
+29 Dec 2026, active. It says what heatpipe does, spreading one laptop's work over many cores, and it fills a square, so it sits level with the icons
+next to it in a desktop's bar and in a browser's tab. A pipe bent into an `h` was the clearest as a letter, but said nothing of the spreading; a laptop, a
+line and four cores said it best, but used half of a square's height. The price: in one colour it looks a little like a keyboard. `DESIGN.md` has the
+rules and `brand/` the files.

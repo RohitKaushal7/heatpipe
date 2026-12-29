@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
+  <title>heatpipe</title>
+  <rect x="0" y="0" width="4" height="4" rx=".7" fill="#f27429"/>
+  <rect x="5" y="0" width="4" height="4" rx=".7" fill="#ffce45"/>
+  <rect x="10" y="0" width="4" height="4" rx=".7" fill="#fa9022"/>
+  <rect x="0" y="5" width="4" height="4" rx=".7" fill="#c93172"/>
+  <rect x="5" y="5" width="4" height="4" rx=".7" fill="#e34a3e"/>
+  <rect x="10" y="5" width="4" height="4" rx=".7" fill="#d3385e"/>
+  <rect y="10" width="14" height="4" rx="1" fill="#7440d8"/>
+</svg>
