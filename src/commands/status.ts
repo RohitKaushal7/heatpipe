@@ -1,5 +1,7 @@
 import type { RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
+import { brokenBase, watcherTrouble } from "../status/needs.ts";
+import { projectName } from "../status/past.ts";
 import { UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 
@@ -8,7 +10,7 @@ const span = (ms: number) => {
   if (minutes < 1) return `${Math.max(0, Math.round(ms / 1000))} s`;
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
-const project = (r: RunRow) => r.project.replace(/-[0-9a-f]{8}$/, "");
+const project = (r: RunRow) => projectName(r.project);
 
 /** Whether a page can be shown here, and somebody is there to see it. */
 function hasRoom(): boolean {
@@ -48,22 +50,18 @@ export function statusText(s: Status, now: number): string {
       lines.push(`  ${m.name}  ${m.size}, for ${span(now - m.madeAt)}, ${m.why}${goes}`);
     }
     if (saved) lines.push(`  ${saved}`);
-    const w = a.watcher;
-    if (w?.ok === false) lines.push(`  ! the watcher doesn't work: ${w.message}`);
+    const trouble = watcherTrouble(a);
+    if (trouble) lines.push(`  ! ${trouble}`);
     else
       lines.push(
-        w
+        a.watcher
           ? "  watcher: on"
           : "  no watcher: a machine that a closed laptop leaves goes when it is back (heatpipe watcher on)",
       );
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);
-  const last = (text: string) => text.trim().split("\n").at(-1)!;
-  for (const b of s.broken)
-    lines.push(
-      `! the base of ${b.project.replace(/-[0-9a-f]{8}$/, "")} can't be built, so an older one or none is used: ${last(b.error)}`,
-    );
+  for (const b of s.broken) lines.push(`! ${brokenBase(b)}`);
   if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
   if (s.kept.length > 0) lines.push("", "held for a look");
   for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${k.command}, ${span(k.for)} ago)`);

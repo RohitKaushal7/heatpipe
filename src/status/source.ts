@@ -3,6 +3,7 @@ import { openDb, type Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { readOutput } from "../laptop/output.ts";
 import { stateRoot } from "../laptop/places.ts";
+import { degrees } from "./laptop.ts";
 
 /** Where the page has everything from. */
 export type Source = {
@@ -11,6 +12,8 @@ export type Source = {
   past(since: number): Past;
   /** The end of what a run printed, or null if that wasn't kept. */
   output(id: string): Promise<string[] | null>;
+  /** How hot the laptop is, if anybody says. */
+  degrees(): number | null;
   leave(): void;
 };
 
@@ -42,6 +45,7 @@ export function fromDaemon(): Source {
     },
     past: (since) => db.past(since),
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),
+    degrees,
     leave() {
       left = true;
       hangUp();

@@ -1,0 +1,165 @@
+import type { Past, RunRow } from "../laptop/db.ts";
+import type { Status } from "../laptop/messages.ts";
+import type { Load, RunLoad, Use } from "../shared/protocol.ts";
+import { needsOf } from "./needs.ts";
+import { projectName, typicalStart, work } from "./past.ts";
+
+// What each screen shows, put together from what the daemon says and what the record has. No drawing in here.
+
+export type MachineNow = {
+  name: string;
+  /** What tells it from the others: the last letters of a name of heatpipe's, or the person's own name for it. */
+  short: string;
+  /** Its size, as the cloud calls it. */
+  kind: string;
+  /** Someone made it themselves. heatpipe never deletes it. */
+  own: boolean;
+  state: "starting" | "up" | "idle" | "building" | "saving" | "leaving" | "away";
+  madeAt: number | null;
+  /** How long such a start usually takes. */
+  about: number | null;
+  goesAt: number | null;
+  /** 0 where nobody knows. */
+  cpus: number;
+  memory: number | null;
+  load: Load | null;
+};
+export type RunNow = {
+  id: string;
+  command: string;
+  project: string;
+  machine: string;
+  /** held: it failed, and its folder is still there for a look. */
+  state: "waits" | "runs" | "held" | "over";
+  /** `way`: it has its machine, and is being sent there. */
+  waitsFor?: "machine" | "base" | "way";
+  /** When it began, or began to wait. */
+  at: number;
+  endedAt: number | null;
+  code: number | null;
+  cpuMs: number | null;
+  ram: number | null;
+  load: RunLoad | null;
+};
+export type NowView = {
+  needs: string[];
+  /** The one that is up longest first, the person's own last. */
+  machines: MachineNow[];
+  /** What runs or waits, the oldest first, then what is over, the newest first. */
+  runs: RunNow[];
+  degrees: number | null;
+  /** Core-ms. */
+  workThisMonth: number;
+  /** When the daemon said this. 0: it hasn't said anything yet. */
+  heardAt: number;
+  /** It is asked every second, not twice a minute. */
+  live: boolean;
+};
+
+export const monthStart = (now: number): number => {
+  const day = new Date(now);
+  return new Date(day.getFullYear(), day.getMonth(), 1).getTime();
+};
+/** "host:mine:box" is a machine somebody made: its account, and the name SSH knows. */
+const ownName = (name: string) => name.split(":").slice(2).join(":") || name;
+export const shortName = (name: string): string =>
+  name.startsWith("host:") ? ownName(name) : name.replace(/^heatpipe-/, "");
+
+/** The last that ended: more than any screen has lines. */
+const OVER = 80;
+/** A machine that was asked for and isn't in the record yet. */
+const NEW = "new";
+
+export function nowView(s: Status | null, p: Past, heardAt: number, degrees: number | null): NowView {
+  const typical = typicalStart(p);
+  const recorded = new Map(p.machines.map((m) => [m.name, m]));
+  const uses = new Map<string, Use["runs"]>();
+  const about = (name: string) => {
+    const from = recorded.get(name)?.from ?? "image";
+    return from === "plain" ? typical.plain : typical.image;
+  };
+  const machines: MachineNow[] = [];
+  const ofAccount = new Map<string, string>();
+
+  for (const a of s?.accounts ?? []) {
+    if ("error" in a) continue;
+    for (const m of a.machines) {
+      const { name, size, madeAt, goesAt, cpus, memory, load, runs, silentFor } = m;
+      const state = {
+        ...{ starting: "starting", saving: "saving", maybe: "leaving" },
+        up: silentFor ? "away" : m.why === "idle" ? "idle" : m.why === "building a base" ? "building" : "up",
+      }[m.state] as MachineNow["state"] | undefined;
+      machines.push({
+        ...{ name, short: shortName(name), kind: size, own: false, state: state ?? "up", madeAt, about: about(name) },
+        ...{ goesAt, cpus: cpus ?? load?.cores.length ?? 0, memory: memory ?? load?.ramOf ?? null },
+        load: silentFor ? null : (load ?? null),
+      });
+      if (runs && !silentFor) uses.set(name, runs);
+      if (m.state === "starting") ofAccount.set(a.account, name);
+    }
+  }
+  if (!s)
+    for (const { name, size, madeAt, readyAt, goneAt, cpus, memory } of p.machines)
+      if (goneAt === null)
+        machines.push({
+          ...{ name, short: shortName(name), kind: size, own: false, state: readyAt ? "up" : "starting", madeAt },
+          ...{ about: about(name), goesAt: null, cpus: cpus ?? 0, memory, load: null },
+        });
+  for (const h of s?.hands ?? []) {
+    const load = (h.up && h.use?.load) || null;
+    machines.push({
+      ...{ name: h.name, short: shortName(h.name), kind: "your own", own: true, state: h.up ? "up" : "away" },
+      ...{ madeAt: null, about: null, goesAt: null, cpus: load?.cores.length ?? 0, memory: load?.ramOf ?? null, load },
+    });
+    if (h.up && h.use) uses.set(h.name, h.use.runs);
+  }
+
+  const runOf = (r: RunRow, state: RunNow["state"]): RunNow => ({
+    ...{ id: r.id, command: r.command, project: projectName(r.project), machine: r.machine, state },
+    ...{ at: r.at, endedAt: r.endedAt, code: r.code, cpuMs: r.cpuMs, ram: r.ram },
+    load: (state === "runs" && uses.get(r.machine)?.find((u) => u.id === r.id)?.load) || null,
+  });
+  const seen = new Map<string, number>();
+  const waiting = (s?.waiting ?? []).map((w): RunNow => {
+    const text = `${w.project} ${w.command}`;
+    const n = seen.get(text) ?? 0;
+    seen.set(text, n + 1);
+    const machine = w.machine ?? ofAccount.get(w.account) ?? NEW;
+    const isUp = w.machine !== null && machines.some((m) => m.name === w.machine && m.state !== "starting");
+    return {
+      ...{ id: `waits ${n} ${text}`, command: w.command, project: projectName(w.project), machine, state: "waits" },
+      ...{ waitsFor: w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
+      ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null },
+    };
+  });
+  const first = waiting.filter((w) => w.machine === NEW).toSorted((a, b) => a.at - b.at)[0];
+  if (first)
+    machines.push({
+      ...{ name: NEW, short: "a new machine", kind: "", own: false, state: "starting", madeAt: first.at },
+      ...{ about: typical.image ?? typical.plain, goesAt: null, cpus: 0, memory: null, load: null },
+    });
+
+  // One that the daemon doesn't speak of, but where something runs all the same.
+  for (const { machine } of s?.running ?? [])
+    if (!machines.some((m) => m.name === machine))
+      machines.push({
+        ...{ name: machine, short: shortName(machine), kind: "", own: machine.startsWith("host:"), state: "away" },
+        ...{ madeAt: null, about: null, goesAt: null, cpus: 0, memory: null, load: null },
+      });
+
+  const running = (s?.running ?? p.runs.filter((r) => r.endedAt === null)).toSorted((a, b) => a.at - b.at);
+  const held = new Set((s?.kept ?? []).map((k) => k.id));
+  const over = p.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!);
+  const from = monthStart(heardAt || Date.now());
+  return {
+    needs: s ? needsOf(s) : [],
+    machines: machines.toSorted((a, b) => Number(a.own) - Number(b.own) || (a.madeAt ?? 0) - (b.madeAt ?? 0)),
+    runs: [
+      ...running.map((r) => runOf(r, "runs")),
+      ...waiting,
+      ...over.slice(0, OVER).map((r) => runOf(r, held.has(r.id) ? "held" : "over")),
+    ],
+    workThisMonth: over.reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0),
+    ...{ degrees, heardAt, live: s?.live === true },
+  };
+}

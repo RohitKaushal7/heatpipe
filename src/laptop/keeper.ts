@@ -62,6 +62,8 @@ export type AccountStatus = {
     /** What its runner says of it, while it answers. */
     load?: Load;
     runs?: Use["runs"];
+    /** How long it hasn't answered, in ms. Then the two above are what it said last. */
+    silentFor?: number;
   }[];
   strays: string[];
   spent: number;
@@ -633,7 +635,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       }
       const strays = listed.names.filter((n) => !known.has(n));
       const machines = all.map((e) => {
-        const use = reached.get(e.name)?.use ?? null;
+        const r = reached.get(e.name);
+        const use = r?.use ?? null;
         const { name, size, madeAt, state, readyAt, cpus, memory } = e;
         let why: string = state;
         if (state === "maybe") why = e.id ? "being deleted" : "may exist: the cloud never answered";
@@ -647,7 +650,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           }
         }
         const { load, runs } = use ?? {};
-        return { ...{ name, size, madeAt, state, why, goesAt }, ...{ readyAt, cpus, memory, load, runs } };
+        return {
+          ...{ name, size, madeAt, state, why, goesAt },
+          ...{ readyAt, cpus, memory, load, runs },
+          silentFor: r?.silentFor || undefined,
+        };
       });
       const needsYou = [
         ...(trouble && all.length > 0

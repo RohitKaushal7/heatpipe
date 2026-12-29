@@ -44,20 +44,30 @@ export const clean = (s: string): string =>
     .replace(/[\s\p{Cc}]+/gu, " ")
     .replace(ODD, "")
     .trim();
-/** Exactly this many cells wide: cut with `…`, or filled up with spaces. */
-export function fit(s: string, width: number): string {
+/** A line that a program printed: its spaces stay, and of one that was written over again and again, as progress is, the last. */
+export function plain(s: string): string {
+  const line = Bun.stripANSI(s.slice(0, 4000)).toWellFormed();
+  const last = line.split("\r").findLast((part) => part.trim()) ?? "";
+  return last.replaceAll("\t", "  ").replace(/\p{Cc}/gu, "").replace(ODD, "").trimEnd(); // biome-ignore format: one after the other
+}
+/** At most this many cells wide, with `…` where it was cut. */
+export function cut(line: string, width: number): string {
   if (width < 1) return "";
-  const line = clean(s.length > 4000 ? s.slice(0, 4000) : s);
-  if (PLAIN.test(line)) return line.length <= width ? line.padEnd(width) : `${line.slice(0, width - 1)}…`;
-  const all = widthOf(line);
-  if (all <= width) return line + " ".repeat(width - all);
-  let [cut, used] = ["", 0];
+  if (PLAIN.test(line)) return line.length <= width ? line : `${line.slice(0, width - 1)}…`;
+  if (widthOf(line) <= width) return line;
+  let [some, used] = ["", 0];
   for (const [char, wide] of letters(line)) {
     if (used + wide > width - 1) break;
-    cut += char;
+    some += char;
     used += wide;
   }
-  return `${cut}…${" ".repeat(width - 1 - used)}`;
+  return `${some}…`;
+}
+/** Exactly this many cells wide, cleaned: cut, or filled up with spaces. */
+export function fit(s: string, width: number): string {
+  if (width < 1) return "";
+  const line = cut(clean(s.length > 4000 ? s.slice(0, 4000) : s), width);
+  return line + " ".repeat(width - widthOf(line));
 }
 
 const BARS = " ▁▂▃▄▅▆▇█";

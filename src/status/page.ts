@@ -1,25 +1,15 @@
 import { createCliRenderer, FrameBufferRenderable, RGBA } from "@opentui/core";
-import type { Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { C } from "./colors.ts";
-import { drawFrame, drawKeys, EDGE } from "./frame.ts";
+import { type Drawer, makeDrawer, type Shown } from "./draw.ts";
+import { EDGE } from "./frame.ts";
 import { dayStarts } from "./past.ts";
-import { type Cells, makeSheet, type Sheet } from "./sheet.ts";
+import { type Cells, makeSheet } from "./sheet.ts";
 import { fromDaemon, type Source } from "./source.ts";
-import { firstView, type Key, press, type Spot, type View } from "./view.ts";
+import { firstView, type Key, press, type Spot } from "./view.ts";
+import { monthStart } from "./views.ts";
 
 // The only file that knows OpenTUI: it asks, draws, listens and leaves. What a screen looks like is in the others.
-
-/** Everything a screen is drawn from. */
-export type Shown = {
-  /** What the daemon said last, and when. */
-  status: Status | null;
-  heardAt: number;
-  /** Why it says nothing, if it doesn't. */
-  trouble: string | null;
-  past: Past;
-};
-export type Draw = (s: Sheet, v: View, x: Shown, now: number) => Spot[];
 
 /** The least a screen needs. */
 export const LEAST = { cols: 80, rows: 24 };
@@ -31,17 +21,10 @@ const ASK = 1000;
 const ASK_SELDOM = 30_000;
 const READ = 10_000;
 
-const draw: Draw = (s, v, x, now) => {
-  const accounts = (x.status?.accounts ?? []).filter((a) => "spent" in a);
-  const spots = drawFrame(s, v, accounts, now);
-  drawKeys(s, [["q", "quit"]]);
-  return spots;
-};
-
 /** Shows the page until the person leaves it. Gives the exit code. */
-export async function openPage(o: { source?: Source; draw?: Draw } = {}): Promise<number> {
+export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Promise<number> {
   const source = o.source ?? fromDaemon();
-  const drawAll = o.draw ?? draw;
+  const drawer = o.drawer ?? makeDrawer();
   const renderer = await createCliRenderer({
     ...{ exitOnCtrlC: false, exitSignals: [], consoleMode: "disabled", openConsoleOnError: false },
     ...{ useMouse: true, enableMouseMovement: true, backgroundColor: C.page },
@@ -56,8 +39,9 @@ export async function openPage(o: { source?: Source; draw?: Draw } = {}): Promis
   let sheet: Cells = makeSheet(size().width, size().height);
   let spots: Spot[] = [];
   let view = firstView(Date.now());
-  const since = () => dayStarts(Date.now(), 30)[0]!;
-  const shown: Shown = { status: null, heardAt: 0, trouble: null, past: source.past(since()) };
+  /** The last 30 days, and all of this month. */
+  const read = () => source.past(Math.min(dayStarts(Date.now(), 30)[0]!, monthStart(Date.now())));
+  const shown: Shown = { status: null, heardAt: 0, past: read(), degrees: source.degrees(), output: null };
 
   /** Gives the terminal back, however this ends. */
   const leave = (how: number | Error) => {
@@ -93,7 +77,7 @@ export async function openPage(o: { source?: Source; draw?: Draw } = {}): Promis
       sheet.clear();
       if (sheet.width < LEAST.cols || sheet.height < LEAST.rows)
         sheet.text(`This page needs a window of ${LEAST.cols} by ${LEAST.rows}.`, EDGE, 1, C.soft);
-      else spots = drawAll(sheet, view, shown, now);
+      else spots = drawer.draw(sheet, view, shown, now);
       const { frameBuffer } = canvas;
       frameBuffer.clear(ink(C.page));
       sheet.pieces((s, x, y, cell) => {
@@ -105,34 +89,44 @@ export async function openPage(o: { source?: Source; draw?: Draw } = {}): Promis
       leave(e as Error);
       return;
     }
-    clock = setTimeout(drawNow, isMoving(now) ? MOVING : STILL);
+    clock = setTimeout(drawNow, drawer.isMoving(view, shown, now) ? MOVING : STILL);
   }
-  /** Whether there is more to see in the next moment. */
-  const isMoving = (now: number) => now - view.openedAt < 1000;
 
+  /** What the chosen run has printed, if that is to be seen. */
+  async function readOutput(): Promise<void> {
+    const { run } = view;
+    if (run && view.open) shown.output = { run, lines: await source.output(run).catch(() => null) };
+  }
   async function goOnAsking(): Promise<void> {
     while (!left) {
       const start = performance.now();
       try {
         const status = await source.status();
-        const ended = (s: Status | null) => s?.last.find((r) => r.endedAt !== null)?.id;
-        if (ended(status) !== ended(shown.status)) shown.past = source.past(since());
-        Object.assign(shown, { status, heardAt: Date.now(), trouble: null });
-      } catch (e) {
-        shown.trouble = (e as Error).message;
-      }
-      const pause = shown.status && !shown.status.live && !shown.trouble ? ASK_SELDOM : ASK;
+        // (one that isn't among those that run any more is among those that are over, or it would be nowhere)
+        const going = (s: Status | null) => s?.running.map((r) => r.id).join() ?? "";
+        if (going(status) !== going(shown.status)) shown.past = read();
+        Object.assign(shown, { status, heardAt: Date.now() });
+      } catch {} // (the page says since when it has heard nothing)
+      shown.degrees = source.degrees();
+      await readOutput();
+      const isFresh = Date.now() - shown.heardAt < ASK;
+      const pause = isFresh && !shown.status?.live ? ASK_SELDOM : ASK;
       await Bun.sleep(Math.max(100, start + pause - performance.now()));
     }
   }
   async function goOnReading(): Promise<void> {
-    for (; !left; await Bun.sleep(READ)) shown.past = source.past(since());
+    while (!left) {
+      await Bun.sleep(READ);
+      if (!left) shown.past = read();
+    }
   }
 
   function on(k: Key): void {
+    const before = view;
     const got = press(view, k, spots, Date.now());
     view = got.view;
     if (got.act && "quit" in got.act) leave(0);
+    else if (view.open && (view.run !== before.run || !before.open)) void readOutput().then(drawNow);
     else drawNow();
   }
   renderer.keyInput.on("keypress", (k) => {

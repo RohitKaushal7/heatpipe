@@ -1,0 +1,531 @@
+import { C, faded, heat } from "./colors.ts";
+import { drawKeys, EDGE } from "./frame.ts";
+import { about } from "./past.ts";
+import { bar, clean, cut, fit, plain, type Sheet, spell, widthOf } from "./sheet.ts";
+import type { Spot, View } from "./view.ts";
+import type { MachineNow, NowView, RunNow } from "./views.ts";
+
+// The laptop, a line to each machine, and what runs on them. A machine heads a group and its commands hang from it; the last
+// minutes have one axis for the whole screen, so what is above one another happened together.
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const GB = 2 ** 30;
+/** What the axis shows, and the steps a machine tells it in. */
+const WINDOW = 150 * SECOND;
+const STEP = 5 * SECOND;
+
+/** Where the wire leaves the laptop and where it forks, where the groups hang, and where they begin. */
+const [OUT, FORK, SPINE, LEFT] = [16, 21, 26, 28];
+/** The widest a machine's cores get. */
+const BLOCK = 24;
+const FINISHED = 5;
+/** A daemon that is asked every second and hasn't answered for this long, or one that is asked twice a minute. */
+const isLate = (n: NowView, now: number) => n.heardAt === 0 || now - n.heardAt > (n.live ? 5 * SECOND : 35 * SECOND);
+
+type Shape = { head: 1 | 3; gap: number };
+/** What can be given up for want of room, one after the other: the space between machines, then their graphs. */
+const SHAPES: Shape[] = [
+  { head: 3, gap: 2 },
+  { head: 3, gap: 1 },
+  { head: 1, gap: 1 },
+  { head: 1, gap: 0 },
+];
+type Group = { machine: MachineNow; runs: RunNow[]; more: number };
+type Columns = { x: number; end: number; right: number; isWide: boolean; hasRam: boolean };
+/** The axis from `x` to `end`, and the numbers after it. Too narrow for an axis, the numbers alone say it. */
+function columns(s: Sheet, head: 1 | 3): Columns {
+  const hasRam = s.width >= 90;
+  const right = s.width - EDGE;
+  const end = right - (hasRam ? 28 : 19);
+  const more = Math.min(40, Math.max(0, Math.floor((s.width - 123) * 0.6)));
+  const x = (head === 3 ? 65 : 72) + more;
+  return { ...{ end, right, hasRam }, isWide: end - x >= 14, x: end - x >= 14 ? x : end };
+}
+
+/** Which shape leaves room for the finished ones, and how many of its commands each machine can show. */
+function arrange(n: NowView, top: number, foot: number): { shape: Shape; groups: Group[]; left: number } {
+  const all = n.machines.map((machine) => ({
+    machine,
+    runs: n.runs.filter((r) => r.machine === machine.name && (r.state === "runs" || r.state === "waits")),
+  }));
+  const heads = ({ head, gap }: Shape, k = all.length) => Math.max(0, k * (head + gap) - gap);
+  const some = all.reduce((sum, g) => sum + Math.min(8, g.runs.length), 0);
+  // (a blank line, a title, and the finished ones)
+  const good = SHAPES.find((shape) => top + heads(shape) + some + 2 + FINISHED <= foot);
+  const shape = good ?? SHAPES.at(-1)!;
+  const room = foot - top - 2 - (good ? FINISHED : 1);
+  const machines = Math.min(all.length, heads(shape) <= room ? all.length : Math.max(1, room - 1));
+  const shown = all.slice(0, machines);
+  const lines = room - heads(shape, machines) - (machines < all.length ? 1 : 0);
+  let most = Math.max(0, ...shown.map((g) => g.runs.length));
+  const taken = () => shown.reduce((sum, g) => sum + Math.min(most, g.runs.length), 0);
+  while (most > 0 && taken() > lines) most--;
+  const groups = shown.map(({ machine, runs }): Group => {
+    // (the last line says how many there are more)
+    const fits = runs.length <= most ? runs.length : Math.max(0, most - 1);
+    return { machine, runs: runs.slice(0, fits), more: runs.length - fits };
+  });
+  return { shape, groups, left: all.length - machines };
+}
+
+const hash = (n: number) => {
+  const s = Math.sin(n * 127.1) * 43758.5453;
+  return s - Math.floor(s);
+};
+/** Something that goes up and down, the same each time for the same x. */
+function noise(x: number, seed: number): number {
+  const [i, f] = [Math.floor(x), x - Math.floor(x)];
+  const u = f * f * (3 - 2 * f);
+  return hash(i + seed * 57.3) * (1 - u) + hash(i + 1 + seed * 57.3) * u;
+}
+/** How bright a spot of the wire is, so far from the laptop: the more its machine does, the more goes through, and a run that is
+ * sent goes along it as a bright spot, in 0.9 s. */
+function light(far: number, share: number, sent: number[], now: number): number {
+  const t = (now % (100 * MINUTE)) / SECOND;
+  let v = share > 0.01 ? 0.2 + 0.68 * Math.min(1, 0.25 + share) * noise(far * 0.42 - t * 7, 2) ** 1.5 : 0;
+  for (const at of sent) v = Math.max(v, 0.95 * Math.exp(-(((far - ((now - at) / SECOND) * 26) / 1.6) ** 2)));
+  return v;
+}
+
+const used = (m: MachineNow) => m.load?.cores.reduce((a, b) => a + b, 0) ?? 0;
+const share = (m: MachineNow) => (m.load && m.cpus > 0 ? used(m) / m.cpus : 0);
+const gigabytes = (bytes: number) => Math.round(bytes / GB);
+
+export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, now: number): Spot[] {
+  const isOld = isLate(n, now);
+  const spots: Spot[] = [];
+  const foot = s.height - 3;
+  const top = drawLead(s, n, isOld, now);
+  const { shape, groups, left } = arrange(n, top, foot);
+  const c = columns(s, shape.head);
+  const chosen = n.runs.find((r) => r.id === v.run) ?? null;
+  const lit = chosen?.state === "runs" ? chosen : null;
+  const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0 };
+  pen.biggest = Math.max(1, ...groups.map((g) => g.machine.cpus));
+
+  if (c.isWide && groups.length > 0) {
+    s.right("now", c.end, top - 1, C.dim);
+    s.text("1 min", spotOf(c, MINUTE), top - 1, C.dim);
+    s.text("2 min", spotOf(c, 2 * MINUTE), top - 1, C.dim);
+  }
+  const heads: number[] = [];
+  let y = top;
+  for (const [i, g] of groups.entries()) {
+    heads.push(y);
+    const rows = g.runs.length + (g.more > 0 ? 1 : 0);
+    const last = y + shape.head + rows - 1;
+    if (shape.head === 3) drawMachine(pen, g.machine, y);
+    else drawLine(pen, g.machine, y);
+    for (const [k, r] of g.runs.entries()) drawRun(pen, r, g.machine, y + shape.head + k, LEFT);
+    if (g.more > 0) s.text(`and ${g.more} more`, LEFT + 2, last, C.dim);
+    for (let q = y + 1; q <= last; q++)
+      if (!g.runs.some((r, k) => r.id === pen.chosen && y + shape.head + k === q))
+        s.text(q === last ? "╰" : "│", SPINE, q, C.spine);
+    y = last + 1;
+    if (i < groups.length - 1) for (const end = y + shape.gap; y < end; y++) drawMarks(pen, y, c.x);
+  }
+  if (left > 0) s.text(`and ${left} more ${left === 1 ? "machine" : "machines"}`, LEFT, y++, C.dim);
+  if (groups.length === 0) y = drawNothing(s, n, top);
+
+  const under = drawLaptop(pen, n, groups, heads, { top, foot, below: y });
+  drawBelow(pen, n, { v, output, chosen, y: Math.max(y + 1, under + 1), foot });
+  drawFoot(s, v, n);
+  return spots;
+}
+
+type Pen = {
+  s: Sheet;
+  c: Columns;
+  now: number;
+  isOld: boolean;
+  /** The chosen run, if it runs: its cores keep their heat, and everything else steps back. */
+  lit: RunNow | null;
+  chosen: string | null;
+  spots: Spot[];
+  /** The cores of the largest machine. */
+  biggest: number;
+};
+
+/** What runs where, and what needs the person. Gives the line the machines begin at. */
+function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
+  const running = n.runs.filter((r) => r.state === "runs");
+  const waiting = n.runs.filter((r) => r.state === "waits").length;
+  const on = new Set(running.map((r) => r.machine)).size;
+  const count = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+  const lead =
+    running.length > 0
+      ? `${count(running.length, "run")} on ${count(on, "machine")}`
+      : waiting > 0
+        ? `${count(waiting, "command")} ${waiting === 1 ? "waits" : "wait"}`
+        : "Nothing runs";
+  s.text(lead, EDGE, 3, C.ink, { bold: true });
+  const starting = n.machines.filter((m) => m.state === "starting").length;
+  const more = starting > 0 ? (on > 0 ? `${starting} more starting` : `${count(starting, "machine")} starting`) : "";
+  const said = isOld ? `asking the daemon${n.heardAt > 0 ? " again" : ""}` : more;
+  s.text(said, EDGE + lead.length + 3, 3, C.cold);
+
+  if (n.needs.length === 0) return 6;
+  const room = s.height >= 38 ? 6 : s.height >= 29 ? 4 : 2;
+  const shown = n.needs.length <= room ? n.needs : n.needs.slice(0, room - 1);
+  const wide = s.width - 2 * EDGE - 2;
+  for (const [i, text] of shown.entries()) {
+    s.text("!", EDGE, 5 + i, C.bad, { bold: true });
+    s.text(cut(clean(text), wide), EDGE + 2, 5 + i, C.bad);
+  }
+  const rest = n.needs.length - shown.length;
+  if (rest > 0) s.text(`and ${rest} more: heatpipe status | cat`, EDGE + 2, 5 + shown.length, C.bad);
+  return 5 + shown.length + (rest > 0 ? 1 : 0) + 2;
+}
+
+/** Where on the axis something is that was so long ago. */
+const spotOf = (c: Columns, ago: number) => c.end - 1 - Math.round((ago / WINDOW) * (c.end - c.x));
+/** The minutes, as thin lines down the whole screen, from x on. */
+function drawMarks({ s, c }: Pen, y: number, from: number, isFree: (x: number) => boolean = () => true): void {
+  if (!c.isWide) return;
+  for (const ago of [MINUTE, 2 * MINUTE]) {
+    const x = spotOf(c, ago);
+    if (x >= from && isFree(x)) s.text("▏", x, y, C.hairline);
+  }
+}
+/** The last minutes in one line: how much of the whole, from 0 to 1, for each step back. */
+function drawStrip(pen: Pen, y: number, at: (steps: number) => number | undefined, tint: (v: number) => string): void {
+  const { s, c } = pen;
+  if (!c.isWide) return;
+  const taken = new Set<number>();
+  for (let x = c.x; x < c.end; x++) {
+    const ago = ((c.end - 1 - x) / (c.end - c.x)) * WINDOW;
+    const v = at(Math.floor(ago / STEP)) ?? 0;
+    if (v < 0.004) continue;
+    s.text(bar(Math.min(1, v)), x, y, tint(v));
+    taken.add(x);
+  }
+  drawMarks(pen, y, c.x, (x) => !taken.has(x));
+}
+
+function stateOf(m: MachineNow, isBusy: boolean, now: number): [text: string, short: string, color: string] {
+  const up = m.madeAt === null ? 0 : now - m.madeAt;
+  switch (m.state) {
+    case "starting":
+      return [`starting, ${spell(up)}${m.about ? ` of about ${about(m.about)}` : ""}`, "starting", C.cold];
+    case "saving":
+      return ["being saved for the next one", "saving", C.soft];
+    case "leaving":
+      return ["being deleted", "leaving", C.soft];
+    case "building":
+      return ["building a base", "builds", C.soft];
+    case "away":
+      return m.own ? ["can't be reached", "away", C.bad] : ["doesn't answer", "silent", C.bad];
+    case "idle":
+      return [`idle, goes in ${spell((m.goesAt ?? now) - now)}`, "idle", C.soft];
+    default:
+      return m.own ? [isBusy ? "in use" : "free", "yours", C.soft] : [`up ${spell(up)}`, spell(up, true), C.soft];
+  }
+}
+
+/** How hot some of a machine's cores are, from `from` up to `to`. Null: nobody knows. */
+function heatOf(pen: Pen, m: MachineNow, from: number, to: number): string {
+  if (!m.load) return C.hairline;
+  const { lit, isOld } = pen;
+  const its = m.load.cores.slice(from, Math.max(from + 1, Math.ceil(to)));
+  const load = its.length > 0 ? its.reduce((a, b) => a + b, 0) / its.length : 0;
+  const isIts =
+    lit?.machine === m.name && (!lit.load?.on.length || its.some((_, i) => lit.load!.on.includes(from + i)));
+  const v = 0.13 + 0.76 * load;
+  return heat(isOld || (lit && !isIts) ? faded(v) : v);
+}
+
+/** With its cores in two lines, and the last minutes beside them. */
+function drawMachine(pen: Pen, m: MachineNow, y: number): void {
+  const { s, c, lit, isOld, now, spots } = pen;
+  const isBack = lit !== null && lit.machine !== m.name;
+  const name = cut(s.width >= 90 && m.name.startsWith("heatpipe-") ? m.name : m.short, 24);
+  const [text, , color] = stateOf(m, share(m) > 0.02, now);
+  let x = LEFT;
+  const put = (what: string, fg: string, bold = false) => {
+    const shown = cut(what, c.right - x);
+    s.text(shown, x, y, fg, { bold });
+    x += widthOf(shown) + 2;
+  };
+  put(name, isBack ? C.soft : C.ink, true);
+  if (m.kind) put(m.kind, C.dim);
+  put(text, color);
+  drawMarks(pen, y, x - 1);
+
+  const lines = 2;
+  const widest = Math.ceil(pen.biggest / lines);
+  const pitch = widest * 3 <= BLOCK ? 3 : widest * 2 <= BLOCK ? 2 : 1;
+  const per = Math.ceil(m.cpus / lines);
+  const cells = m.cpus > 0 ? Math.max(1, Math.round(per * Math.min(1, BLOCK / pitch / widest))) : 0;
+  for (let line = 0; line < lines; line++)
+    for (let i = 0; i < cells; i++) {
+      const at = (cell: number) => (cell / (cells * lines)) * m.cpus;
+      const from = Math.floor(at(line * cells + i));
+      if (from >= m.cpus) continue;
+      const wide = Math.max(1, pitch - 1);
+      // (a thin gap at its foot, so that nothing beneath touches it)
+      const bg = heatOf(pen, m, from, at(line * cells + i + 1));
+      s.text("▂".repeat(wide), LEFT + i * pitch, y + 1 + line, C.page, { bg });
+      spots.push({ x: LEFT + i * pitch, y: y + 1 + line, w: wide, h: 1, is: { core: [m.name, from] } });
+    }
+
+  if (m.state === "starting") {
+    if (c.isWide && m.about && m.madeAt !== null) {
+      const done = Math.round(Math.min(1, (now - m.madeAt) / m.about) * (c.end - c.x));
+      s.text("━".repeat(done), c.x, y + 1, C.cold);
+      s.text("━".repeat(c.end - c.x - done), c.x + done, y + 1, C.hairline);
+    } else drawMarks(pen, y + 1, c.x);
+    drawMarks(pen, y + 2, c.x);
+    return;
+  }
+  if (!m.load) {
+    drawMarks(pen, y + 1, c.x);
+    drawMarks(pen, y + 2, c.x);
+    if (m.cpus > 0) s.text(`${m.cpus} cores`, c.end + 2, y + 1, C.dim);
+    if (m.memory) s.text(`${gigabytes(m.memory)} GB`, c.end + 2, y + 2, C.dim);
+    return;
+  }
+  const { recent, ram, ramOf } = m.load;
+  const memory = m.memory ?? ramOf;
+  if (c.isWide) {
+    s.text("cpu", c.x - 4, y + 1, C.dim);
+    s.text("ram", c.x - 4, y + 2, C.dim);
+  }
+  const at = (steps: number) => recent[recent.length - 1 - steps];
+  const step = (v: number) => heat(isBack || isOld ? faded(v) : 0.24 + 0.68 * v);
+  drawStrip(pen, y + 1, (k) => (at(k) ? Math.max(0.01, at(k)![0] / m.cpus) : undefined), step);
+  drawStrip(
+    pen,
+    y + 2,
+    (k) => at(k) && at(k)![1] / memory,
+    (v) => (v > 0.9 ? C.bad : isBack || isOld ? C.spine : C.memory),
+  );
+  const ink = isBack || isOld ? C.dim : C.ink;
+  s.text(`${Math.round(used(m))} of ${m.cpus} cores`, c.end + 2, y + 1, ink, { bold: true });
+  const isFull = ram / memory > 0.9;
+  s.text(`${gigabytes(ram)} of ${gigabytes(memory)} GB`, c.end + 2, y + 2, isFull ? C.bad : ink, { bold: true });
+}
+
+/** In one line, all machines on one scale. */
+function drawLine(pen: Pen, m: MachineNow, y: number): void {
+  const { s, c, lit, isOld, now, spots } = pen;
+  const isBack = lit !== null && lit.machine !== m.name;
+  const at = LEFT + (s.width >= 90 ? 15 : 8);
+  const isPlain = m.own || !m.kind || s.width < 90;
+  const name = cut(m.short, isPlain ? at - LEFT - 1 : 8);
+  s.text(name, LEFT, y, isBack ? C.soft : C.ink, { bold: true });
+  if (!isPlain) s.text(cut(m.kind, at - 1 - LEFT - widthOf(name) - 1), LEFT + widthOf(name) + 1, y, C.dim);
+  const each = Math.max(2, pen.biggest / Math.min(BLOCK, c.x - 1 - at)); // (cores to a letter)
+  const cells = m.cpus > 0 ? Math.max(1, Math.round(m.cpus / each)) : 0;
+  for (let i = 0; i < cells; i++) {
+    const [from, middle, to] = [Math.floor(i * each), Math.floor((i + 0.5) * each), (i + 1) * each];
+    const second = middle < m.cpus ? heatOf(pen, m, middle, to) : C.page;
+    s.text("▌", at + i, y, heatOf(pen, m, from, middle), { bg: second });
+    spots.push({ x: at + i, y, w: 1, h: 1, is: { core: [m.name, from] } });
+  }
+  const [, state, color] = stateOf(m, share(m) > 0.02, now);
+  s.right(state, c.right, y, color);
+  if (!m.load) {
+    drawMarks(pen, y, c.x);
+    return;
+  }
+  const { recent, ram, ramOf } = m.load;
+  const memory = m.memory ?? ramOf;
+  const step = (v: number) => heat(isBack || isOld ? faded(v) : 0.24 + 0.68 * v);
+  drawStrip(pen, y, (k) => (recent.at(-1 - k) ? Math.max(0.01, recent.at(-1 - k)![0] / m.cpus) : undefined), step);
+  const ink = isBack || isOld ? C.dim : C.ink;
+  s.right(`${Math.round(used(m))} of ${m.cpus}`, c.end + (c.hasRam ? 11 : 10), y, ink);
+  const text = `${gigabytes(ram)}/${gigabytes(memory)}`;
+  if (c.hasRam) s.right(text.length > 5 ? text : `${text} GB`, c.end + 20, y, ram / memory > 0.9 ? C.bad : C.memory);
+}
+
+/** A command that runs or waits under its machine, or one that is over, from the left edge. */
+function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: number): void {
+  const { s, c, lit, isOld, now } = pen;
+  const isOn = r.id === pen.chosen;
+  const isOver = r.state === "over" || r.state === "held";
+  if (isOn) {
+    s.ground(from, y, c.right - from, 1, C.chosen);
+    s.text("›", from - 2, y, heat(0.72), { bold: true });
+  }
+  const failed = isOver && r.code !== null && r.code !== 0;
+  const [mark, color] =
+    r.state === "waits"
+      ? ["◌", C.cold]
+      : r.state === "runs"
+        ? ["●", heat(isOld ? faded(0.6) : 0.62 + 0.2 * Math.sin(now / 250))]
+        : failed
+          ? ["✗", C.bad]
+          : r.code === null
+            ? ["·", C.dim]
+            : ["✓", C.good];
+  s.text(mark, from, y, color);
+  const dim = isOn ? C.soft : C.dim; // (dim is hard to read on the ground of what is chosen)
+
+  // From the right: what it uses, and for how long.
+  const waits = { machine: "waits for the machine", base: "waits for the packages", way: "on its way" }[
+    r.waitsFor ?? "way"
+  ];
+  let end = c.isWide ? c.x - 2 : c.end - 1;
+  if (r.state === "waits") {
+    if (c.isWide) {
+      s.text(waits, c.x, y, C.cold);
+      s.right(spell(now - r.at, true), c.right, y, C.cold);
+    } else {
+      s.right(waits, c.right, y, C.cold);
+      end = Math.min(end, c.right - waits.length - 1);
+    }
+  } else {
+    const took = (r.endedAt ?? now) - r.at;
+    const cores = r.load?.cores ?? (r.cpuMs !== null && took > 0 ? r.cpuMs / took : null);
+    const ram = r.load?.ram ?? r.ram;
+    const said = failed
+      ? `exit ${r.code}`
+      : isOver && r.code === null
+        ? "stopped"
+        : cores === null
+          ? ""
+          : `${cores.toFixed(1)} cores`;
+    const ink = failed ? C.bad : isOver || isOld ? C.soft : heat(0.5 + 0.35 * Math.min(1, (cores ?? 0) / 8));
+    s.right(said, c.end + (c.hasRam ? 11 : 10), y, ink);
+    if (c.hasRam && ram !== null) s.right(`${(ram / GB).toFixed(1)} GB`, c.end + 20, y, C.memory);
+    s.right(spell(took, true), c.right, y, isOver && !isOn ? C.soft : C.ink);
+    if (isOver && c.isWide) {
+      const text = r.state === "held" ? "held for a look" : `${about(now - r.endedAt!)} ago`;
+      s.text(text, c.x, y, r.state === "held" ? C.ink : dim);
+    } else if (!isOver) {
+      const { recent = [] } = r.load ?? {};
+      const of = (k: number) =>
+        recent.at(-1 - k) ? Math.sqrt(recent.at(-1 - k)! / Math.max(1, m?.cpus ?? 1)) : undefined;
+      drawStrip(pen, y, of, (v) => heat(isOld ? faded(v) : lit && !isOn ? 0.16 + 0.2 * v : 0.3 + 0.6 * v));
+    }
+  }
+  // From the left: the command, as much of it as there is room for, and its project.
+  const start = from + 2;
+  const ink = isOver && !isOn ? C.soft : C.ink;
+  if (isOver) {
+    s.text(fit(r.command, end - 22 - start), start, y, ink);
+    s.text(fit(r.project, 9), end - 21, y, dim);
+    s.text(
+      fit(`on ${m?.short ?? r.machine.replace(/^heatpipe-/, "").replace(/^host:[^:]*:/, "")}`, 11),
+      end - 11,
+      y,
+      dim,
+    );
+  } else {
+    const hasProject = end - start >= 30;
+    s.text(fit(r.command, end - start - (hasProject ? 11 : 0)), start, y, ink);
+    if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
+  }
+  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: { run: r.id } });
+}
+
+/** No machine is up. Gives the line after what it says. */
+function drawNothing(s: Sheet, n: NowView, y: number): number {
+  const isNew = n.runs.length === 0;
+  s.text(isNew ? "Nothing has run yet" : "No machine is up", LEFT, y, C.ink, { bold: true });
+  s.text(isNew ? "heatpipe run -- pnpm test" : "The next heavy command makes one.", LEFT, y + 1, C.soft);
+  return y + 2;
+}
+
+const ends = { one: "━", first: "┏", last: "┗", between: "┣", past: "┃" };
+/** The laptop, and the wire that forks to each machine. Gives the line after the last thing it wrote. */
+function drawLaptop(
+  pen: Pen,
+  n: NowView,
+  groups: Group[],
+  heads: number[],
+  at: { top: number; foot: number; below: number },
+): number {
+  const { s, now, isOld } = pen;
+  const mid = heads[Math.floor((heads.length - 1) / 2)] ?? at.top;
+  const lines = ["╭─────────╮", "│         │", "╰─────────╯"];
+  for (const [i, line] of lines.entries()) s.text(line, 5, mid - 1 + i, C.dim);
+  s.text("▔".repeat(13), 4, mid + 2, C.dim);
+  if (n.degrees !== null) s.text(`${n.degrees}°`, n.degrees > 99 ? 8 : 9, mid, C.ink, { bold: true });
+  s.text("this laptop", 5, mid + 3, C.soft);
+  let end = mid + 4;
+  // What it was spared, if that costs the finished ones no line they need.
+  if (n.workThisMonth > MINUTE && (mid + 8 <= at.below || at.foot - (mid + 9) > FINISHED)) {
+    const hours = n.workThisMonth / 60 / MINUTE;
+    const much = hours >= 10 ? `${Math.round(hours)} h` : hours >= 1 ? `${hours.toFixed(1)} h` : about(n.workThisMonth);
+    s.text(`${much} of work`, 5, mid + 5, C.soft);
+    s.text("moved off it", 5, mid + 6, C.dim);
+    s.text("this month", 5, mid + 7, C.dim);
+    end = mid + 8;
+  }
+
+  const machines = groups.map((g) => g.machine);
+  const sent = (list: MachineNow[]) =>
+    n.runs
+      .filter((r) => r.state === "runs" && now - r.at < 2000 && list.some((m) => m.name === r.machine))
+      .map((r) => r.at);
+  const wire = (ch: string, x: number, y: number, far: number, to: MachineNow[]) => {
+    const v = isOld ? 0 : light(far, Math.max(0, ...to.map(share)), sent(to), now);
+    const isCold = !isOld && to.length > 0 && to.every((m) => m.state === "starting");
+    // (towards one that starts, a few cold spots go)
+    const cold = isCold && Math.floor(far * 0.5 - now / 200) % 4 === 0 ? C.cold : C.wire;
+    s.text(ch, x, y, v > 0.2 ? heat(v) : cold);
+  };
+  if (heads.length === 0) {
+    s.text("━━╸", OUT, mid, C.wire);
+    return end;
+  }
+  for (let x = OUT; x < FORK; x++) wire("━", x, mid, x - OUT, machines);
+  const [first, last] = [heads[0]!, heads.at(-1)!];
+  for (let y = first; y <= last; y++) {
+    const beyond = machines.filter((_, i) => (y === mid ? true : y < mid ? heads[i]! <= y : heads[i]! >= y));
+    const isHead = heads.includes(y);
+    const [t, b] = [y > first, y < last];
+    const ch =
+      y === mid
+        ? (isHead ? (t && b ? "╋" : t ? "┻" : b ? "┳" : ends.one) : "┫")
+        : isHead ? (t && b ? ends.between : t ? ends.last : ends.first) : ends.past; // biome-ignore format: what a corner looks like
+    wire(ch, FORK, y, FORK - OUT + 2 * Math.abs(y - mid), beyond);
+  }
+  for (const [i, m] of machines.entries())
+    for (let x = FORK + 1; x < LEFT - 1; x++) wire("━", x, heads[i]!, x - OUT + 2 * Math.abs(heads[i]! - mid), [m]);
+  return end;
+}
+
+/** Below a thin line: what is over, or what the chosen one has printed. */
+function drawBelow(
+  pen: Pen,
+  n: NowView,
+  o: { v: View; output: string[] | null; chosen: RunNow | null; y: number; foot: number },
+): void {
+  const { s, c } = pen;
+  const { chosen, y, foot } = o;
+  const isOpen = o.v.open && chosen !== null;
+  const over = n.runs.filter((r) => r.state === "over" || r.state === "held");
+  if (!isOpen && over.length === 0) return;
+  const wide = s.width - 2 * EDGE;
+  const title = isOpen ? cut(`Output of ${clean(chosen.command)}`, wide - 4) : "Finished";
+  s.text(title, EDGE, y, C.ink, { bold: true });
+  s.text("─".repeat(Math.max(0, wide - widthOf(title) - 2)), EDGE + widthOf(title) + 2, y, C.hairline);
+  const room = Math.max(0, foot - y - 1);
+  if (!isOpen) {
+    const machine = (r: RunNow) => n.machines.find((m) => m.name === r.machine) ?? null;
+    for (const [i, r] of over.slice(0, room).entries()) drawRun(pen, r, machine(r), y + 1 + i, EDGE);
+    return;
+  }
+  const none = o.output === null ? "nothing was kept" : "It has printed nothing.";
+  if (!o.output?.length) s.text(none, EDGE, y + 1, C.dim);
+  for (const [i, line] of (o.output ?? []).slice(-room).entries()) {
+    const text = plain(line);
+    s.text(cut(text, c.right - EDGE), EDGE, y + 1 + i, /^\s*(error\b|fail|✗|×)/i.test(text) ? C.bad : C.soft);
+  }
+}
+
+/** The keys, and the core the mouse is on. */
+function drawFoot(s: Sheet, v: View, n: NowView): void {
+  const output: [string, string][] = v.run ? [["↵", v.open ? "back" : "output"]] : [];
+  drawKeys(s, [["↑↓", "choose a run"], ...output, ["tab", "next screen"], ["q", "quit"]]);
+  const m = v.over && n.machines.find((x) => x.name === v.over!.machine);
+  const load = m?.load?.cores[v.over!.core];
+  if (!m || load === undefined) return;
+  const its = n.runs.find((r) => r.state === "runs" && r.machine === m.name && r.load?.on.includes(v.over!.core));
+  const text = `core ${v.over!.core + 1} of ${m.short}  ${Math.round(load * 100)}%  `;
+  const who = its ? cut(clean(its.command), 30) : "free";
+  if (widthOf(text + who) + 60 <= s.width) s.right(text + who, s.width - EDGE, s.height - 2, C.soft);
+}

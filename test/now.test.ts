@@ -1,0 +1,336 @@
+import { expect, test } from "bun:test";
+import type { Past } from "../src/laptop/db.ts";
+import type { Status } from "../src/laptop/messages.ts";
+import { C, heat } from "../src/status/colors.ts";
+import { degreesOf } from "../src/status/laptop.ts";
+import { drawNow } from "../src/status/now.ts";
+import { firstView, type Spot, type View } from "../src/status/view.ts";
+import { nowView } from "../src/status/views.ts";
+import { type Box, FLEETS, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
+import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
+
+/** A Tuesday afternoon. */
+const NOW = new Date("2027-01-12T16:20:00").getTime();
+const WIDE = [123, 38] as const;
+const EMPTY: Past = { machines: [], runs: [], minutes: [] };
+
+type Options = {
+  size?: readonly [number, number];
+  view?: Partial<View>;
+  status?: Partial<Status>;
+  past?: Past;
+  output?: string[] | null;
+  heardAgo?: number;
+};
+function draw(boxes: Box[], o: Options = {}): { s: TestSheet; spots: Spot[] } {
+  const s = testSheet(...(o.size ?? WIDE));
+  const { heardAgo = 300 } = o;
+  const n = nowView(statusOf(boxes, NOW, o.status), o.past ?? pastOf(boxes, NOW), NOW - heardAgo, 47);
+  const spots = drawNow(s, { ...firstView(NOW - 60_000), ...o.view }, n, o.output ?? null, NOW);
+  return { s, spots };
+}
+const rowOf = (s: TestSheet, text: string) => s.find(text)?.y ?? raise(`"${text}" isn't there:\n${s}`);
+function raise(message: string): never {
+  throw new Error(message);
+}
+
+for (const size of SIZES)
+  for (const [name, boxes] of Object.entries(FLEETS))
+    test(`${name} at ${size.join(" by ")}`, () => {
+      const { s } = draw(boxes, { size });
+      expect(s.toString()).toMatchSnapshot();
+      expect(s.toString()).not.toMatch(/NaN|undefined|null|Infinity/);
+    });
+
+test("nothing ever: it says how to begin, at every size", () => {
+  for (const size of SIZES) {
+    const { s } = draw([], { size, past: EMPTY, status: { accounts: [] } });
+    expect(s.toString()).toContain("Nothing has run yet");
+    expect(s.toString()).toContain("heatpipe run -- ");
+  }
+});
+
+test("a command hangs from the machine it is on", () => {
+  for (const size of SIZES)
+    for (const boxes of [FLEETS.three, FLEETS.one]) {
+      const { s } = draw(boxes, { size });
+      const heads = boxes.map((b) => rowOf(s, b.name.replace("heatpipe-", "")));
+      expect(heads).toEqual(heads.toSorted((a, b) => a - b));
+      for (const [i, b] of boxes.entries())
+        for (const { command } of [...(b.runs ?? []), ...(b.waits ?? [])]) {
+          const y = rowOf(s, command.slice(0, 12));
+          expect(y).toBeGreaterThan(heads[i]!);
+          expect(y).toBeLessThan(heads[i + 1] ?? rowOf(s, "Finished"));
+        }
+    }
+});
+
+test("what waits says what for", () => {
+  const waits = (why: "machine" | "base", box: Partial<Box>) =>
+    draw(
+      [{ ...FLEETS.one[0]!, runs: [], waits: [{ command: "go test", project: "ledger", for: 5000, why }], ...box }],
+      { size: [97, 29] },
+    );
+  expect(
+    waits("machine", { state: "starting" }).s.lines()[rowOf(waits("machine", { state: "starting" }).s, "go test")],
+  ).toContain("waits for the machine");
+  expect(waits("base", {}).s.toString()).toContain("waits for the packages");
+  // Asked for a moment ago: there is no machine in the record yet.
+  const { s } = draw([], {
+    status: {
+      waiting: [
+        { command: "go test", project: "p-0123abcd", account: "work", machine: null, for: 900, why: "machine" },
+      ],
+    },
+  });
+  expect(rowOf(s, "go test")).toBe(rowOf(s, "a new machine") + 3);
+  // It has its machine, and is being sent there.
+  const sent = draw(FLEETS.one, {
+    status: {
+      waiting: [
+        {
+          command: "go vet",
+          project: "p-0123abcd",
+          account: "work",
+          machine: "heatpipe-kvqmna",
+          for: 900,
+          why: "machine",
+        },
+      ],
+    },
+  });
+  expect(sent.s.lines()[rowOf(sent.s, "go vet")]).toContain("on its way");
+});
+
+test("machines lose their graphs before they lose the gap between them", () => {
+  /** Lines from one machine's name to the next one's, less its commands. */
+  const shape = (n: number, height: number) => {
+    const boxes = Array.from(
+      { length: n },
+      (_, i): Box => ({ ...FLEETS.one[0]!, name: `heatpipe-box${"abcdefgh"[i]}`, runs: [] }),
+    );
+    const { s } = draw(boxes, { size: [123, height] });
+    return [s.toString().includes("cpu"), rowOf(s, "boxb") - rowOf(s, "boxa")];
+  };
+  // Three lines each and two between, then one between, then a line each, then none between.
+  expect([shape(3, 38), shape(3, 27), shape(3, 25)]).toEqual([
+    [true, 5],
+    [true, 4],
+    [false, 2],
+  ]);
+  expect([shape(5, 38), shape(5, 28), shape(5, 24)]).toEqual([
+    [true, 4],
+    [false, 2],
+    [false, 1],
+  ]);
+});
+
+/** How many cells a machine's cores take on their first line. */
+function coresOf(boxes: Box[], name: string, size?: readonly [number, number]): number {
+  const { spots } = draw(boxes, { size });
+  const its = spots.filter((x) => "core" in x.is && x.is.core[0].includes(name));
+  const y = Math.min(...its.map((x) => x.y));
+  const line = its.filter((x) => x.y === y);
+  return Math.max(...line.map((x) => x.x + x.w)) - Math.min(...line.map((x) => x.x));
+}
+test("a bigger machine is a wider block, and all have one scale", () => {
+  const box = (name: string, cpus: number): Box => ({ ...FLEETS.one[0]!, name, cpus, runs: [] });
+  const two = [box("small", 8), box("large", 16)];
+  expect([coresOf(two, "small"), coresOf(two, "large")]).toEqual([11, 23]);
+  const some = [box("small", 8), box("large", 48)];
+  expect([coresOf(some, "small"), coresOf(some, "large")]).toEqual([4, 24]);
+  // With a line each: two cores to a letter.
+  const many = [...some, ...Array.from({ length: 5 }, (_, i) => box(`other${i}`, 16))];
+  expect([
+    coresOf(many, "small", [123, 24]),
+    coresOf(many, "large", [123, 24]),
+    coresOf(many, "other1", [123, 24]),
+  ]).toEqual([4, 24, 8]);
+  // Over 48 cores one square stands for several, on every machine.
+  const huge = [box("small", 8), box("large", 192)];
+  expect([coresOf(huge, "small"), coresOf(huge, "large")]).toEqual([1, 24]);
+});
+
+test("a chosen run lights its own cores, and everything else steps back", () => {
+  const { s, spots } = draw(FLEETS.one, { view: { run: "12d5c9" } });
+  const coldest = heat(0.33);
+  const isLit = (core: number) => {
+    const at = spots.find((x) => "core" in x.is && x.is.core[1] === core)!;
+    return bright(s.at(at.x, at.y).bg) > bright(coldest);
+  };
+  const lit = Array.from({ length: 16 }, (_, i) => i).filter(isLit);
+  expect(lit).toEqual([2, 3, 6, 7, 10]);
+  const y = rowOf(s, "pnpm test packages/web");
+  expect([s.at(26, y).char, s.at(40, y).bg]).toEqual(["›", C.chosen]);
+  // Without one, those that work are lit.
+  const all = draw(FLEETS.one);
+  const five = all.spots.find((x) => "core" in x.is && x.is.core[1] === 5)!;
+  expect(bright(all.s.at(five.x, five.y).bg)).toBeGreaterThan(bright(coldest));
+});
+const bright = (hex: string) => [1, 3, 5].reduce((sum, i) => sum + Number.parseInt(hex.slice(i, i + 2), 16), 0);
+
+test("what needs you is at the top, in red, above the machines", () => {
+  const account = statusOf(FLEETS.one, NOW).accounts[0]!;
+  const watcher = { url: "", ok: false, message: "it says 403", askedAt: 0 };
+  const status: Partial<Status> = {
+    accounts: [
+      { ...account, watcher, needsYou: ["heatpipe-kvqmna can't be looked after: no token", "heatpipe-kvqmna can't be deleted: forbidden", "heatpipe-stray has this laptop's tag, but isn't in the record. Delete it with: heatpipe down heatpipe-stray"] } as Status["accounts"][number], // biome-ignore format: a line
+      { account: "config.toml", error: "keep_output should be true or false" },
+    ],
+    broken: [{ project: "shop-0123abcd", error: "x\nthe registry is down" }],
+  };
+  const wants = ["config.toml: keep_output", "can't be looked after", "can't be deleted", "isn't in the record", "the watcher doesn't work: it says 403", "the base of shop can't be built"]; // biome-ignore format: a line
+  const { s } = draw(FLEETS.one, { status, size: [180, 50] });
+  for (const want of wants) {
+    const at = s.find(want)!;
+    expect(at.y).toBeLessThan(rowOf(s, "kvqmna  c-16"));
+    expect(s.at(at.x, at.y).fg).toBe(C.bad);
+  }
+  for (const size of SIZES) {
+    const small = draw(FLEETS.one, { status, size }).s;
+    expect(small.toString()).toContain("config.toml: keep_output");
+    expect(small.toString()).toContain("Finished");
+  }
+});
+
+test("a chosen run's output takes the place of the finished ones", () => {
+  const view = { run: "7be2f4", open: true };
+  const lines = [
+    "   Compiling serde v1.0.219",
+    "\x1b[32m    Finished\x1b[0m in 26.41s\r",
+    "error: no\tway",
+    "10%\r55%\r100%",
+  ];
+  const { s } = draw(FLEETS.one, { view, output: lines });
+  const y = rowOf(s, "Output of cargo build --release");
+  expect(s.toString()).not.toMatch(/^ {4}Finished/m);
+  expect(s.lines().slice(y + 1, y + 5).map((l) => l.trimEnd())).toEqual(["       Compiling serde v1.0.219", "        Finished in 26.41s", "    error: no  way", "    100%"]); // biome-ignore format: a line
+  const many = draw(FLEETS.one, { view, output: Array.from({ length: 200 }, (_, i) => `line ${i}`) }).s.toString();
+  expect(many).toContain("line 199");
+  expect(many).not.toContain("line 100");
+  expect(draw(FLEETS.one, { view, output: null }).s.toString()).toContain("nothing was kept");
+  expect(draw(FLEETS.one, { view, output: [] }).s.toString()).toContain("It has printed nothing.");
+  // One that is over, too.
+  const past = pastOf(FLEETS.one, NOW);
+  const last = past.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!)[0]!;
+  expect(draw(FLEETS.one, { past, view: { run: last.id, open: true }, output: ["x"] }).s.toString()).toContain(
+    `Output of ${last.command}`,
+  );
+});
+
+test("without a load there are no graphs and no zeros", () => {
+  const { s } = draw([{ ...FLEETS.one[0]!, old: true }]);
+  expect(s.toString()).not.toMatch(/ 0(\.0)? (of|cores|GB)/);
+  for (const line of s.lines()) expect(line.slice(55)).not.toMatch(/[▁▂▃▄▅▆▇█]/);
+  expect(s.toString()).toContain("16 cores");
+  expect(rowOf(s, "cargo build")).toBeGreaterThan(0);
+});
+
+test("what isn't known of a finished run is left out: how long it took, how it ended, and more if the machine said", () => {
+  const { s } = draw(FLEETS.one);
+  const first = rowOf(s, "Finished") + 1;
+  expect(s.lines()[first]!.trimEnd()).toMatch(
+    /^ {4}[✓✗] .* on \w{6} .* min ago .* (\d+\.\d cores|exit \d) +\d+\.\d GB +\d*m? ?\d+s$/,
+  );
+  const past = pastOf(FLEETS.one, NOW);
+  for (const r of past.runs) if (r.endedAt) Object.assign(r, { cpuMs: null, ram: null, code: null });
+  expect(draw(FLEETS.one, { past }).s.lines()[first]!.trimEnd()).toMatch(/^ {4}· .* min ago +stopped +\d*m? ?\d+s$/);
+});
+
+test("a status that is old isn't shown as now", () => {
+  for (const [heardAgo, status, isOld] of [
+    [4000, {}, false],
+    [5500, {}, true],
+    [20_000, { live: undefined }, false],
+    [40_000, { live: undefined }, true],
+  ] as const) {
+    // biome-ignore format: a table
+    const { s, spots } = draw(FLEETS.one, { heardAgo, status });
+    expect([heardAgo, s.toString().includes("asking the daemon again")]).toEqual([heardAgo, isOld]);
+    const hot = spots.filter((x) => "core" in x.is).map((x) => bright(s.at(x.x, x.y).bg));
+    expect(Math.max(...hot) > bright(heat(0.33))).toBe(!isOld);
+    const wire = s.at(18, rowOf(s, "47°")).fg;
+    expect(wire === C.wire).toBe(isOld);
+  }
+});
+
+test("before the daemon has said anything, the record says what is there", () => {
+  const s = testSheet(...WIDE);
+  drawNow(s, firstView(NOW), nowView(null, pastOf(FLEETS.three, NOW), 0, null), null, NOW);
+  expect(s.toString()).toContain("kvqmna");
+  expect(s.toString()).toContain("cargo build --release");
+  expect(s.toString()).toContain("asking the daemon");
+  expect(s.toString()).not.toMatch(/NaN|°/);
+});
+
+test("a machine that doesn't answer, one that is saved and one that goes say so", () => {
+  const says = (o: Partial<Box>) => draw([{ ...FLEETS.one[0]!, runs: [], ...o }]).s.toString();
+  expect(says({ silentFor: 7000 })).toContain("doesn't answer");
+  expect(says({ state: "saving" })).toContain("being saved");
+  expect(says({ state: "maybe" })).toContain("being deleted");
+  expect(says({ building: true })).toContain("building a base");
+  expect(says({ idleFor: 4 * MINUTE })).toContain("idle, goes in 6 min 0 s");
+  expect(says({ state: "starting", ago: 12 * SECOND })).toMatch(/starting, 12 s of about 4\d s/);
+  expect(draw([{ ...FLEETS.three[2]!, silentFor: 7000 }]).s.toString()).toContain("can't be reached");
+});
+
+test("every run can be chosen, in the order it is seen, and every core pointed at", () => {
+  for (const size of SIZES) {
+    const { s, spots } = draw(FLEETS.three, { size });
+    const runs = spots.filter((x) => "run" in x.is);
+    expect(runs.map((x) => x.y)).toEqual(runs.map((x) => x.y).toSorted((a, b) => a - b));
+    expect(new Set(runs.map((x) => JSON.stringify(x.is))).size).toBe(runs.length);
+    for (const x of runs) expect(s.lines()[x.y]!.slice(x.x).trim()).not.toBe("");
+  }
+  const { s, spots } = draw(FLEETS.one, { view: { over: { x: 0, y: 0, machine: "heatpipe-kvqmna", core: 4 } } });
+  expect(s.toString()).toMatch(/core 5 of kvqmna {2}9\d% {2}cargo build --release/);
+  expect(spots.filter((x) => "core" in x.is).length).toBe(16);
+});
+
+test("commands of any length and with anything in them take one line, with the columns after them in place", () => {
+  const odd = ["bash -c \nexport A=1;\t\x1b[31mred\x1b[0m && echo 日本語 🚀", "x".repeat(5000), "日".repeat(3000)];
+  const runs = odd.map((command, i) => ({ ...FLEETS.one[0]!.runs![0]!, id: `odd${i}`, command, project: "a-project-with-a-long-name" })); // biome-ignore format: a line
+  for (const size of SIZES) {
+    const { s } = draw([{ ...FLEETS.one[0]!, runs }], { size });
+    const lines = s.lines().filter((l) => l.includes("●"));
+    expect(lines.length).toBe(3);
+    for (const l of lines) expect(Bun.stringWidth(l.slice(0, l.indexOf("6.6 cores")))).toBe(Bun.stringWidth(lines[0]!.slice(0, lines[0]!.indexOf("6.6 cores")))); // biome-ignore format: a line
+  }
+});
+
+test("numbers and words beside each other have a space between them", () => {
+  for (const size of SIZES)
+    for (const boxes of [FLEETS.seven, FLEETS.three]) {
+      const busy = boxes.map((b) => ({ ...b, building: !b.runs?.length }));
+      expect(draw(busy, { size }).s.toString()).not.toMatch(/GB[a-z0-9]|cores\d|of \d+[a-z]/);
+    }
+});
+
+test("more runs than there is room for: each machine is there, and says how many it doesn't show", () => {
+  const runs = Array.from({ length: 30 }, (_, i) => ({
+    ...FLEETS.one[0]!.runs![0]!,
+    id: `many${i}`,
+    command: `job ${i}`,
+  }));
+  for (const size of SIZES) {
+    const { s } = draw([{ ...FLEETS.one[0]!, runs }, ...FLEETS.three.slice(1)], { size });
+    for (const name of ["kvqmna", "xhdwtr", "attic"]) rowOf(s, name);
+    const shown = s.lines().filter((l) => /job \d+ /.test(l)).length;
+    expect(s.toString()).toContain(`and ${30 - shown} more`);
+  }
+  const boxes = Array.from({ length: 40 }, (_, i): Box => ({ ...FLEETS.one[0]!, name: `heatpipe-m${i}`, runs: [] }));
+  expect(draw(boxes, { size: [80, 24] }).s.toString()).toMatch(/and \d+ more machines/);
+});
+
+test("the laptop's own heat is the processor's, or none where nobody says", () => {
+  const files: Record<string, string> = {
+    "0/type": "acpitz\n",
+    "0/temp": "62000\n",
+    "1/type": "x86_pkg_temp\n",
+    "1/temp": "71400\n",
+  };
+  const read = (f: string) => files[f.replace("/sys/class/thermal/thermal_zone", "")] ?? null;
+  expect(degreesOf(["thermal_zone0", "thermal_zone1", "cooling_device0"], read)).toBe(71);
+  expect(degreesOf(["thermal_zone0"], read)).toBeNull();
+  expect(degreesOf([], read)).toBeNull();
+});

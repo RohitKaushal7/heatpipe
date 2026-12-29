@@ -1309,5 +1309,9 @@ test("a status has what the machine says of itself", async () => {
   const m = await s.need();
   const box = s.boxes.get(m.name)!;
   box.load = { cores: [0.5, 1], ram: 1, ramOf: 2, recent: [[1.5, 1]], minutes: [], minutesAgo: 0 };
-  expect((await s.keeper.status({ live: true })).machines[0]).toMatchObject({ load: box.load, runs: [] });
+  const now = async () => (await s.keeper.status({ live: true })).machines[0]!;
+  expect(await now()).toMatchObject({ load: box.load, runs: [] });
+  expect((await now()).silentFor).toBeUndefined();
+  box.silentFor = 7000;
+  expect((await now()).silentFor).toBe(7000); // (what it said last isn't how it is now)
 });

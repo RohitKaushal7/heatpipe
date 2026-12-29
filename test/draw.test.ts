@@ -1,0 +1,74 @@
+import { expect, test } from "bun:test";
+import { makeDrawer, makeWarm, type Shown } from "../src/status/draw.ts";
+import { firstView } from "../src/status/view.ts";
+import { nowView } from "../src/status/views.ts";
+import { type Box, FLEETS, pastOf, statusOf } from "./fleet.ts";
+import { testSheet } from "./sheet.ts";
+
+const NOW = new Date("2027-01-12T16:20:00").getTime();
+const shown = (boxes: Box[], o: Partial<Shown> = {}): Shown => ({
+  ...{ status: statusOf(boxes, NOW), heardAt: NOW, past: pastOf(boxes, NOW), degrees: 47, output: null },
+  ...o,
+});
+
+test("cores warm up fast, cool down slowly, and get there", () => {
+  const warm = makeWarm();
+  const at = (load: number, now: number) => {
+    const n = nowView(statusOf(FLEETS.one, NOW), pastOf([], NOW, 7), NOW, null);
+    n.machines[0]!.load!.cores = [load];
+    return warm(n, now).machines[0]!.load!.cores[0]!;
+  };
+  expect(at(0.2, NOW)).toBe(0.2); // (as it is when one begins to look)
+  const up = at(1, NOW + 100);
+  expect(up).toBeCloseTo(0.2 + 0.8 * 0.6, 6);
+  const down = at(0, NOW + 200);
+  expect(down).toBeCloseTo(up * (1 - 0.16), 6);
+  let last = down;
+  for (let i = 3; i < 80; i++) last = at(0, NOW + i * 100);
+  expect(last).toBeLessThan(0.001);
+});
+
+test("a screen is drawn often only while something moves on it", () => {
+  const d = makeDrawer();
+  const v = firstView(NOW - 60_000);
+  const idle: Box = { ...FLEETS.one[0]!, runs: [] };
+  const starting: Box = { ...FLEETS.three[1]!, waits: [] };
+  expect([FLEETS.one, [starting], [idle], []].map((b) => d.isMoving(v, shown(b), NOW))).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const other = { ...v, screen: "machines" as const };
+  expect([NOW - 400, NOW - 4000].map((openedAt) => d.isMoving({ ...other, openedAt }, shown(FLEETS.one), NOW))).toEqual(
+    [true, false],
+  );
+});
+
+test("the output that is shown is the chosen run's", () => {
+  const d = makeDrawer();
+  const v = { ...firstView(NOW), run: "7be2f4", open: true };
+  const draw = (output: Shown["output"]) => {
+    const s = testSheet(123, 38);
+    d.draw(s, v, shown(FLEETS.one, { output }), NOW);
+    return s.toString();
+  };
+  expect(draw({ run: "7be2f4", lines: ["Compiling serde"] })).toContain("Compiling serde");
+  expect(draw({ run: "another", lines: ["of another"] })).not.toContain("of another");
+});
+
+test("a month with 20,000 runs costs a drawing nothing", () => {
+  const x = shown(FLEETS.one);
+  const some = x.past.runs;
+  x.past.runs = Array.from({ length: 20_000 }, (_, i) => ({ ...some[i % some.length]!, id: `x${i}` }));
+  const [d, s, v] = [makeDrawer(), testSheet(123, 38), firstView(NOW)];
+  d.draw(testSheet(123, 38), v, x, NOW);
+  const start = performance.now();
+  for (let i = 0; i < 5; i++) d.isMoving(v, x, NOW + i);
+  expect(performance.now() - start).toBeLessThan(2);
+  // The daemon answers each second with the same record: only the machines are looked at anew.
+  const again = performance.now();
+  d.isMoving(v, { ...x, status: statusOf(FLEETS.one, NOW) }, NOW);
+  expect(performance.now() - again).toBeLessThan(8);
+  expect(s.width).toBe(123);
+});

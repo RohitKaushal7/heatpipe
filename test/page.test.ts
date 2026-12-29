@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import path from "node:path";
 import { statusText } from "../src/commands/status.ts";
 import type { Status } from "../src/laptop/messages.ts";
+import { identity } from "../src/laptop/process.ts";
 import { tempDir } from "./fixtures.ts";
 import { closeLaptops, laptop } from "./machine/laptop.ts";
 import { inWindow } from "./window.ts";
@@ -79,6 +80,41 @@ test("an error while drawing gives the terminal back and says what it was", asyn
   expect(isGivenBack(t.bytes())).toBe(true);
   expect(t.bytes().slice(t.bytes().lastIndexOf("\x1b[?1049l"))).toContain("the ink has run out");
 }, 20_000);
+
+test("a daemon that hangs is said to be asked again, and nothing looks like now until it answers", async () => {
+  const { l, t } = await page();
+  await t.until("Nothing has run yet");
+  await t.until((s) => !s.includes("asking"));
+  const pid = l.daemon()!;
+  process.kill(pid, "SIGSTOP");
+  await t.until("asking the daemon again", 9000);
+  process.kill(pid, "SIGCONT");
+  await t.until((s) => !s.includes("asking"));
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 30_000);
+
+test("a daemon that is killed: another one is started and the page goes on", async () => {
+  const { l, t } = await page();
+  await t.until((s) => s.includes("Nothing has run yet") && !s.includes("asking"));
+  const pid = l.daemon()!;
+  process.kill(pid, "SIGKILL");
+  for (let i = 0; i < 200 && (l.daemon() === pid || l.daemon() === null); i++) await Bun.sleep(25);
+  expect(l.daemon()).not.toBe(pid);
+  // What it is told from then on is seen.
+  l.db().startRun({
+    id: "def456",
+    machine: "host:x:box",
+    project: "app",
+    command: "pnpm lint",
+    pid: process.pid,
+    pidStart: identity(process.pid)!,
+    at: Date.now(),
+  });
+  await t.until("pnpm lint");
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 30_000);
 
 test("a window made smaller says what it needs, and goes on when it is large enough again", async () => {
   const { t } = await page([100, 30]);

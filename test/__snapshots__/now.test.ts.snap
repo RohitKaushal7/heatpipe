@@ -1,0 +1,613 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`one at 80 by 24 1`] = `
+"
+
+
+    3 runs on 1 machine
+
+     ╭─────────╮
+     │   47°   │━━━━━━━━━━━ kvqmna  c-16  up 3 min 46 s
+     ╰─────────╯          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂        14 of 16 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂        10 of 32 GB
+     this laptop          │ ● ffmpeg -i take-4.mov -pre…  5.1 cores    1m 4s
+                          │ ● cargo build --release       6.6 cores      21s
+     21 h of work         ╰ ● pnpm test packages/web      3.4 cores       9s
+     moved off it
+     this month
+
+    Finished  ──────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+    ✗ tsc --noEmit                 shop      on hgpgfv       exit 1      25s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.2 cores      19s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`three at 80 by 24 1`] = `
+"
+
+
+    4 runs on 2 machines   1 more starting
+
+
+                     ┏━━━━━ kvqmna  ▌▌▌▌▌▌▌▌               14 of 16   3m 46s
+                     ┃    │ ● ffmpeg -i take-4.mov -pre…  5.1 cores    1m 4s
+                     ┃    │ ● cargo build --release       6.6 cores      21s
+     ╭─────────╮     ┃    ╰ ● pnpm test packages/web      3.4 cores       9s
+     │   47°   │━━━━━╋━━━━━ xhdwtr  ▌▌▌▌                            starting
+     ╰─────────╯     ┃    ╰ ◌ go test ./...            waits for the machine
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┗━━━━━ attic   ▌▌▌▌▌▌                  3 of 12    yours
+     this laptop          ╰ ● python train.py --epochs 3  2.8 cores   1m 48s
+
+    Finished  ──────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+    ✗ tsc --noEmit                 shop      on hgpgfv       exit 1      25s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.2 cores      19s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`seven at 80 by 24 1`] = `
+"
+
+
+    6 runs on 4 machines   1 more starting
+
+
+                     ┏━━━━━ wmfrtb  ▌▌▌▌▌▌▌▌▌▌▌▌▌          21 of 32   22m 0s
+                     ┃    ╰ ● pnpm test --shard 1/2      21.0 cores      52s
+                     ┣━━━━━ bqznsk  ▌▌▌                      0 of 8   builds
+     ╭─────────╮     ┣━━━━━ mjgvcd  ▌▌                       0 of 4     idle
+     │   47°   │━━━━━╋━━━━━ txpdgh  ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌   37 of 48    5m 0s
+     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2      37.0 cores      52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┣━━━━━ kvqmna  ▌▌▌▌▌▌▌                14 of 16   3m 46s
+     this laptop     ┃    ╰   and 3 more
+                     ┣━━━━━ xhdwtr  ▌▌▌                             starting
+     21 h of work    ┃    ╰ ◌ go test ./...            waits for the machine
+     moved off it    ┗━━━━━ attic   ▌▌▌▌▌                   3 of 12    yours
+     this month           ╰ ● python train.py --epochs 3  2.8 cores   1m 48s
+
+    Finished  ──────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`none at 80 by 24 1`] = `
+"
+
+
+    Nothing runs
+
+     ╭─────────╮
+     │   47°   │━━╸         No machine is up
+     ╰─────────╯            The next heavy command makes one.
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔
+     this laptop
+
+     21 h of work
+     moved off it
+     this month
+
+    Finished  ──────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+    ✗ tsc --noEmit                 shop      on hgpgfv       exit 1      25s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.2 cores      19s
+    ✓ tsc --noEmit                 shop      on hgpgfv    1.4 cores      19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`one at 97 by 29 1`] = `
+"
+
+
+    3 runs on 1 machine
+
+     ╭─────────╮
+     │   47°   │━━━━━━━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s
+     ╰─────────╯          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                14 of 16 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                10 of 32 GB
+     this laptop          │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
+                          │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
+     21 h of work         ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     moved off it
+     this month
+
+    Finished  ───────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                engine    on hgpgfv     6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core              shop      on hgpgfv     5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   1.5 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`three at 97 by 29 1`] = `
+"
+
+
+    4 runs on 2 machines   1 more starting
+
+
+                     ┏━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                 14 of 16 10/32 GB  3m 46s
+                     ┃    │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
+                     ┃    │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
+                     ┃    ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     ╭─────────╮     ┃
+     │   47°   │━━━━━╋━━━━━ xhdwtr c-8     ▌▌▌▌                                      starting
+     ╰─────────╯     ┃    ╰ ◌ go test ./...               ledger        waits for the machine
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃
+     this laptop     ┗━━━━━ attic          ▌▌▌▌▌▌                    3 of 12 39/64 GB   yours
+                          ╰ ● python train.py --epoc…   forecast   2.8 cores  38.0 GB  1m 48s
+     21 h of work
+     moved off it
+     this month
+
+    Finished  ───────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   3.4 GB     19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`seven at 97 by 29 1`] = `
+"
+
+
+    6 runs on 4 machines   1 more starting
+
+
+                     ┏━━━━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌           21 of 32 20/64 GB  22m 0s
+                     ┃    ╰ ● pnpm test --shard 1/2         shop  21.0 cores  19.0 GB     52s
+                     ┣━━━━━ bqznsk g-8     ▌▌▌▌                       0 of 8  1/32 GB  builds
+     ╭─────────╮     ┣━━━━━ mjgvcd c-4     ▌▌                         0 of 4   1/8 GB    idle
+     │   47°   │━━━━━╋━━━━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌    37 of 48 32/96 GB   5m 0s
+     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2         shop  37.0 cores  31.0 GB     52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┣━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌                  14 of 16 10/32 GB  3m 46s
+     this laptop     ┃    │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
+                     ┃    │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
+     21 h of work    ┃    ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     moved off it    ┣━━━━━ xhdwtr c-8     ▌▌▌▌                                      starting
+     this month      ┃    ╰ ◌ go test ./...               ledger        waits for the machine
+                     ┗━━━━━ attic          ▌▌▌▌▌                     3 of 12 39/64 GB   yours
+                          ╰ ● python train.py --epoc…   forecast   2.8 cores  38.0 GB  1m 48s
+
+    Finished  ───────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.2 cores   3.8 GB     19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`none at 97 by 29 1`] = `
+"
+
+
+    Nothing runs
+
+     ╭─────────╮
+     │   47°   │━━╸         No machine is up
+     ╰─────────╯            The next heavy command makes one.
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔
+     this laptop
+
+     21 h of work
+     moved off it
+     this month
+
+    Finished  ───────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                         shop      on hgpgfv     1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                engine    on hgpgfv     6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web               shop      on hgpgfv     3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core              shop      on hgpgfv     5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                         shop      on hgpgfv        exit 1   1.5 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`one at 123 by 38 1`] = `
+"
+
+
+    3 runs on 1 machine
+
+     ╭─────────╮                                                     2 min      1 min   now
+     │   47°   │━━━━━━━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s     ▏          ▏
+     ╰─────────╯          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▄▇▆▆▅▇▅▆▇▅▄  14 of 16 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▃▃  10 of 32 GB
+     this laptop          │ ● ffmpeg -i take-4.mov …       reel      ▏         ▄▅▄▄▄▃▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                          │ ● cargo build --release      engine      ▏          ▏     ▄▄▄▄▄  6.6 cores   4.9 GB     21s
+     21 h of work         ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
+     moved off it
+     this month
+
+    Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web              shop      on hgpgfv    12 min ago                  3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                        shop      on hgpgfv    13 min ago                     exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                        shop      on hgpgfv    14 min ago                  1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.9 cores   2.5 GB     13s
+    ✓ cargo build --release               engine    on hgpgfv    15 min ago                  6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core             shop      on hgpgfv    16 min ago                  5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                        shop      on hgpgfv    26 min ago                     exit 1   1.5 GB     25s
+    ✗ tsc --noEmit                        shop      on hgpgfv    27 min ago                     exit 1   0.6 GB     25s
+    ✓ pnpm test packages/core             shop      on hgpgfv    27 min ago                  5.1 cores   2.1 GB     24s
+    ✓ pnpm test packages/core             shop      on hgpgfv    28 min ago                  5.0 cores   3.4 GB     25s
+    ✓ pnpm test packages/core             shop      on hgpgfv    28 min ago                  5.4 cores   5.4 GB     31s
+    ✓ tsc --noEmit                        shop      on ssqxcb    39 min ago                  1.5 cores   2.4 GB     23s
+    ✓ pnpm test packages/core             shop      on ssqxcb    39 min ago                  5.3 cores   1.6 GB     23s
+    ✗ pnpm test packages/web              shop      on ftqbcp    1 h 3 min ago                  exit 1   1.7 GB     11s
+    ✓ pnpm test packages/core             shop      on ftqbcp    1 h 3 min ago               6.0 cores   1.3 GB     25s
+    ✓ pnpm test packages/core             shop      on ftqbcp    1 h 4 min ago               5.6 cores   2.7 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`three at 123 by 38 1`] = `
+"
+
+
+    4 runs on 2 machines   1 more starting
+
+                                                                     2 min      1 min   now
+                     ┏━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s     ▏          ▏
+                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▄▇▆▆▅▇▅▆▇▅▄  14 of 16 cores
+                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▃▃  10 of 32 GB
+                     ┃    │ ● ffmpeg -i take-4.mov …       reel      ▏         ▄▅▄▄▄▃▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                     ┃    │ ● cargo build --release      engine      ▏          ▏     ▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                     ┃    ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
+                     ┃                                               ▏          ▏
+     ╭─────────╮     ┃                                               ▏          ▏
+     │   47°   │━━━━━╋━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s  ▏
+     ╰─────────╯     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                          ━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                              ▏          ▏
+     this laptop     ┃    ╰ ◌ go test ./...              ledger  waits for the machine                              11s
+                     ┃                                               ▏          ▏
+     21 h of work    ┃                                               ▏          ▏
+     moved off it    ┗━━━━━ attic  your own  in use                  ▏          ▏
+     this month           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                cpu ▁▁▁▁▁▁▂▁▁▂▁▁▂▂▂▂▁▂▁▁▁▂▁▂▁▂  3 of 12 cores
+                          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                ram ▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
+                          ╰ ● python train.py --epo…   forecast      ▏ ▃▄▄▄▄▃▃▄▃▃▃▃▄▄▄▄▃▄▃▃  2.8 cores  38.0 GB  1m 48s
+
+    Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web              shop      on hgpgfv    12 min ago                  3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                        shop      on hgpgfv    13 min ago                     exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                        shop      on hgpgfv    14 min ago                  1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.9 cores   2.5 GB     13s
+    ✓ cargo build --release               engine    on hgpgfv    15 min ago                  6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core             shop      on hgpgfv    16 min ago                  5.1 cores   5.1 GB     22s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`seven at 123 by 38 1`] = `
+"
+
+
+    6 runs on 4 machines   1 more starting
+
+                                                                           2 min  1 min now
+                     ┏━━━━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌             ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▄▄▃▄▅   21 of 32 20/64 GB  22m 0s
+                     ┃    ╰ ● pnpm test --shard 1/2               shop     ▏      ▏ ▅▆▆▆▆▆▅ 21.0 cores  19.0 GB     52s
+                     ┃                                                     ▏      ▏
+                     ┣━━━━━ bqznsk g-8     ▌▌▌▌                         ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 8  1/32 GB  builds
+                     ┃                                                     ▏      ▏
+                     ┣━━━━━ mjgvcd c-4     ▌▌                           ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 4   1/8 GB    idle
+     ╭─────────╮     ┃                                                     ▏      ▏
+     │   47°   │━━━━━╋━━━━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌     ▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▆▄▆   37 of 48 32/96 GB   5m 0s
+     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2               shop     ▏      ▏ ▆▆▆▆▇▇▆ 37.0 cores  31.0 GB     52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃                                                     ▏      ▏
+     this laptop     ┣━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                     ▁▁▁▁▁▁▁▁▁▁▆▄▆▄▅▅▆▅▄   14 of 16 10/32 GB  3m 46s
+                     ┃    │ ● ffmpeg -i take-4.mov -preset…       reel     ▏      ▄▅▄▄▃▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+     21 h of work    ┃    │ ● cargo build --release             engine     ▏      ▏    ▄▄▄▄  6.6 cores   4.9 GB     21s
+     moved off it    ┃    ╰ ● pnpm test packages/web              shop     ▏      ▏      ▃▃  3.4 cores   2.1 GB      9s
+     this month      ┃                                                     ▏      ▏
+                     ┣━━━━━ xhdwtr c-8     ▌▌▌▌                            ▏      ▏                            starting
+                     ┃    ╰ ◌ go test ./...                     ledger  waits for the machine                       11s
+                     ┃                                                     ▏      ▏
+                     ┗━━━━━ attic          ▌▌▌▌▌▌                       ▁▁▁▁▁▁▂▁▂▁▂▂▂▁▁▂▁▁▂    3 of 12 39/64 GB   yours
+                          ╰ ● python train.py --epochs 3      forecast     ▏ ▄▄▄▃▃▃▃▃▄▄▄▃▃▃  2.8 cores  38.0 GB  1m 48s
+
+    Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web                     shop      on hgpgfv    12 min ago           3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                               shop      on hgpgfv    13 min ago           1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                               shop      on hgpgfv    13 min ago              exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                               shop      on hgpgfv    13 min ago           1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                               shop      on hgpgfv    14 min ago           1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web                     shop      on hgpgfv    15 min ago           3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                      engine    on hgpgfv    15 min ago           6.1 cores   4.5 GB   1m 1s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`none at 123 by 38 1`] = `
+"
+
+
+    Nothing runs
+
+     ╭─────────╮
+     │   47°   │━━╸         No machine is up
+     ╰─────────╯            The next heavy command makes one.
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔
+     this laptop
+
+     21 h of work
+     moved off it
+     this month
+
+    Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web              shop      on hgpgfv    12 min ago                  3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                        shop      on hgpgfv    13 min ago                     exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                        shop      on hgpgfv    13 min ago                  1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                        shop      on hgpgfv    14 min ago                  1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.9 cores   2.5 GB     13s
+    ✓ cargo build --release               engine    on hgpgfv    15 min ago                  6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web              shop      on hgpgfv    15 min ago                  3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core             shop      on hgpgfv    16 min ago                  5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                        shop      on hgpgfv    26 min ago                     exit 1   1.5 GB     25s
+    ✗ tsc --noEmit                        shop      on hgpgfv    27 min ago                     exit 1   0.6 GB     25s
+    ✓ pnpm test packages/core             shop      on hgpgfv    27 min ago                  5.1 cores   2.1 GB     24s
+    ✓ pnpm test packages/core             shop      on hgpgfv    28 min ago                  5.0 cores   3.4 GB     25s
+    ✓ pnpm test packages/core             shop      on hgpgfv    28 min ago                  5.4 cores   5.4 GB     31s
+    ✓ tsc --noEmit                        shop      on ssqxcb    39 min ago                  1.5 cores   2.4 GB     23s
+    ✓ pnpm test packages/core             shop      on ssqxcb    39 min ago                  5.3 cores   1.6 GB     23s
+    ✗ pnpm test packages/web              shop      on ftqbcp    1 h 3 min ago                  exit 1   1.7 GB     11s
+    ✓ pnpm test packages/core             shop      on ftqbcp    1 h 3 min ago               6.0 cores   1.3 GB     25s
+    ✓ pnpm test packages/core             shop      on ftqbcp    1 h 4 min ago               5.6 cores   2.7 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`one at 180 by 50 1`] = `
+"
+
+
+    3 runs on 1 machine
+
+     ╭─────────╮                                                                                            2 min              1 min             now
+     │   47°   │━━━━━━━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
+     ╰─────────╯          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
+     this laptop          │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                          │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
+     21 h of work         ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+     moved off it
+     this month
+
+    Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                            exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    14 min ago                                         1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                                                 engine    on hgpgfv    15 min ago                                         6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    16 min ago                                         5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    26 min ago                                            exit 1   1.5 GB     25s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    27 min ago                                            exit 1   0.6 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    27 min ago                                         5.1 cores   2.1 GB     24s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.0 cores   3.4 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.4 cores   5.4 GB     31s
+    ✓ tsc --noEmit                                                          shop      on ssqxcb    39 min ago                                         1.5 cores   2.4 GB     23s
+    ✓ pnpm test packages/core                                               shop      on ssqxcb    39 min ago                                         5.3 cores   1.6 GB     23s
+    ✗ pnpm test packages/web                                                shop      on ftqbcp    1 h 3 min ago                                         exit 1   1.7 GB     11s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 3 min ago                                      6.0 cores   1.3 GB     25s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 4 min ago                                      5.6 cores   2.7 GB     25s
+    ✓ tsc --noEmit                                                          shop      on ftqbcp    1 h 10 min ago                                     1.3 cores   1.5 GB     25s
+    ✓ go test ./...                                                         ledger    on ftqbcp    1 h 11 min ago                                     6.2 cores   4.6 GB     26s
+    ✓ pnpm test packages/web                                                shop      on ftqbcp    1 h 11 min ago                                     3.5 cores   2.2 GB     11s
+    ✗ tsc --noEmit                                                          shop      on scrmvq    4 h 12 min ago                                        exit 1   0.8 GB     20s
+    ✓ pnpm test packages/core                                               shop      on scrmvq    4 h 16 min ago                                     5.6 cores   2.1 GB     24s
+    ✓ pnpm test packages/web                                                shop      on scrmvq    4 h 18 min ago                                     3.9 cores   4.9 GB     12s
+    ✓ go test ./...                                                         ledger    on scrmvq    4 h 18 min ago                                     6.3 cores   1.5 GB     28s
+    ✓ pnpm test packages/core                                               shop      on scrmvq    4 h 19 min ago                                     4.5 cores   1.4 GB     30s
+    ✓ go test ./...                                                         ledger    on scrmvq    4 h 20 min ago                                     6.6 cores   5.3 GB     29s
+    ✓ cargo build --release                                                 engine    on scrmvq    4 h 21 min ago                                     6.3 cores   1.8 GB  1m 12s
+    ✓ pnpm test packages/core                                               shop      on xgsczf    4 h 36 min ago                                     4.8 cores   0.6 GB     28s
+    ✓ tsc --noEmit                                                          shop      on jnrjvc    4 h 50 min ago                                     1.4 cores   1.5 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`three at 180 by 50 1`] = `
+"
+
+
+    4 runs on 2 machines   1 more starting
+
+                                                                                                            2 min              1 min             now
+                     ┏━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
+                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
+                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
+                     ┃    │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                     ┃    │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                     ┃    ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+                     ┃                                                                                      ▏                  ▏
+     ╭─────────╮     ┃                                                                                      ▏                  ▏
+     │   47°   │━━━━━╋━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
+     ╰─────────╯     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                                                            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                                                                     ▏                  ▏
+     this laptop     ┃    ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
+                     ┃                                                                                      ▏                  ▏
+     21 h of work    ┃                                                                                      ▏                  ▏
+     moved off it    ┗━━━━━ attic  your own  in use                                                         ▏                  ▏
+     this month           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                                  cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▂▂▁▁▁▂▂▁▁▂▂▂▂▂▁▂▂▁▁▁▁▁▁▂▂▁▁▂▁▁▂▂  3 of 12 cores
+                          │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                                  ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
+                          ╰ ● python train.py --epochs 3                                 forecast           ▏   ▃▄▄▄▄▄▄▄▃▃▃▃▃▄▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▃▃▄▃▃▃▃  2.8 cores  38.0 GB  1m 48s
+
+    Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                            exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    14 min ago                                         1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                                                 engine    on hgpgfv    15 min ago                                         6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    16 min ago                                         5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    26 min ago                                            exit 1   1.5 GB     25s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    27 min ago                                            exit 1   0.6 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    27 min ago                                         5.1 cores   2.1 GB     24s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.0 cores   3.4 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.4 cores   5.4 GB     31s
+    ✓ tsc --noEmit                                                          shop      on ssqxcb    39 min ago                                         1.5 cores   2.4 GB     23s
+    ✓ pnpm test packages/core                                               shop      on ssqxcb    39 min ago                                         5.3 cores   1.6 GB     23s
+    ✗ pnpm test packages/web                                                shop      on ftqbcp    1 h 3 min ago                                         exit 1   1.7 GB     11s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 3 min ago                                      6.0 cores   1.3 GB     25s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 4 min ago                                      5.6 cores   2.7 GB     25s
+    ✓ tsc --noEmit                                                          shop      on ftqbcp    1 h 10 min ago                                     1.3 cores   1.5 GB     25s
+    ✓ go test ./...                                                         ledger    on ftqbcp    1 h 11 min ago                                     6.2 cores   4.6 GB     26s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`seven at 180 by 50 1`] = `
+"
+
+
+    6 runs on 4 machines   1 more starting
+
+                                                                                                            2 min              1 min             now
+                     ┏━━━━━ heatpipe-wmfrtb  c-32  up 22 min 0 s                                            ▏                  ▏
+                     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▄▄▅▅▄▄▅▄▄▃▃▃▄▄▅▅  21 of 32 cores
+                     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  20 of 64 GB
+                     ┃    ╰ ● pnpm test --shard 1/2                                          shop           ▏                  ▏  ▅▅▅▅▆▆▆▆▅▆▆▆▆▅▆▆▅▅ 21.0 cores  19.0 GB     52s
+                     ┃                                                                                      ▏                  ▏
+                     ┣━━━━━ heatpipe-bqznsk  g-8  building a base                                           ▏                  ▏
+                     ┃    │ ▂▂▂▂                                                               cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 8 cores
+                     ┃    ╰ ▂▂▂▂                                                               ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 32 GB
+                     ┃                                                                                      ▏                  ▏
+                     ┣━━━━━ heatpipe-mjgvcd  c-4  idle, goes in 4 min 0 s                                   ▏                  ▏
+                     ┃    │ ▂▂                                                                 cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 4 cores
+                     ┃    ╰ ▂▂                                                                 ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 8 GB
+     ╭─────────╮     ┃                                                                                      ▏                  ▏
+     │   47°   │━━━━━╋━━━━━ heatpipe-txpdgh  c-48  up 5 min 0 s                                             ▏                  ▏
+     ╰─────────╯     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄▅▅▅▅▅▅▅▅▅▅▆▆▅▄▄▆▆  37 of 48 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  32 of 96 GB
+     this laptop     ┃    ╰ ● pnpm test --shard 2/2                                          shop           ▏                  ▏  ▆▆▆▆▆▆▆▆▆▆▆▇▇▆▇▇▆▆ 37.0 cores  31.0 GB     52s
+                     ┃                                                                                      ▏                  ▏
+     21 h of work    ┣━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
+     moved off it    ┃    │ ▂▂▂▂▂▂▂▂                                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
+     this month      ┃    │ ▂▂▂▂▂▂▂▂                                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
+                     ┃    │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                     ┃    │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                     ┃    ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+                     ┃                                                                                      ▏                  ▏
+                     ┣━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
+                     ┃    │ ▂▂▂▂                                                                   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                     ┃    │ ▂▂▂▂                                                                            ▏                  ▏
+                     ┃    ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
+                     ┃                                                                                      ▏                  ▏
+                     ┗━━━━━ attic  your own  in use                                                         ▏                  ▏
+                          │ ▂▂▂▂▂▂                                                             cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▂▂▁▁▁▂▂▁▁▂▂▂▂▂▁▂▂▁▁▁▁▁▁▂▂▁▁▂▁▁▂▂  3 of 12 cores
+                          │ ▂▂▂▂▂▂                                                             ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
+                          ╰ ● python train.py --epochs 3                                 forecast           ▏   ▃▄▄▄▄▄▄▄▃▃▃▃▃▄▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▃▃▄▃▃▃▃  2.8 cores  38.0 GB  1m 48s
+
+    Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                            exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    14 min ago                                         1.4 cores   3.4 GB     19s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
+
+exports[`none at 180 by 50 1`] = `
+"
+
+
+    Nothing runs
+
+     ╭─────────╮
+     │   47°   │━━╸         No machine is up
+     ╰─────────╯            The next heavy command makes one.
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔
+     this laptop
+
+     21 h of work
+     moved off it
+     this month
+
+    Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.4 cores   1.5 GB     19s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                            exit 1   3.0 GB     25s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    13 min ago                                         1.2 cores   3.8 GB     19s
+    ✓ tsc --noEmit                                                          shop      on hgpgfv    14 min ago                                         1.4 cores   3.4 GB     19s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.9 cores   2.5 GB     13s
+    ✓ cargo build --release                                                 engine    on hgpgfv    15 min ago                                         6.1 cores   4.5 GB   1m 1s
+    ✓ pnpm test packages/web                                                shop      on hgpgfv    15 min ago                                         3.5 cores   2.7 GB     14s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    16 min ago                                         5.1 cores   5.1 GB     22s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    26 min ago                                            exit 1   1.5 GB     25s
+    ✗ tsc --noEmit                                                          shop      on hgpgfv    27 min ago                                            exit 1   0.6 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    27 min ago                                         5.1 cores   2.1 GB     24s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.0 cores   3.4 GB     25s
+    ✓ pnpm test packages/core                                               shop      on hgpgfv    28 min ago                                         5.4 cores   5.4 GB     31s
+    ✓ tsc --noEmit                                                          shop      on ssqxcb    39 min ago                                         1.5 cores   2.4 GB     23s
+    ✓ pnpm test packages/core                                               shop      on ssqxcb    39 min ago                                         5.3 cores   1.6 GB     23s
+    ✗ pnpm test packages/web                                                shop      on ftqbcp    1 h 3 min ago                                         exit 1   1.7 GB     11s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 3 min ago                                      6.0 cores   1.3 GB     25s
+    ✓ pnpm test packages/core                                               shop      on ftqbcp    1 h 4 min ago                                      5.6 cores   2.7 GB     25s
+    ✓ tsc --noEmit                                                          shop      on ftqbcp    1 h 10 min ago                                     1.3 cores   1.5 GB     25s
+    ✓ go test ./...                                                         ledger    on ftqbcp    1 h 11 min ago                                     6.2 cores   4.6 GB     26s
+    ✓ pnpm test packages/web                                                shop      on ftqbcp    1 h 11 min ago                                     3.5 cores   2.2 GB     11s
+    ✗ tsc --noEmit                                                          shop      on scrmvq    4 h 12 min ago                                        exit 1   0.8 GB     20s
+    ✓ pnpm test packages/core                                               shop      on scrmvq    4 h 16 min ago                                     5.6 cores   2.1 GB     24s
+    ✓ pnpm test packages/web                                                shop      on scrmvq    4 h 18 min ago                                     3.9 cores   4.9 GB     12s
+    ✓ go test ./...                                                         ledger    on scrmvq    4 h 18 min ago                                     6.3 cores   1.5 GB     28s
+    ✓ pnpm test packages/core                                               shop      on scrmvq    4 h 19 min ago                                     4.5 cores   1.4 GB     30s
+    ✓ go test ./...                                                         ledger    on scrmvq    4 h 20 min ago                                     6.6 cores   5.3 GB     29s
+    ✓ cargo build --release                                                 engine    on scrmvq    4 h 21 min ago                                     6.3 cores   1.8 GB  1m 12s
+    ✓ pnpm test packages/core                                               shop      on xgsczf    4 h 36 min ago                                     4.8 cores   0.6 GB     28s
+    ✓ tsc --noEmit                                                          shop      on jnrjvc    4 h 50 min ago                                     1.4 cores   1.5 GB     25s
+
+    ↑↓ choose a run   tab next screen   q quit
+"
+`;
