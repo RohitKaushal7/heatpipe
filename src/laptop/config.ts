@@ -119,6 +119,14 @@ export async function readSettings(configDir: string): Promise<{ keepOutput: boo
   if (typeof keep_output !== "boolean") throw new Error(`${file}: keep_output should be true or false`);
   return { keepOutput: keep_output };
 }
+/** What a minute of waiting is worth, in dollars. Only the suggestions of `heatpipe status` go by it, so a mistake here stops
+ * nothing else. */
+export async function readWaitingCosts(configDir: string): Promise<number> {
+  const file = path.join(configDir, "config.toml");
+  const { waiting_costs = 0.2 } = (await readToml(file)) ?? {};
+  if (typeof waiting_costs === "number" && waiting_costs >= 0 && waiting_costs <= 10) return waiting_costs;
+  throw new Error(`${file}: waiting_costs should be a number of dollars from 0 to 10`);
+}
 
 export async function readAccounts(configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");

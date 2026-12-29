@@ -7,6 +7,7 @@ import {
   type Resolved,
   readAccounts,
   readSettings,
+  readWaitingCosts,
   resolveProject,
 } from "../src/laptop/config.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
@@ -338,4 +339,20 @@ test("whether output is kept: yes, unless it says no, and anything else is refus
   expect(await settings('[accounts.a]\nhost = "x"\n')).toEqual({ keepOutput: true });
   expect(await settings("keep_output = false\n[accounts.a]\nhost = 'x'\n")).toEqual({ keepOutput: false });
   expect(settings('keep_output = "no"\n')).rejects.toThrow(/config\.toml: keep_output should be true or false/);
+});
+
+test("a minute of waiting counts as 20 cents unless it says otherwise, and a mistake there is nobody else's concern", async () => {
+  const folder = (toml: string) => tempDir({ "config.toml": toml });
+  expect(await readWaitingCosts(await tempDir())).toBe(0.2);
+  expect(await readWaitingCosts(await folder('[accounts.a]\nhost = "x"\n'))).toBe(0.2);
+  expect(await readWaitingCosts(await folder("waiting_costs = 0.05\n"))).toBe(0.05);
+  expect(await readWaitingCosts(await folder("waiting_costs = 0\n"))).toBe(0);
+  for (const bad of ['"much"', "-1", "11", "nan"]) {
+    const dir = await folder(`waiting_costs = ${bad}\n[accounts.a]\nhost = "x"\n`);
+    await expect(readWaitingCosts(dir)).rejects.toThrow(
+      /config\.toml: waiting_costs should be a number of dollars from 0 to 10/,
+    );
+    expect(await readSettings(dir)).toEqual({ keepOutput: true });
+    expect((await readAccounts(dir)).map((a) => a.name)).toEqual(["a"]);
+  }
 });

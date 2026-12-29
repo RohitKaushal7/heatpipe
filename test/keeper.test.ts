@@ -1055,6 +1055,32 @@ test("a new daemon doesn't lose sight of a run it has only just taken over", asy
   expect(s.db.machine(m.name)!.heard!.inUse).toBe(true);
 });
 
+test("an open page hears which smaller sizes there are, and the cloud is asked for them once a day", async () => {
+  const s = await start();
+  const asked = () => s.fake.calls.filter((c) => c.startsWith("GET /v2/sizes")).length;
+  const look = async (live: boolean) => {
+    const got = await s.keeper.status({ live });
+    await Bun.sleep(20); // (they are fetched beside the answer, which doesn't wait for them)
+    return got;
+  };
+  expect(await look(false)).toMatchObject({ size: "c-16", maxRunHours: 6 });
+  expect(asked()).toBe(0);
+  await look(true);
+  expect((await look(true)).sizes).toEqual([
+    { slug: "c-4", cpus: 4, memory: 8 * 2 ** 30, price: 0.125 },
+    { slug: "c-8", cpus: 8, memory: 16 * 2 ** 30, price: 0.25 },
+    { slug: "c-16", cpus: 16, memory: 32 * 2 ** 30, price: 0.5 },
+  ]);
+  s.clock.pass(23 * HOUR);
+  await look(true);
+  expect(asked()).toBe(1);
+  s.clock.pass(2 * HOUR);
+  s.fake.next.refuse = { path: "GET /v2/sizes", status: 403, message: "not today" };
+  await look(true);
+  expect((await look(true)).sizes?.length).toBe(3); // (what is known stays)
+  expect(asked()).toBe(2);
+});
+
 test("a second account at the same team doesn't call this one's machine a stray", async () => {
   const s = await start();
   await s.need();

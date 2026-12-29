@@ -116,7 +116,11 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
       ...(isUp ? { readyAt: now - b.ago + b.boot, runs: useRuns(b), load: b.old ? undefined : loadOf(b) } : {}),
     };
   });
-  const account = { account: "work", strays: [], needsYou: [], spent: 20.807, limit: 50, watcher: null };
+  const account = {
+    ...{ account: "work", strays: [], needsYou: [], spent: 20.807, limit: 50, watcher: null },
+    ...{ size: "c-16", idleMinutes: 10, maxRunHours: 6 },
+    sizes: [4, 8, 16].map((n) => ({ slug: `c-${n}`, cpus: n, memory: n * 2 * GB, price: n / 32 })),
+  };
   const use = (b: Box): Use => ({
     ...{ version: "1", inUse: Boolean(b.runs?.length), idleFor: b.idleFor ?? 0, building: false },
     ...{ holds: { bases: {}, setup: {} }, runs: useRuns(b), load: b.old ? undefined : loadOf(b) },

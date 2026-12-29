@@ -1,10 +1,11 @@
 import { deleteMachine } from "../commands/down.ts";
 import { askDaemon } from "../laptop/ask.ts";
+import { readWaitingCosts } from "../laptop/config.ts";
 import { openDb, type Past, type RunRow } from "../laptop/db.ts";
 import type { Down } from "../laptop/keeper.ts";
 import type { Status } from "../laptop/messages.ts";
 import { readOutput } from "../laptop/output.ts";
-import { stateRoot } from "../laptop/places.ts";
+import { configDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
 import { degrees } from "./laptop.ts";
 import { gist } from "./past.ts";
@@ -19,6 +20,8 @@ export type Source = {
   output(id: string): Promise<string[] | null>;
   /** How hot the laptop is, if anybody says. */
   degrees(): number | null;
+  /** What a minute of waiting counts as, in dollars. It fails if config.toml says something odd. */
+  waitingCosts(): Promise<number>;
   /** Has a run stopped, and says what is being done about it. */
   stop(r: RunRow): string;
   /** Deletes a machine that heatpipe made. Without `force` it doesn't while something needs it. */
@@ -66,6 +69,7 @@ export function fromDaemon(): Source {
     past: (since) => db.past(since),
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),
     degrees,
+    waitingCosts: () => readWaitingCosts(configDir()),
     stop: stopCommand,
     down: (name, force) => deleteMachine({ name, force }),
     leave() {

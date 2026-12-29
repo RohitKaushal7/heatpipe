@@ -3,6 +3,10 @@
 # The last 200 lines each command printed are kept on the laptop for a week, for heatpipe status. false: none are.
 keep_output = true
 
+# What a minute of waiting is worth to you, in dollars. heatpipe status weighs it against what the machines cost when it suggests an
+# idle time or a size.
+waiting_costs = 0.20
+
 [accounts.work]
 cloud = "digitalocean"
 owners = ["acme"]              # GitHub owners whose repos run there

@@ -1,5 +1,6 @@
 import type { Load, Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
+import { offered } from "./choose.ts";
 import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
 import type { CloudAccount } from "./config.ts";
 import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
@@ -71,6 +72,11 @@ export type AccountStatus = {
   limit: number;
   /** After how long without use a machine goes. */
   idleMinutes?: number;
+  /** The size of the next machine, as the cloud calls it, and how long a run may take. */
+  size?: string;
+  maxRunHours?: number;
+  /** For someone who goes on looking: the sizes that heatpipe offers, up to that one. Memory in bytes, dollars an hour. */
+  sizes?: { slug: string; cpus: number; memory: number; price: number }[];
   /** What the next machine starts from. */
   image: { madeAt: number; bytes: number } | null;
   needsYou: string[];
@@ -87,6 +93,7 @@ const PLAIN = "ubuntu-24-04-x64";
 const LOOK = 45_000;
 const LOOK_AGAIN = 10_000;
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const page = (e: MachineEntry) => `https://cloud.digitalocean.com/droplets/${e.id}`;
 const NEW_TOKEN = "Run heatpipe init for a new token.";
 const dollars = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -468,6 +475,25 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
 
   /** What the cloud listed last under this laptop's tag. */
   let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[], isDenied: false };
+  /** The cloud's sizes, for someone who looks. */
+  let offer = { at: Number.NEGATIVE_INFINITY, sizes: [] as Size[] };
+  function smallerSizes(): AccountStatus["sizes"] {
+    if (Math.abs(now() - offer.at) >= DAY) {
+      offer.at = now(); // (whatever comes of it, it isn't asked again today, and nobody waits for it)
+      const { cloud } = d;
+      cloud.sizes().then(
+        (sizes) => {
+          if (cloud === d.cloud) offer.sizes = sizes;
+        },
+        () => {},
+      );
+    }
+    const here = offered(offer.sizes, a.region);
+    const most = here.find((s) => s.slug === a.size)?.cpus ?? 0;
+    const fits = here.filter((s) => s.cpus <= most);
+    if (fits.length === 0) return undefined;
+    return fits.map(({ slug, cpus, memory, price }) => ({ slug, cpus, memory: memory * 2 ** 20, price }));
+  }
 
   const self = {
     account: a,
@@ -534,6 +560,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       keys = null;
       trouble = null;
       listed.at = Number.NEGATIVE_INFINITY;
+      offer = { at: Number.NEGATIVE_INFINITY, sizes: [] };
       for (const m of [lookedAt, triedAt, oddSince]) m.clear();
       for (const e of entries()) if (e.refused) d.db.changeMachine(e.name, { refused: null });
     },
@@ -688,6 +715,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       return {
         ...{ account: a.name, machines, strays, needsYou },
         ...{ spent: d.db.spent(a.name, now()), limit: a.monthlyLimit, idleMinutes: a.idleMinutes },
+        ...{ size: a.size, maxRunHours: a.maxRunHours, sizes: o.live ? smallerSizes() : undefined },
         image: image ? { madeAt: image.madeAt, bytes: image.bytes } : null,
       };
     },
