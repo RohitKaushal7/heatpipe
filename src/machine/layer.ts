@@ -3,7 +3,7 @@ import path from "node:path";
 import { type GitCtx, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, SentFolder } from "../shared/protocol.ts";
-import { mountBase, savedIndex } from "./base.ts";
+import { dropBase, mountAll, mountBase, savedIndex } from "./base.ts";
 import { HOME, type ProjectDirs } from "./dirs.ts";
 import { HP } from "./enter.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
@@ -50,7 +50,17 @@ export async function openLayer(
   for (const base of wanted ? [wanted, null] : [null]) {
     const at = path.join(dir, base ? "on-base" : "from-nothing");
     const start = performance.now();
-    const ctx = await fill(p, store, sent, base, at);
+    let ctx: GitCtx;
+    try {
+      if (base) await mountAll(p, base.id);
+      ctx = await fill(p, store, sent, base, at);
+    } catch (e) {
+      if (!base || /ENOSPC|No space left/.test(`${e}`)) throw e;
+      // Damaged, as by a power cut while it was written. Without it this run takes longer, and the next one has a new base.
+      console.error(`the base ${base.id} of ${p.key} can't be used, so it goes: ${(e as Error).message}`);
+      await dropBase(p, base.id);
+      continue;
+    }
     const applied = performance.now();
     const got = await fingerprint(ctx);
     if (got !== sent.tree) {

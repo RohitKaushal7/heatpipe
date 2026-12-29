@@ -55,10 +55,7 @@ test("from its name to a first command that ran there, before the cloud there wa
   for (const text of ["opens no port", "✓ container", "✓ setup", "a\r\n1\r\n", "Done. Try"])
     expect(seen).toContain(text);
   expect(await config()).toBe(
-    CLOUD.replace(
-      "# Work",
-      '[accounts.desk]\nhost = "desk"\nowners = ["acme"]\nmemory = 1   # GB. Without it, all there is\ncpus = 1   # Without it, all there are\n\n# Work',
-    ),
+    CLOUD.replace("# Work", '[accounts.desk]\nhost = "desk"\nowners = ["acme"]\nmemory = 1   # GB\ncpus = 1\n\n# Work'),
   );
   expect(await l.heatpipe(dir, ["run", "--", "cat", "notes.txt"])).toMatchObject({
     code: 0,
@@ -73,6 +70,24 @@ test("a second time it only asks about the project", async () => {
   expect((await t.end()).code).toBe(0);
   expect(t.seen()).not.toMatch(/Memory it may use|Whose|Token/);
 }, 90_000);
+
+test("another laptop is offered the limits there are, and shares the container", async () => {
+  const other = await laptop({ config: "", env: d.env, times: { here: 300 } });
+  const id = await d.inspect("{{.Id}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}");
+  const t = terminal(other.env, dir, ["init", "--host", "desk"]);
+  await t.until("on it already, for another laptop");
+  await t.answer("Memory it may use, in GB: [1]", "");
+  await t.answer("CPUs it may use: [1]", "");
+  await t.answer("Whose projects may run there?", "");
+  await t.answer("The first command to run?", "cat notes.txt", 60_000);
+  expect((await t.end()).code).toBe(0);
+  expect(t.seen()).not.toContain("container  ");
+  expect(await d.inspect("{{.Id}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}")).toBe(id);
+  // The first one is told before it takes it from both.
+  const no = terminal(l.env, dir, ["remove", "desk"]);
+  await no.answer(/2 laptops have used it[\s\S]*Remove it\? \[y\/N\]/, "n");
+  expect((await no.end()).code).toBe(1);
+}, 120_000);
 
 test("heatpipe down leaves it alone, and says what would take heatpipe off it", async () => {
   const r = await l.heatpipe(dir, ["down", "desk"]);
@@ -106,3 +121,20 @@ test("removing it takes a person or a plain word, and never a machine in a cloud
   const again = await l.heatpipe(dir, ["remove", "desk", "--force"]);
   expect([again.code, again.stderr]).toEqual([125, expect.stringContaining("no container on desk")]);
 }, 120_000);
+
+test("one that was broken off in the middle can be gone on with, or taken away", async () => {
+  const other = await laptop({ config: "", env: d.env, times: { here: 300 } });
+  const t = terminal(other.env, dir, ["init", "--host", "desk"]);
+  await t.answer("Memory it may use, in GB:", "1");
+  await t.answer("CPUs it may use:", "1");
+  await t.answer("Whose projects may run there?", "");
+  await t.until("… setup", 60_000);
+  t.type("\x03");
+  expect((await t.end()).code).toBe(130);
+  const again = terminal(other.env, dir, ["init", "--host", "desk"]);
+  await again.answer("The first command to run?", "cat notes.txt", 90_000);
+  expect((await again.end()).code).toBe(0);
+  expect(again.seen()).not.toMatch(/Memory it may use|Whose/);
+  expect((await other.heatpipe(dir, ["remove", "desk", "--force"])).code).toBe(0);
+  expect(await d.exists()).toBe(false);
+}, 180_000);

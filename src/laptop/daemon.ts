@@ -175,32 +175,41 @@ export async function runDaemon(): Promise<void> {
 
   /** A machine of somebody's own goes by its account and host. */
   const ownName = (a: HandAccount) => `host:${a.name}:${a.host}`;
-  /** By that name: what its account says now, and whether heatpipe is at work there before commands can use it. */
-  const owns = new Map<string, { account: HandAccount; isSettling: boolean }>();
+  type Own = {
+    /** What the configuration says now. */
+    account: HandAccount;
+    /** Since when heatpipe is being set up there, as performance.now() counts. */
+    settlingSince: number | null;
+    /** One look or change at a time. */
+    using: Promise<SshTarget> | null;
+  };
+  const owns = new Map<string, Own>();
   const leavingOwn = new AbortController();
   function ownContact(account: HandAccount): Contact {
     const name = ownName(account);
-    const own = owns.get(name) ?? { account, isSettling: false };
+    const own: Own = owns.get(name) ?? { account, settlingSince: null, using: null };
     own.account = account;
     owns.set(name, own);
-    /** Has the container as the account says, which can take minutes after an update of heatpipe's. */
-    const use = async (patience?: number): Promise<SshTarget> => {
-      const key = await ownKey(stateRoot());
-      const { account: a } = own;
-      const known = db.box(a.name);
-      try {
+    /** Looks at the container and has it as the account says. */
+    const use = (patience?: number): Promise<SshTarget> => {
+      own.using ??= (async () => {
+        const key = await ownKey(stateRoot());
+        const { account: a } = own;
         const box = await useBox(a, key, {
           ...{ giveUp: leavingOwn.signal, patience },
-          hasAnswered: () => {
-            own.isSettling = true;
+          settling() {
+            own.settlingSince = performance.now();
           },
         });
-        if (JSON.stringify(box) !== JSON.stringify(known)) db.setBox(a.name, box);
+        if (JSON.stringify(box) !== JSON.stringify(db.box(a.name))) db.setBox(a.name, box);
         return targetOf(a, box, key.file);
-      } finally {
-        own.isSettling = false;
-      }
+      })().finally(() => {
+        own.settlingSince = null;
+        own.using = null;
+      });
+      return own.using;
     };
+    const lookLater = () => void use().catch((e) => console.error(`${name}: ${e.message}`));
     let c = contacts.get(name);
     if (!c) {
       const here = () => ({
@@ -210,14 +219,19 @@ export async function runDaemon(): Promise<void> {
       // By the record first: that takes one connection, and looking takes two.
       const target = async ({ failed, patience }: { failed: boolean; patience: number }) => {
         const known = db.box(own.account.name);
-        if (failed || !known || !isCurrent(own.account, known)) return use(patience);
-        return targetOf(own.account, known, (await ownKey(stateRoot())).file);
+        if (failed || !known || !isCurrent(own.account, known)) return { to: await use(patience), byRecord: false };
+        // It is looked at all the same: the machine can have another address by now, which commands aren't to reach.
+        void contacts
+          .get(name)
+          ?.up()
+          .then(lookLater, () => {});
+        return { to: targetOf(own.account, known, (await ownKey(stateRoot())).file), byRecord: true };
       };
       c = contact(target, { name, here });
       contacts.set(name, c);
-    } else if (c.isUp && !own.isSettling) {
+    } else if (c.isUp && !own.using) {
       const known = db.box(account.name);
-      if (known && !isCurrent(account, known)) void use().catch((e) => console.error(`${name}: ${e.message}`)); // (new limits)
+      if (known && !isCurrent(account, known)) lookLater(); // (new limits)
     }
     return c;
   }
@@ -552,12 +566,6 @@ export async function runDaemon(): Promise<void> {
       command.account = account.name;
       if (isCloud(account)) return cloudMachine(command, account, maxMs, say);
       const next = may[i + 1]?.account.name;
-      if (next === undefined) {
-        const c = ownContact(account);
-        command.machine = c.name;
-        await Promise.race([c.ready(say, { firstTry: true }), command.wire.closed]);
-        return c;
-      }
       const c = await ownMachine(command, account, next, say);
       if (c) return c;
     }
@@ -565,36 +573,55 @@ export async function runDaemon(): Promise<void> {
   }
   /** Machines of one's own that a command has waited for in vain, until they answer again. The commands after it go on at once. */
   const isAway = new Set<string>();
-  /** A machine of one's own, if it answers soon. If not, there is another account to go to. */
-  async function ownMachine(command: Command, a: HandAccount, next: string, say: Say): Promise<Contact | null> {
+  /** A machine of one's own. If there is another account to go to, only if it answers soon: null says that it doesn't. */
+  async function ownMachine(
+    command: Command,
+    a: HandAccount,
+    next: string | undefined,
+    say: Say,
+  ): Promise<Contact | null> {
     const c = ownContact(a);
     if (c.isUp) isAway.delete(c.name);
+    if (next === undefined) command.machine = c.name;
     const own = owns.get(c.name)!;
-    const patience = c.wasUp && c.silentFor < 60_000 ? times().blip : times().reach;
+    const wasHere = c.wasUp && c.silentFor < 60_000;
+    const patience = wasHere ? times().blip : times().reach;
     const before = c.failures;
     let since = performance.now();
     let left = false;
+    let told = false;
     /** Null: it can't be told, or not yet. */
     let there: boolean | null = null;
-    if (!c.isUp && !isAway.has(c.name))
+    if (next !== undefined && !c.isUp && !isAway.has(c.name))
       void isThere(a, patience).then((yes) => {
         there = yes ?? there;
         if (yes === null) since += times().blip - patience; // (nobody to ask but SSH itself, which takes longer)
       });
+    /** Why it isn't worth waiting any longer. Null once nobody waits. */
     const inVain = async (): Promise<string | null> => {
       for (; !left; await Bun.sleep(25)) {
-        const waited = performance.now() - since;
-        if (c.isUp || own.isSettling)
-          since = performance.now(); // (it is there, and only has something to do first)
+        const now = performance.now();
+        const settling = own.settlingSince === null ? 0 : now - own.settlingSince;
+        if (settling > 2000 && !told) {
+          told = true;
+          say(`setting up heatpipe on ${a.host}, which takes a minute or two`);
+        }
+        if (next === undefined) continue;
+        const failed = c.failures > before ? c.failure : null; // (what went wrong earlier says nothing about now)
+        if (settling > times().settleWait) return `heatpipe is still being set up on ${a.host}.`;
+        if (c.isUp || settling > 0)
+          since = now; // (it is there, and only has something to do first)
         else if (isAway.has(c.name)) return "";
-        else if (c.failure instanceof BoxError) return c.failure.message;
+        // One that was here a moment ago may only be starting again.
+        else if (failed instanceof BoxError && !wasHere) return failed.message;
         // (the first try goes by the record, which can be out of date)
-        else if (there && c.failures > before + 1) return `${c.failure?.message}.`;
-        else if (waited > (there ? times().getIn : patience)) return `${a.host} doesn't answer.`;
+        else if (there && !wasHere && c.failures > before + 1) return `${failed?.message}.`;
+        else if (now - since > (there && !wasHere ? times().getIn : patience))
+          return failed instanceof BoxError ? failed.message : `${a.host} doesn't answer.`;
       }
       return null;
     };
-    const ready = c.ready(say).then(() => null);
+    const ready = c.ready(say, { firstTry: next === undefined }).then(() => null);
     const why = await Promise.race([ready, inVain(), command.wire.closed.then(() => null)]).finally(() => {
       left = true;
       ready.catch(() => {});

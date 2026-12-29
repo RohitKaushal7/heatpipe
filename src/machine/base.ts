@@ -283,14 +283,29 @@ async function dropOld(p: ProjectDirs, current: string): Promise<void> {
     .map((f) => f.slice(0, -5));
   const aged = await Promise.all(ids.map(async (id) => ({ id, at: (await stat(`${bases}/${id}.json`)).mtimeMs })));
   const old = aged.filter((b) => b.id !== current).sort((a, b) => b.at - a.at);
-  for (const { id } of old.slice(KEEP - 1)) {
-    const at = path.join("/run/heatpipe/bases", p.key, id);
-    const kept = path.join("/run/heatpipe/kept", p.key, id);
-    for (const m of [path.join(kept, "all"), path.join(kept, "packed"), at])
-      await run(["umount", "-l", m], { allowFail: true });
-    // --one-file-system: should one of them still be mounted, what it shows isn't to be deleted.
-    await run(["rm", "-rf", "--one-file-system", at, kept]);
-    for (const ext of ["json", "index", "sqfs", "kept.sqfs"]) await rm(`${bases}/${id}.${ext}`, { force: true });
-    await run(["rm", "-rf", "--one-file-system", path.join(p.dir, "kept-runs", id)]);
-  }
+  for (const { id } of old.slice(KEEP - 1)) await dropFiles(p, id);
+}
+async function dropFiles(p: ProjectDirs, id: string): Promise<void> {
+  const at = path.join("/run/heatpipe/bases", p.key, id);
+  const kept = path.join("/run/heatpipe/kept", p.key, id);
+  for (const m of [path.join(kept, "all"), path.join(kept, "packed"), at])
+    await run(["umount", "-l", m], { allowFail: true });
+  // --one-file-system: should one of them still be mounted, what it shows isn't to be deleted.
+  await run(["rm", "-rf", "--one-file-system", at, kept]);
+  const bases = path.join(p.dir, "bases");
+  for (const ext of ["json", "index", "sqfs", "kept.sqfs"]) await rm(`${bases}/${id}.${ext}`, { force: true });
+  await run(["rm", "-rf", "--one-file-system", path.join(p.dir, "kept-runs", id)]);
+}
+export const hasBase = (p: ProjectDirs, id: string): Promise<boolean> =>
+  Bun.file(path.join(p.dir, "bases", `${id}.json`)).exists();
+/** One that can't be used any more. The project has none then, until a new one is built. */
+export async function dropBase(p: ProjectDirs, id: string): Promise<void> {
+  const current = path.join(p.dir, "bases", "current.json");
+  if ((await currentBase(p).catch(() => null))?.id === id) await rm(current, { force: true });
+  await dropFiles(p, id);
+}
+/** Mounts all there is of a base, so that what is damaged of it shows before anything goes by it. */
+export async function mountAll(p: ProjectDirs, id: string): Promise<void> {
+  await mountBase(p, id);
+  if (await Bun.file(path.join(p.dir, "bases", `${id}.kept.sqfs`)).exists()) await mountKept(p, id);
 }

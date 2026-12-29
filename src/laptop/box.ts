@@ -1,5 +1,6 @@
 import net from "node:net";
 import { run } from "../shared/proc.ts";
+import { times } from "../shared/times.ts";
 import type { HandAccount } from "./config.ts";
 import { settle, setupVersion } from "./settle.ts";
 import type { SshTarget } from "./tunnel.ts";
@@ -44,11 +45,10 @@ const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 const sshTo = (a: HandAccount, patience = 8): string[] => [
   ...["ssh", "-T", ...(a.sshConfig ? ["-F", a.sshConfig] : [])],
   ...[
-    "BatchMode=yes",
-    `ConnectTimeout=${patience}`,
-    "ForwardAgent=no",
-    "ForwardX11=no",
-    "ServerAliveInterval=5",
+    ...["BatchMode=yes", `ConnectTimeout=${patience}`, "ForwardAgent=no", "ForwardX11=no"],
+    ...["ServerAliveInterval=5", "ServerAliveCountMax=3"],
+    // One of its own: a connection that somebody's other terminals share can be dead for minutes, and ports forwarded for them aren't ours.
+    ...["ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes"],
   ].flatMap((o) => ["-o", o]),
   a.host,
 ];
@@ -76,18 +76,40 @@ export async function isThere(a: HandAccount, within: number): Promise<boolean |
   });
 }
 
+type Hurry = {
+  /** For how many seconds it tries to connect. */
+  patience?: number;
+  /** In ms, for all of it: Docker can hang, and a command waits. */
+  within?: number;
+};
 /** Runs a script on the machine as whoever its SSH logs in. */
-async function onHost(a: HandAccount, script: string, args: string[] = [], patience?: number): Promise<string> {
-  const r = await run([...sshTo(a, patience), `sh -s -- ${args.map(quote).join(" ")}`], {
-    input: script,
-    allowFail: true,
+async function onHost(a: HandAccount, script: string, args: string[] = [], o: Hurry = {}): Promise<string> {
+  const within = o.within ?? times().look;
+  const signal = AbortSignal.timeout(within);
+  const r = await run([...sshTo(a, o.patience), `sh -s -- ${args.map(quote).join(" ")}`], {
+    ...{ input: script, allowFail: true, signal },
   });
   const said = r.stderr.trim();
+  if (signal.aborted)
+    throw new AwayError(
+      `${a.host} can't be used: it, or Docker on it, didn't answer for ${Math.round(within / 1000)} s`,
+    );
   if (r.code === 255)
     throw new AwayError(`${a.host} can't be reached: ${said.split("\n").at(-1) || "ssh ended without a word"}`);
   if (r.code !== 0) throw new BoxError(`${a.host}: ${said.split("\n").slice(-15).join("\n") || `exit ${r.code}`}`);
   return Buffer.from(r.stdout).toString();
 }
+/** `ask <format> <container>` says that of the container, or nothing if there is none. Only Docker's own word for that counts: one that is
+ * stopped says "no such file" of its socket. And what it warns of is no answer. */
+const ASK = `
+ask() {
+  if said=$(docker inspect --type container -f "$1" "$2" 2>/dev/null); then echo "$said"; return 0; fi
+  why=$(docker inspect --type container -f x "$2" 2>&1 >/dev/null) || true
+  case $why in *[Nn]"o such container"* | *[Nn]"o such object"*) return 0 ;; esac
+  echo "\${why:-docker inspect failed}" >&2
+  return 1
+}
+`;
 /** Lines of "name value". */
 const lines = (text: string) =>
   new Map(
@@ -113,8 +135,8 @@ export async function lookAtHost(a: HandAccount): Promise<Host> {
 [ ! -r /etc/os-release ] || (. /etc/os-release; echo "name $PRETTY_NAME")
 [ "$(uname -s)" = Linux ] || exit 0
 ${SIZE}
-if docker=$(docker version -f '{{.Server.Version}}' 2>&1); then echo "docker $docker"
-else echo "refused $(echo "$docker" | tail -1)"; fi`,
+if docker=$(docker version -f '{{.Server.Version}}' 2>/dev/null); then echo "docker $docker"
+else echo "refused $(docker version -f x 2>&1 >/dev/null | tail -1)"; fi`,
     ),
   );
   const [system, arch] = [got.get("system") ?? "", got.get("arch") ?? ""];
@@ -133,51 +155,65 @@ else echo "refused $(echo "$docker" | tail -1)"; fi`,
   };
 }
 
-/** What the container may use: what the account says, and never more than there is. Docker can't take a limit away again, so there
- * always is one. */
-export function limitsOf(a: HandAccount, host: { cpus: number; memory: number }): { memory: number; cpus: number } {
+type Limits = { memory: number; cpus: number };
+/** What the container is to have: what the account says, and never more than there is. What it doesn't say stays as it is, since another
+ * laptop may have set that. Docker can't take a limit away again, so there always is one. */
+export function limitsOf(a: HandAccount, host: Limits, now: Limits = host): Limits {
   return {
-    memory: Math.min(host.memory, a.memory === undefined ? host.memory : Math.round(a.memory * GB)),
-    cpus: Math.min(host.cpus, a.cpus ?? host.cpus),
+    memory: Math.min(host.memory, a.memory === undefined ? now.memory || host.memory : Math.round(a.memory * GB)),
+    cpus: Math.min(host.cpus, a.cpus ?? (now.cpus || host.cpus)),
   };
 }
 const cpuset = (cpus: number) => `0-${cpus - 1}`;
 
 const INSPECT = `{{.Id}}|{{index .Config.Labels "dev.heatpipe"}}|{{.State.Running}}|{{.HostConfig.Memory}}|{{.HostConfig.CpusetCpus}}`;
-/** Finds heatpipe's container on the machine, and has it know this laptop's key and the machine's own addresses. Null if there is
- * none. */
+/** Where the machine's own addresses are kept, for the firewall. It is gone at every start of the container, and without it no command is let
+ * in: the machine may have others by then. */
+const ADDRESSES = "/run/heatpipe-host.nft";
+/** Finds heatpipe's container on the machine and has it know the machine's own addresses, and this laptop's key if there is one to give.
+ * Null if there is none. */
 export async function lookAtBox(
   a: HandAccount,
-  key: string,
-  patience?: number,
-): Promise<{ box: Found | null; host: { cpus: number; memory: number } }> {
+  key: string | null,
+  o: Hurry = {},
+): Promise<{ box: Found | null; host: Limits }> {
   const text = await onHost(
     a,
-    `${SIZE}
-said=$(docker inspect --type container -f '${INSPECT}' "$1" 2>&1) || {
-  case $said in *"o such"*) exit 0 ;; esac
-  echo "$said" >&2; exit 1
-}
+    `${SIZE}${ASK}
+said=$(ask '${INSPECT}' "$1") || exit 1
+[ -n "$said" ] || exit 0
 echo "box $said"
 case $said in *"|box|true|"*) ;; *) exit 0 ;; esac
-own=$(ip -o addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 }'); [ -n "$own" ] || own=$(hostname -I 2>/dev/null)
+own=$(ip -o addr show scope global 2>/dev/null | awk '{ print $4 }'); [ -n "$own" ] || own=$(hostname -I 2>/dev/null)
 docker exec -i "$1" sh -s -- "$2" "$own" <<'INSIDE'
 umask 077
+lib=/usr/local/lib/heatpipe
 mkdir -p /root/.ssh
-grep -qxF "$1" /root/.ssh/authorized_keys 2>/dev/null || echo "$1" >> /root/.ssh/authorized_keys
+[ -z "$1" ] || grep -qxF "$1" /root/.ssh/authorized_keys 2>/dev/null || echo "$1" >> /root/.ssh/authorized_keys
 [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key
-echo "hostKey $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
-echo "setup $(cat /usr/local/lib/heatpipe/setup-version 2>/dev/null)"
-echo "laptops $(grep -c . /root/.ssh/authorized_keys)"
-[ -f /etc/heatpipe/box ] || exit 0
-new=$(for ip in $2; do case $ip in *:*) set=host6 ;; *) set=host4 ;; esac; echo "add element inet heatpipe $set { $ip }"; done)
-if [ "$new" != "$(cat /etc/heatpipe/host.nft 2>/dev/null)" ]; then
-  echo "$new" > /etc/heatpipe/host.nft
-  [ ! -f /usr/local/lib/heatpipe/firewall.nft ] || nft -f /usr/local/lib/heatpipe/firewall.nft
+# The label says that this is one, so what goes by that has to know it too. Without it, it was set up without a firewall.
+[ -f /etc/heatpipe/box ] || { mkdir -p /etc/heatpipe && touch /etc/heatpipe/box && rm -f $lib/setup-version; }
+new=$(for ip in $2; do case $ip in
+  *:*) echo "add element inet heatpipe host6 { $ip }" ;; # (with everything in its network: at home that is every other device)
+  *) echo "add element inet heatpipe host4 { \${ip%/*} }" ;;
+esac; done)
+if [ ! -f ${ADDRESSES} ] || [ "$new" != "$(cat ${ADDRESSES})" ]; then
+  echo "$new" > ${ADDRESSES}
+  if [ -f $lib/setup-version ]; then
+    if ! systemctl restart heatpipe-firewall 2>/dev/null; then
+      rm -f ${ADDRESSES} # (which keeps the runner from starting, and has the next look try again)
+      echo "the firewall in heatpipe's container doesn't load, so nothing runs there" >&2
+      exit 1
+    fi
+    [ ! -e /var/lib/heatpipe/runner.js ] || systemctl start heatpipe-runner
+  fi
 fi
+echo "hostKey $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+echo "setup $(cat $lib/setup-version 2>/dev/null)"
+echo "laptops $(grep -c . /root/.ssh/authorized_keys)"
 INSIDE`,
-    [boxName(), key],
-    patience,
+    [boxName(), key ?? ""],
+    o,
   );
   const got = lines(text);
   const host = { cpus: Number(got.get("cpus")), memory: Number(got.get("memory")) };
@@ -218,7 +254,7 @@ const IMAGE = `heatpipe-box:${new Bun.CryptoHasher("sha256")
   .slice(0, 12)}`;
 /** Makes an image, unless it is there. Not by `docker build`: its cache would stay behind for good, and nobody can tell whose it is. */
 export async function makeImage(a: HandAccount, o: { image: string; from: string; prepare: string }): Promise<void> {
-  await onHost(a, MAKE_IMAGE, [o.image, o.from, o.prepare]);
+  await onHost(a, MAKE_IMAGE, [o.image, o.from, o.prepare], { within: times().building });
 }
 const MAKE_IMAGE = `
 image=$1 from=$2 prepare=$3
@@ -238,7 +274,7 @@ docker commit --change 'CMD ["/sbin/init"]' --change 'LABEL ${LABEL}' "$id" "$im
 
 /** What the container may do beyond others: mount the bases, have a firewall of its own, and say what goes last when memory runs
  * out. It isn't privileged, and sees no device of the machine's but the ones that files are mounted by. */
-const RIGHTS = [
+export const RIGHTS = [
   ...["SYS_ADMIN", "NET_ADMIN", "SYS_RESOURCE"].flatMap((c) => ["--cap-add", c]),
   ...["--security-opt", "apparmor=unconfined", "--security-opt", "writable-cgroups=true", "--cgroupns", "private"],
   ...["--device", "/dev/loop-control", "--device-cgroup-rule", "b 7:* rmw"],
@@ -259,17 +295,23 @@ export async function makeBox(
   await onHost(
     a,
     `set -e
-name=$1 image=$2 memory=$3 cpus=$4 data="$1-data"; shift 4
+name=$1 image=$2 memory=$3 cpus=$4 data="$1-data" id= made=; shift 4
+undo() { # (only what was made just now, by the id or in the moment it was made)
+  [ -z "$id" ] || docker rm "$id" >/dev/null
+  [ -z "$made" ] || docker volume rm "$data" >/dev/null
+}
+trap 'undo' EXIT
 if docker volume inspect "$data" >/dev/null 2>&1; then
-  [ "$(docker volume inspect -f '{{index .Labels "dev.heatpipe"}}' "$data")" = box ] ||
+  [ "$(docker volume inspect -f '{{index .Labels "dev.heatpipe"}}' "$data" 2>/dev/null)" = box ] ||
     { echo "there is a volume named $data that heatpipe didn't make" >&2; exit 1; }
-else docker volume create --label ${LABEL} "$data" >/dev/null; fi
+else docker volume create --label ${LABEL} "$data" >/dev/null; made=yes; fi
 id=$(docker create --name "$name" --hostname heatpipe --label ${LABEL} --stop-signal SIGRTMIN+3 --restart unless-stopped "$@" \\
   --memory "$memory" --memory-swap "$memory" --cpuset-cpus "$cpus" --pids-limit -1 \\
   --tmpfs /run --tmpfs /run/lock -v "$data:/var/lib/heatpipe" "$image")
-docker start "$id" >/dev/null || { docker rm "$id" >/dev/null; exit 1; } # (by the id it was just given: that one is ours)
-docker exec "$id" sh -c 'mkdir -p /etc/heatpipe && touch /etc/heatpipe/box'`,
+docker start "$id" >/dev/null
+trap - EXIT`,
     [boxName(), image, `${limits.memory}`, cpuset(limits.cpus), ...RIGHTS],
+    { within: times().change },
   );
 }
 
@@ -285,24 +327,34 @@ export function targetOf(a: HandAccount, box: Pick<Box, "id" | "hostKey">, keyFi
 export async function useBox(
   a: HandAccount,
   key: { file: string; public: string },
-  /** `hasAnswered`: what comes now may take a while. */
-  o: { giveUp: AbortSignal; hasAnswered?(): void; patience?: number },
+  o: {
+    giveUp: AbortSignal;
+    patience?: number;
+    /** It has answered, and now heatpipe is set up in it, which takes a minute or more. */
+    settling?(): void;
+  },
 ): Promise<Box> {
-  const { box, host } = await lookAtBox(a, key.public, o.patience);
-  o.hasAnswered?.();
+  const { box, host } = await lookAtBox(a, key.public, { patience: o.patience });
   if (!box) throw new BoxError(`heatpipe isn't on ${a.host}. A person can put it there: heatpipe init, in a terminal.`);
   if (!box.running)
     throw new BoxError(`heatpipe's container on ${a.host} is stopped. To start it there: docker start ${boxName()}`);
-  const limits = limitsOf(a, host);
+  const limits = limitsOf(a, host, box);
   if (box.memory !== limits.memory || box.cpus !== limits.cpus)
     await onHost(a, 'docker update --memory "$2" --memory-swap "$2" --cpuset-cpus "$3" "$1" >/dev/null', [
       box.id,
       `${limits.memory}`,
       cpuset(limits.cpus),
     ]);
-  if (box.setup !== setupVersion) await settle(targetOf(a, box, key.file), o.giveUp);
-  return { host: a.host, id: box.id, hostKey: box.hostKey, asked: askedOf(a), setup: setupVersion };
+  if (box.setup !== setupVersion) {
+    o.settling?.();
+    await settle(targetOf(a, box, key.file), AbortSignal.any([o.giveUp, AbortSignal.timeout(times().settle)]));
+  }
+  return recordOf(a, box);
 }
+/** `setup`: what it has, if that isn't what this heatpipe brings. */
+export const recordOf = (a: HandAccount, box: Found, setup = setupVersion): Box => ({
+  ...{ host: a.host, id: box.id, hostKey: box.hostKey, asked: askedOf(a), setup },
+});
 const askedOf = (a: HandAccount) => JSON.stringify([a.memory ?? null, a.cpus ?? null]);
 /** Whether the record still says how it is to be. */
 export const isCurrent = (a: HandAccount, box: Box): boolean =>
@@ -315,16 +367,16 @@ export async function removeBox(a: HandAccount, id: string): Promise<void> {
   await onHost(
     a,
     `set -e
-said=$(docker inspect --type container -f '{{.Id}} {{index .Config.Labels "dev.heatpipe"}}' "$1" 2>&1) || {
-  case $said in *"o such"*) echo "it isn't there any more" >&2; exit 3 ;; esac
-  echo "$said" >&2; exit 1
-}
+${ASK}
+said=$(ask '{{.Id}} {{index .Config.Labels "dev.heatpipe"}}' "$1")
+[ -n "$said" ] || { echo "it isn't there any more" >&2; exit 3; }
 [ "$said" = "$1 box" ] || { echo "that container isn't heatpipe's" >&2; exit 1; }
-data=$(docker inspect --type container -f '{{range .Mounts}}{{if eq .Destination "/var/lib/heatpipe"}}{{.Name}}{{end}}{{end}}' "$1")
-image=$(docker inspect --type container -f '{{.Image}}' "$1")
+data=$(ask '{{range .Mounts}}{{if eq .Destination "/var/lib/heatpipe"}}{{.Name}}{{end}}{{end}}' "$1")
+image=$(ask '{{.Image}}' "$1")
 docker rm -f "$1" >/dev/null
 if [ -n "$data" ] && [ "$(docker volume inspect -f '{{index .Labels "dev.heatpipe"}}' "$data")" = box ]; then docker volume rm "$data" >/dev/null; fi
 if [ "$(docker image inspect -f '{{index .Config.Labels "dev.heatpipe"}}' "$image" 2>/dev/null)" = box ]; then docker image rm "$image" >/dev/null 2>&1 || true; fi`,
     [id],
+    { within: times().change },
   );
 }

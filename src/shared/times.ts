@@ -30,6 +30,12 @@ const TIMES = {
   blip: 10 * SECOND,
   /** One that does answer has this long until a command can use it. */
   getIn: 30 * SECOND,
+  /** A look at a machine of one's own is given up after this, and a change there after the next. */
+  look: 30 * SECOND,
+  change: 2 * MINUTE,
+  /** Setting heatpipe up there is given up after this. A command with another account to go to waits for less. */
+  settle: 10 * MINUTE,
+  settleWait: 2 * MINUTE,
   /** Building a base is stopped after this. */
   building: 30 * MINUTE,
   /** How long a machine whose "create" got no answer may still turn up. */

@@ -52,6 +52,26 @@ test("a person allows one repo by typing its name: that one runs there, another 
   expect(await readAllowed(s.configDir)).toEqual([{ repo: "github.com/someone/tool", account: "work" }]);
 });
 
+test("a project that runs elsewhere can be given to one account alone, by its name", async () => {
+  const s = await start(
+    '[accounts.desk]\nhost = "desk"\nowners = ["somebody"]\n\n[accounts.work]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["acme"]\n',
+  );
+  const dir = await repo("acme/tool");
+  const names = async () => {
+    const p = await resolveProject(dir, s.configDir);
+    return [p.account, ...p.others].map((a) => a.name);
+  };
+  const already = terminal(s.env, dir, ["allow", "work"]);
+  await already.until('runs in the account "work" already');
+  expect((await already.end()).code).toBe(0);
+  expect(await names()).toEqual(["work"]);
+  const t = terminal(s.env, dir, ["allow", "desk"]);
+  await t.until("and nowhere else");
+  await t.answer("Type acme/tool", "acme/tool");
+  expect((await t.end()).code).toBe(0);
+  expect(await names()).toEqual(["desk"]);
+});
+
 test("what is asked for in secret isn't shown, however soon it is typed", async () => {
   const s = await start("");
   const dir = await repo("acme/tool");

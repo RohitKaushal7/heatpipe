@@ -14,7 +14,7 @@ export type HandAccount = Allowed & {
   /** Its name in their SSH configuration. */
   host: string;
   sshConfig?: string;
-  /** What the container may use of it, in GB. Without it, all there is. */
+  /** What the container may use of it, in GB. Without it, what it may now. */
   memory?: number;
   cpus?: number;
 };
@@ -258,15 +258,17 @@ export const addOwnAccount = (configDir: string, a: HandAccount): Promise<void> 
     const text = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
     const block = [
       ...[`[accounts.${keyOf(a.name)}]`, `host = ${JSON.stringify(a.host)}`, ...listsOf(a)],
-      ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB. Without it, all there is`]),
-      ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}   # Without it, all there are`]),
+      ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB`]),
+      ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}`]),
     ].join("\n");
     const cloud = all.find(isCloud);
-    const head = cloud ? headOf(text, cloud.name) : -1;
-    // (what is said right above an account is about that one)
-    const at = head - (/(?:^[ \t]*#.*\n)+$/m.exec(text.slice(0, Math.max(0, head)))?.[0].length ?? 0);
-    if (head !== -1) await writeFile(file, `${text.slice(0, at)}${block}\n\n${text.slice(at)}`);
-    else await writeFile(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${block}\n`);
+    const at = cloud ? startOf(text, cloud.name) : -1;
+    const now =
+      at === -1
+        ? `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${block}\n`
+        : `${text.slice(0, at)}${block}\n\n${text.slice(at)}`;
+    Bun.TOML.parse(now); // (it is somebody's own file: rather an error now than one that can't be read)
+    await writeFile(file, now);
   });
 const START = "# heatpipe: where commands run, and whose.\n";
 const keyOf = (name: string) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
@@ -277,6 +279,16 @@ const listsOf = (a: Allowed) =>
 /** Where an account's block begins, or -1. */
 const headOf = (text: string, account: string) =>
   text.search(new RegExp(`^\\[accounts\\.("?)${RegExp.escape(account)}\\1\\]`, "m"));
+/** The same with the comment right above it, which is about that account. */
+function startOf(text: string, account: string): number {
+  let at = headOf(text, account);
+  while (at > 0) {
+    const before = text.lastIndexOf("\n", at - 2) + 1;
+    if (!/^[ \t]*#/.test(text.slice(before, at))) break;
+    at = before;
+  }
+  return at;
+}
 /** Changes the size in the block that addAccount wrote. False if it doesn't look like that any more. */
 export async function changeSize(configDir: string, account: string, from: string, to: string): Promise<boolean> {
   const file = path.join(configDir, "config.toml");

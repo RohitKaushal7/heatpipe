@@ -1,7 +1,6 @@
 import { AwayError, lookAtBox, removeBox } from "../laptop/box.ts";
 import { isCloud, readAccounts } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
-import { ownKey } from "../laptop/make.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { clean, cut } from "../status/sheet.ts";
 import { say, tilde, UsageError } from "./common.ts";
@@ -24,7 +23,7 @@ export async function removeCommand(args: string[]): Promise<number> {
   const known = db.box(name);
   if (!known)
     throw new Error(`This laptop has no container on ${a.host} in its record, so there is nothing to remove.`);
-  const { box } = await lookAtBox(a, (await ownKey(stateRoot())).public).catch((e) => {
+  const { box } = await lookAtBox(a, null).catch((e) => {
     if (e instanceof AwayError) throw new Error(`${e.message}. It has to be on for this.`);
     throw e;
   });

@@ -2,10 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { LinkLostError, openProject, type ProjectLink } from "../../src/laptop/link.ts";
+import { setupVersion } from "../../src/laptop/settle.ts";
 import { installRunner, openTunnel, type SshTarget, type Tunnel } from "../../src/laptop/tunnel.ts";
 import { run } from "../../src/shared/proc.ts";
 import { tempDir } from "../fixtures.ts";
-import { addressOf, buildImages, docker, inside, machineArgs, READY, RUN, removeAll } from "./images.ts";
+import { addressOf, boxArgs, buildImages, docker, inside, READY, RUN, removeAll } from "./images.ts";
 
 /** Test files that run side by side each get a machine of their own. */
 const SHARED = `heatpipe-test-${RUN}-hand${process.env.JEST_WORKER_ID ?? "1"}`;
@@ -32,9 +33,14 @@ export async function startMachine(own?: string): Promise<Machine> {
     if (!(await Bun.file(key).exists())) await run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key]);
     await buildImages();
     await removeAll(NAME);
-    await docker("run", "-d", ...machineArgs(NAME), READY);
+    await docker("run", "-d", ...boxArgs(NAME), READY);
     await sh(
       `install -d -m 700 /root/.ssh; echo '${(await Bun.file(`${key}.pub`).text()).trim()}' > /root/.ssh/authorized_keys`,
+    );
+    for (let i = 0; i < 100 && !/running|degraded/.test(await sh("systemctl is-system-running 2>&1 || true")); i++)
+      await Bun.sleep(50);
+    await sh(
+      `mkdir -p /etc/heatpipe; touch /etc/heatpipe/box /run/heatpipe-host.nft; sh /usr/local/lib/heatpipe/setup.sh; echo ${setupVersion} > /usr/local/lib/heatpipe/setup-version`,
     );
   }
   const address = await addressOf(NAME);

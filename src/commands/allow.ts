@@ -27,8 +27,10 @@ export async function allowCommand(args: string[]): Promise<number> {
   });
   const place = await placeOf(cwd);
   const what = place.origin?.split("/").slice(1).join("/") ?? path.basename(place.root);
-  if (its) {
-    say(`heatpipe: ${what} runs in the account "${its.account.name}" already`);
+  // (one that is named and isn't among them is a choice: from then on it goes there and nowhere else)
+  const may = its ? [its.account, ...its.others].map((a) => a.name) : [];
+  if (its && (!name || may.includes(name))) {
+    say(`heatpipe: ${what} runs in the account "${name ?? its.account.name}" already`);
     return 0;
   }
   const account = name ? accounts.find((a) => a.name === name) : accounts.length === 1 ? accounts[0] : null;
@@ -52,7 +54,7 @@ export async function allowCommand(args: string[]): Promise<number> {
   const who = isCloud(account)
     ? `Everyone who may open ${team ? `the DigitalOcean team "${team}"` : "that DigitalOcean account"}`
     : `Everyone who can log in to ${account.host}`;
-  say(`${what} will run on the machine of the account "${account.name}".`);
+  say(`${what} will run on the machine of the account "${account.name}"${its ? ", and nowhere else" : ""}.`);
   say(`${who} can then read it there: its files, uncommitted ones too, and what it prints.`);
   const typed = await asker.ask(`Type ${what} to allow it:`);
   asker.close();

@@ -2,7 +2,7 @@ import { lstat, open, readdir, readlink, rm } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, RunRequest, ToLaptop } from "../shared/protocol.ts";
-import { keptMounts } from "./base.ts";
+import { hasBase, keptMounts } from "./base.ts";
 import { changesOf, type Looked } from "./changes.ts";
 import type { ProjectDirs } from "./dirs.ts";
 import { type Enter, makeScratch } from "./enter.ts";
@@ -67,7 +67,8 @@ export async function runRequest(
     name: p.name,
     cwd: req.cwd,
     scratch,
-    kept: base && req.spec ? await keptMounts(p, base.id, req.spec) : [],
+    // (one that was damaged is gone by now: its folders would come up empty, and stay in the way of the new one's)
+    kept: base && req.spec && (await hasBase(p, base.id)) ? await keptMounts(p, base.id, req.spec) : [],
     mounts: [
       ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
       ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),

@@ -22,11 +22,14 @@ Only `heatpipe init` in a terminal puts it there. A command that finds none says
 [accounts.desk]
 host = "desk"
 owners = ["my-own-name"]
-memory = 32   # GB. Without it, all there is
-cpus = 12     # Without it, all there are
+memory = 32   # GB
+cpus = 12
 ```
 
-Other limits count from the next command on. A command that takes more memory than that is ended, alone, and heatpipe says so.
+Other limits count from the next command on. What isn't written stays as it is there: everything the machine has, unless somebody has set less. The
+limits are the container's, so the laptop that changed them last decides for all; `heatpipe init` offers a second laptop the ones there are.
+
+A command that takes more memory than that is ended, alone, and heatpipe says so.
 
 ## Which one a command goes to
 
@@ -41,7 +44,8 @@ Accounts that list the same owner are tried in the order they are written. `heat
 | is back                               | runs there again from the next command on                                                     |
 | goes away while a command runs        | stays: the run goes on, and the command picks it up when the machine is back                  |
 
-A project that you allowed with `heatpipe allow` goes to that one account only.
+A project that you allowed with `heatpipe allow` goes to that one account only. `heatpipe allow desk` also does that for a project that runs
+elsewhere so far. `heatpipe why -- <command>` says whose machine is up.
 
 ## What a command can reach there
 
@@ -51,10 +55,17 @@ connects to `localhost:5432` doesn't find your database. It sees none of the mac
 **This guards against mistakes, not against attackers.** The container isn't privileged, but it may mount file systems and set up a network, which is
 more than most may. Only list owners whose code you would run on that machine anyway.
 
+No command runs there without that fence. After every start the container waits until heatpipe has told it the machine's addresses, and if its firewall
+doesn't load, heatpipe says so and runs nothing. Of IPv6 addresses the machine's whole network is out of reach, since at home every other device has one of
+those.
+
 ## What stays there
 
 An idle container stays, and starts again with the machine. Each project keeps its three newest bases. A project that nothing has used for 30 days
 is removed, and comes back by itself when it is needed. `heatpipe down` leaves your machine alone.
+
+Nothing limits the disk it uses, and versions of Node and the like that projects asked for stay installed. `docker system df -v` on that machine shows the
+size of `heatpipe-data`. To start from nothing: `heatpipe remove desk`, then `heatpipe init --host desk`.
 
 `heatpipe remove` deletes a container only if it has heatpipe's label and is the one in this laptop's record. If other laptops use it, it says so first.
 

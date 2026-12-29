@@ -118,6 +118,28 @@ test.each(SEEDS)(
   60_000,
 );
 
+test("a base that a power cut has damaged goes, and the project gets a new one", async () => {
+  const file = path.join(l.configDir, "projects/power.toml");
+  await write(l.configDir, {
+    "projects/power.toml": `repo = "github.com/acme/power"\n[base]\ninstall = "mkdir -p node_modules; echo x > node_modules/x"\npackages = ["node_modules"]\nkept = ["~/cache"]\nwarm = "mkdir -p ~/cache; echo warm > ~/cache/w"\n`,
+  });
+  const project = await repo({ "p.txt": "p\n" }, "power");
+  const see = ["run", "--", "bash", "-c", "cat p.txt node_modules/x ~/cache/w"];
+  const bases = "/var/lib/heatpipe/projects/power-*/bases";
+  expect(await l.heatpipe(project, see)).toMatchObject({ code: 0, stdout: "p\nx\nwarm\n" });
+  for (const which of ["*.kept.sqfs", "*.index", "*.sqfs"]) {
+    await d.sh(`truncate -s 0 ${bases}/${which}`);
+    await docker("restart", "-t", "2", d.name);
+    // At once without it, as far as its packages are concerned; and right from the next one on, which may already be this one.
+    expect([which, await l.heatpipe(project, ["run", "--", "cat", "p.txt"])]).toMatchObject([
+      which,
+      { code: 0, stdout: "p\n" },
+    ]);
+    expect([which, await l.heatpipe(project, see)]).toMatchObject([which, { code: 0, stdout: "p\nx\nwarm\n" }]);
+  }
+  await rm(file);
+}, 120_000);
+
 test("a project that nobody uses any more goes by itself, and starts anew when somebody does", async () => {
   const [config, before] = [path.join(l.configDir, "projects/shop.toml"), await d.sh("ls /var/lib/heatpipe/projects")];
   await write(l.configDir, {
@@ -180,6 +202,110 @@ test("one that somebody stopped stays so, and heatpipe says how to start it", as
   await docker("start", d.name);
   expect((await run("true")).code).toBe(0);
 }, 90_000);
+
+/** What "docker" is on the desk for as long as something goes on. */
+async function withDocker(script: string, work: () => Promise<void>) {
+  await write(d.env.HP_DESK, { docker: `#!/bin/sh\n${script}\n` });
+  await executable(path.join(d.env.HP_DESK, "docker"));
+  try {
+    await work();
+  } finally {
+    await rm(path.join(d.env.HP_DESK, "docker"));
+  }
+}
+const REAL = `exec ${Bun.which("docker")} "$@"`;
+const fence = () =>
+  d.sh("systemctl is-active heatpipe-firewall; nft list table inet heatpipe 2>/dev/null | grep -c reject; true");
+/** The same laptop, whose daemon has ended. */
+async function newDaemon() {
+  const pid = l.daemon();
+  if (pid) process.kill(pid, "SIGKILL");
+  l.cut();
+  await Bun.sleep(200);
+}
+
+test("a container that was only half made is set up as what it is, with its firewall", async () => {
+  await d.sh(
+    "rm -rf /etc/heatpipe /usr/local/lib/heatpipe/setup-version; systemctl disable --now -q heatpipe-firewall; nft flush ruleset",
+  );
+  const other = await laptop({ config: onDesk("memory = 1.5\ncpus = 1"), env: d.env, times: { here: 300 } });
+  expect((await other.heatpipe(dir, ["run", "--", "cat", "b.txt"])).stdout).toBe("not committed\n");
+  expect(await fence()).toMatch(/^active\n[1-9]/);
+  expect(await d.sh("ls /etc/heatpipe")).toBe("box");
+}, 90_000);
+
+test("without its firewall nothing runs there, and heatpipe says so", async () => {
+  await d.sh("cd /usr/local/lib/heatpipe; cp firewall.nft good; echo 'no rules at all' >> firewall.nft");
+  await docker("restart", "-t", "2", d.name);
+  const r = await run("echo", "ran");
+  expect([r.code, r.stdout, r.stderr]).toEqual([
+    125,
+    "",
+    expect.stringContaining("firewall in heatpipe's container doesn't load"),
+  ]);
+  await d.sh("cd /usr/local/lib/heatpipe; mv good firewall.nft");
+  expect((await run("echo", "ran")).stdout).toBe("ran\n");
+}, 90_000);
+
+test("an address that the machine has since its last start is out of reach from the first command on", async () => {
+  await newDaemon();
+  await docker("restart", "-t", "2", d.name);
+  await write(d.bin, {
+    ip: '#!/bin/sh\necho "2: eth0    inet 198.51.100.8/24 scope global eth0"\necho "2: eth0    inet6 2001:db8:7::5/64 scope global"\n',
+  });
+  await executable(path.join(d.bin, "ip"));
+  await d.sh(
+    `for i in $(seq 100); do systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 0.05; done; ip addr add 198.51.100.8/32 dev lo; systemd-run -q --unit=there bun -e 'for (const h of ["198.51.100.8"]) require("net").createServer((s) => s.end("hello")).listen(8099, h)'; sleep 0.5`,
+  );
+  const ask = "timeout 3 bash -c 'cat </dev/tcp/198.51.100.8/8099' 2>/dev/null || echo no";
+  expect(await d.sh(ask)).toBe("hello");
+  expect(await run("bash", "-c", ask)).toMatchObject({ code: 0, stdout: "no\n", stderr: "" });
+  // At home every other device has a public address of the same IPv6 network.
+  expect(await d.sh("nft list set inet heatpipe host6")).toContain("2001:db8:7::/64");
+}, 90_000);
+
+test("Docker's warnings are no answer, and its silence isn't one either", async () => {
+  await withDocker(`echo "WARNING: Error loading config file: /root/.docker/config.json" >&2\n${REAL}`, async () => {
+    const { box } = await lookAtBox(d.account, null);
+    expect(box).toMatchObject({ id: await d.inspect("{{.Id}}"), running: true });
+    expect((await lookAtHost(d.account)).docker).toMatch(/^\d+\./);
+  });
+  const stopped = "dial unix /var/run/docker.sock: connect: no such file or directory";
+  await withDocker(`echo "failed to connect to the docker API: ${stopped}" >&2; exit 1`, async () => {
+    await expect(lookAtBox(d.account, null)).rejects.toThrow("no such file or directory");
+    // (once this was taken for "there is none", and the record of it was gone)
+    const r = await l.heatpipe(dir, ["remove", "desk", "--force"]);
+    expect([r.code, r.stderr]).toEqual([125, expect.stringContaining("failed to connect")]);
+  });
+  expect(l.db().box("desk")?.id).toBe(await d.inspect("{{.Id}}"));
+}, 60_000);
+
+test("a laptop that says nothing of limits leaves those that another has set", async () => {
+  const limits = "{{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}";
+  const before = await d.inspect(limits);
+  const other = await laptop({ config: onDesk(""), env: d.env, times: { here: 300 } });
+  expect(await other.heatpipe(dir, ["run", "--", "nproc"])).toMatchObject({ code: 0, stdout: "1\n", stderr: "" });
+  expect(await d.inspect(limits)).toBe(before);
+}, 60_000);
+
+test("a container that another laptop has made anew is found by the first command", async () => {
+  await newDaemon();
+  await removeBox(d.account, await d.inspect("{{.Id}}"));
+  await makeBox(d.account, { memory: 1.5 * 1024 ** 3, cpus: 1 }, () => {});
+  const r = await run("cat", "b.txt");
+  expect([r.code, r.stdout]).toEqual([0, "not committed\n"]);
+}, 90_000);
+
+test("one that can't be made leaves nothing", async () => {
+  process.env.HEATPIPE_BOX = `${d.name}-never`;
+  try {
+    await expect(makeBox(d.account, { memory: 1024 ** 3, cpus: 9999 }, () => {})).rejects.toThrow(/cpu/i);
+  } finally {
+    process.env.HEATPIPE_BOX = d.name;
+  }
+  expect(await docker("ps", "-aq", "--filter", `name=${d.name}-never`)).toBe("");
+  expect(await docker("volume", "ls", "-q", "--filter", `name=${d.name}-never`)).toBe("");
+}, 60_000);
 
 test("only heatpipe's own container is ever removed, by its id and its label", async () => {
   const id = await d.inspect("{{.Id}}");

@@ -59,11 +59,17 @@ async function sshArgs(to: SshTarget, patience = 8): Promise<string[]> {
 }
 
 /** One command on the machine as root, over a connection of its own. `patience`: for how many seconds it tries to connect. */
-export async function onMachine(to: SshTarget, command: string, input?: Uint8Array | string, patience?: number) {
-  return run([...(await sshArgs(to, patience)), command], { input, allowFail: true });
+export async function onMachine(
+  to: SshTarget,
+  command: string,
+  input?: Uint8Array | string,
+  patience?: number,
+  signal?: AbortSignal,
+) {
+  return run([...(await sshArgs(to, patience)), command], { input, allowFail: true, signal });
 }
 
-function unreachable(to: SshTarget, stderr: string, code: number): Error {
+export function unreachable(to: SshTarget, stderr: string, code: number): Error {
   const said = stderr.trim().split("\n");
   // Of two connections, one through the other, the outer one's reason is the one that says something.
   const why = to.via ? said.filter((l) => !/^(Connection closed by|kex_exchange_identification)/.test(l)) : said;

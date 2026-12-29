@@ -1,5 +1,5 @@
 import { LIB, machineFiles } from "./machine-files.ts";
-import { filesAsScript, onMachine, type SshTarget } from "./tunnel.ts";
+import { filesAsScript, onMachine, type SshTarget, unreachable } from "./tunnel.ts";
 
 /** What machine/ amounts to. A machine that was set up by another heatpipe, or by none, is set up again. */
 export const setupVersion = new Bun.CryptoHasher("sha256")
@@ -17,6 +17,8 @@ export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> 
     const patience = !to.via && performance.now() - start < 90_000 ? 2 : 8;
     const r = await onMachine(to, `cat ${mark} 2>/dev/null; true`, undefined, patience);
     if (giveUp.aborted) throw new Error("given up");
+    // Nor does asking again and again help: whoever wants it tries later, and a server may shut out one that knocks too often.
+    if (r.code !== 0 && to.via) throw unreachable(to, r.stderr, r.code);
     if (r.code === 0) {
       if (Buffer.from(r.stdout).toString().trim() === setupVersion) return;
       break;
@@ -35,7 +37,9 @@ if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>
 sh ${LIB}/setup.sh 2>&1 </dev/null 9>&- || exit
 echo ${setupVersion} > ${mark}
 `;
-  const r = await onMachine(to, "sh -s", script);
+  const r = await onMachine(to, "sh -s", script, undefined, to.via ? giveUp : undefined);
+  if (giveUp.aborted)
+    throw new Error(`Setting heatpipe up on ${to.called ?? "the machine"} took too long, so it was given up.`);
   if (r.code !== 0) {
     const said = `${Buffer.from(r.stdout)}${r.stderr}`.trim().split("\n").slice(-15).join("\n");
     throw new Error(`${to.called ?? "The new machine"} couldn't be set up:\n${said}`);

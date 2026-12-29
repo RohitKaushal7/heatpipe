@@ -3,7 +3,7 @@ import { rm, truncate } from "node:fs/promises";
 import path from "node:path";
 import { LargePackError, makePack, packCommit } from "../src/laptop/pack.ts";
 import { takeSnapshot } from "../src/laptop/snapshot.ts";
-import { applyTree, fingerprint, makeRepoView, openStore, type Store } from "../src/machine/store.ts";
+import { applyTree, fingerprint, makeRepoView, openStore, type Store, tidyStore } from "../src/machine/store.ts";
 import type { GitCtx } from "../src/shared/git.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
@@ -269,4 +269,33 @@ test("files that were asked for have a limit of their own, which only counts wha
   await write(dir, { "out/two.bin": noise(5000), "a.txt": noise(40_000) });
   const next = await takeSnapshot(dir, { stateRoot, also: ["out/one.bin", "out/two.bin"] });
   expect((await makePack(next, await m.store.have(), { maxAlso: 20_000 })).bytes.length).toBeGreaterThan(5000);
+});
+
+test("a store with many packs is put together, and nothing in it is lost, whatever no branch names", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "b.txt": big });
+  const m = await machine();
+  const stateRoot = await tempDir();
+  const all: { commit: string; tree: string }[] = [];
+  const edit = async (n: number) => {
+    await write(dir, { "a.txt": `${n}\n`, [`new-${n % 7}.txt`]: `${n * 3}\n` });
+    const s = await takeSnapshot(dir, { stateRoot });
+    await m.store.add(await makePack(s, await m.store.have()), s.commit);
+    all.push(s);
+  };
+  for (let n = 0; n < 12; n++) await edit(n);
+  const git = (...args: string[]) => sh(m.store.gitDir, "git", "--git-dir", m.store.gitDir, ...args);
+  const objects = () => git("cat-file", "--batch-check", "--batch-all-objects").split("\n").sort();
+  const packs = () => git("count-objects", "-v").match(/^packs: (\d+)/m)![1];
+  const before = objects();
+  expect(await tidyStore(m.store.gitDir, 100)).toBe(false);
+  expect(packs()).toBe("12");
+  expect(await tidyStore(m.store.gitDir, 10)).toBe(true);
+  expect(packs()).toBe("1");
+  expect(objects()).toEqual(before);
+  // It takes new ones as before, and every copy there ever was can still be made.
+  for (let n = 12; n < 15; n++) await edit(n);
+  for (const { tree } of all) {
+    await applyTree(m.ctx, null, tree);
+    expect(await fingerprint(m.ctx)).toBe(tree);
+  }
 });

@@ -13,7 +13,7 @@ import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor, spell } from "./runs.ts";
 import { prepareSave, setupHere, updateSystem } from "./saving.ts";
-import { forgetStore, openStore } from "./store.ts";
+import { forgetStore, openStore, tidyStore } from "./store.ts";
 import { setupsHere } from "./tools.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
@@ -109,6 +109,7 @@ async function cleanUp(): Promise<void> {
       // A laptop keeps one ready for its next command, which would go by what was here.
       for (const [w, its] of opened) if (its === key) w.close();
     }
+    for (const key of await readdir(PROJECTS).catch(() => [])) await tidyStore(storeOf(path.join(PROJECTS, key)));
   } finally {
     runs.reopen();
   }

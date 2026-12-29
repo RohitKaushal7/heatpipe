@@ -60,6 +60,20 @@ async function makeStore(dir: string): Promise<Store> {
   };
 }
 
+/** From this many packs on they are put together. */
+const MANY = 100;
+/** Every run leaves a small pack, and git looks through all of them each time. Puts them together, and drops nothing: most of what they hold
+ * is named by no branch, so git itself would take it for rubbish. Nothing may be running. */
+export async function tidyStore(dir: string, many = MANY): Promise<boolean> {
+  const packs = (await readdir(path.join(dir, "objects", "pack")).catch(() => [])).filter((f) => f.endsWith(".pack"));
+  if (packs.length < many) return false;
+  const ctx = { gitDir: dir };
+  await git(ctx, ["multi-pack-index", "write"]);
+  await git(ctx, ["multi-pack-index", "repack", "--batch-size=0"]);
+  await git(ctx, ["multi-pack-index", "expire"]);
+  return true;
+}
+
 /** Changes the work tree from one tree to another, touching only the files that differ. */
 export async function applyTree(ctx: GitCtx, from: string | null, to: string): Promise<void> {
   if (from) await git(ctx, ["read-tree", "-m", "-u", from, to]);

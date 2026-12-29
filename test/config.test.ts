@@ -2,7 +2,9 @@ import { beforeAll, expect, test } from "bun:test";
 import { symlink } from "node:fs/promises";
 import path from "node:path";
 import {
+  addAccount,
   addAllowed,
+  addOwnAccount,
   allowedOn,
   NoAccountError,
   type Resolved,
@@ -411,4 +413,46 @@ test("a machine of one's own has a name that can't be an option of ssh, and limi
     ['host = "desk"\nregion = "blr1"', '"region" isn\'t a setting'],
   ] as const)
     await expect(readAccounts(await config(more))).rejects.toThrow(said);
+});
+
+test("a machine of one's own is written above the first cloud, whatever is written around that", async () => {
+  const desk = { name: "desk", host: "desk", owners: ["acme"], folders: [], memory: 8 };
+  const cloud = {
+    name: "work",
+    owners: ["acme"],
+    folders: [],
+    region: "blr1",
+    size: "c-16",
+    monthlyLimit: 50,
+    idleMinutes: 10,
+    maxRunHours: 6,
+  };
+  // As heatpipe init writes it: a line at the top of the file, a blank one, the account.
+  const own = await tempDir();
+  await addAccount(own, cloud);
+  const wrote = await Bun.file(`${own}/config.toml`).text();
+  const example = await Bun.file(new URL("../examples/config.toml", import.meta.url)).text();
+  const block = '[accounts.work]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["acme"]\n';
+  const files = {
+    "by init": wrote,
+    "the example": example.replaceAll("accounts.desk", "accounts.box"),
+    "a comment of its own": `# top\n\n# mine\n# also mine\n${block}`,
+    "nothing above it": block,
+    "a comment far above": `# top\nkeep_output = true\n${block}`,
+    "Windows' line ends": `# top\r\n\r\n# mine\r\n${block.replaceAll("\n", "\r\n")}`,
+  };
+  for (const [what, before] of Object.entries(files)) {
+    const dir = await tempDir({ "config.toml": before });
+    const names = (await readAccounts(dir)).map((a) => a.name);
+    await addOwnAccount(dir, desk);
+    const text = await Bun.file(`${dir}/config.toml`).text();
+    const now = await readAccounts(dir);
+    expect([what, now.map((a) => a.name)]).toEqual([what, names.flatMap((n) => (n === "work" ? ["desk", n] : [n]))]);
+    expect([what, now.find((a) => a.name === "desk")]).toEqual([what, desk]);
+    // Nothing that was there has changed, and what is said right above an account still is.
+    const at = text.indexOf("[accounts.desk]");
+    const added = text.slice(at, text.indexOf("\n\n", at) + 2);
+    expect([what, text.replace(added, "")]).toEqual([what, before]);
+  }
+  expect(await Bun.file(`${own}/config.toml`).text()).toBe(wrote);
 });

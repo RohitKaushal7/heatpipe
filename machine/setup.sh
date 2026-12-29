@@ -63,10 +63,16 @@ systemctl enable -q heatpipe-runner.service
 box=no
 if [ -f /etc/heatpipe/box ]; then
   box=yes
-  # A container's /dev is made anew at every start, without the devices that bases are mounted by.
+  # Nothing runs here without the firewall and what it has to know of the machine around, which heatpipe brings after every start. And a
+  # container's /dev is made anew at every start, without the devices that bases are mounted by.
   mkdir -p /etc/systemd/system/heatpipe-runner.service.d
-  cat > /etc/systemd/system/heatpipe-runner.service.d/loops.conf <<'EOF'
+  cat > /etc/systemd/system/heatpipe-runner.service.d/box.conf <<'EOF'
+[Unit]
+After=heatpipe-firewall.service
+ConditionPathExists=/run/heatpipe-host.nft
+
 [Service]
+ExecStartPre=/bin/sh -c 'nft list table inet heatpipe > /dev/null'
 ExecStartPre=/bin/sh -c 'i=0; while [ $$i -lt 256 ]; do [ -b /dev/loop$$i ] || mknod -m 660 /dev/loop$$i b 7 $$i; i=$$((i + 1)); done'
 EOF
 fi

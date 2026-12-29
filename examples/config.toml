@@ -22,5 +22,5 @@ max_run_hours = 6              # at most 22
 [accounts.desk]
 host = "desk"                  # a name from ~/.ssh/config
 owners = ["my-own-name"]
-memory = 32                    # GB that commands may use there. Without it, all there is
-cpus = 12                      # Without it, all there are
+memory = 32                    # GB that commands may use there. What isn't written stays as it is
+cpus = 12

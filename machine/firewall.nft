@@ -2,12 +2,12 @@
 # On machines heatpipe made: only SSH comes in, and what a command runs (user hp, 7700) can't reach the cloud's metadata, where
 # this machine's host key is, nor the account's private network. Name servers may be private ones.
 # In a container on somebody's own machine: nor that machine, their home network or their tailnet. The machine may have public addresses
-# too, which heatpipe writes to /etc/heatpipe/host.nft.
+# too, which heatpipe writes to /run/heatpipe-host.nft before anything runs.
 flush ruleset
 
 table inet heatpipe {
-  set host4 { type ipv4_addr; }
-  set host6 { type ipv6_addr; }
+  set host4 { type ipv4_addr; flags interval; auto-merge; }
+  set host6 { type ipv6_addr; flags interval; auto-merge; }
   chain input {
     type filter hook input priority filter; policy drop;
     iif lo accept
@@ -25,4 +25,4 @@ table inet heatpipe {
     meta skuid 7700 ip6 daddr @host6 reject
   }
 }
-include "/etc/heatpipe/host*.nft"
+include "/run/heatpipe-host*.nft"

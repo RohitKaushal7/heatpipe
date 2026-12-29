@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { RIGHTS } from "../../src/laptop/box.ts";
 import { run } from "../../src/shared/proc.ts";
 
 const REPO = path.resolve(import.meta.dir, "../..");
@@ -44,6 +45,10 @@ export const machineArgs = (name: string) => [
   ...["--name", name, "--privileged", "--tmpfs", "/run", "--tmpfs", "/run/lock"],
   ...["-v", "/dev:/dev", "-v", `${name}:/var/lib/heatpipe`],
   ...HIDDEN.filter((d) => existsSync(`/dev/${d}`)).flatMap((d) => ["-v", `/dev/null:/dev/${d}`]),
+];
+/** The same for one on a machine of somebody's own, with the rights heatpipe gives those and nothing of this laptop's. */
+export const boxArgs = (name: string) => [
+  ...["--name", name, "--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", `${name}:/var/lib/heatpipe`, ...RIGHTS],
 ];
 /** The container's own address, which the laptop can reach directly on Linux. */
 export const addressOf = (name: string) =>

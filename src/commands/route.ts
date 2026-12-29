@@ -1,7 +1,14 @@
 import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import { askDaemon, LaterError } from "../laptop/ask.ts";
-import { isCloud, NoAccountError, type Resolved, type RouteConfig, resolveProject } from "../laptop/config.ts";
+import {
+  type Account,
+  isCloud,
+  NoAccountError,
+  type Resolved,
+  type RouteConfig,
+  resolveProject,
+} from "../laptop/config.ts";
 import { type Db, openDb } from "../laptop/db.ts";
 import { type Because, decide, type Verdict } from "../laptop/decide.ts";
 import { wrongFfmpeg } from "../laptop/ffmpeg.ts";
@@ -198,19 +205,22 @@ const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
     ),
   );
 
-/** Whether a machine is up for this project. Nothing is started to find out. */
-async function isReady(p: Resolved, db: Db): Promise<boolean> {
+/** The account that has a machine up for this project. Nothing is started to find out. */
+async function whoIsReady(p: Resolved, db: Db): Promise<string | null> {
   const d = db.daemon();
-  if (!d || whereIs(d.pid, d.start) !== "running") return false;
+  if (!d || whereIs(d.pid, d.start) !== "running") return null;
   const may = [p.account, ...p.others];
-  if (may.some((a) => isCloud(a) && db.machines(a.name).some((m) => m.state === "up"))) return true;
-  const own = may.flatMap((a) => (isCloud(a) ? [] : [`host:${a.name}:${a.host}`]));
-  if (own.length === 0) return false;
-  const { wire, hear } = await askDaemon();
-  await wire.send({ t: "status" });
-  const got = await hear();
-  wire.close();
-  return got?.t === "status" && got.status.hands.some((h) => h.up && own.includes(h.name));
+  let hands: string[] = [];
+  if (may.some((a) => !isCloud(a))) {
+    const { wire, hear } = await askDaemon();
+    await wire.send({ t: "status" });
+    const got = await hear();
+    wire.close();
+    if (got?.t === "status") hands = got.status.hands.filter((h) => h.up).map((h) => h.name);
+  }
+  const isUp = (a: Account) =>
+    isCloud(a) ? db.machines(a.name).some((m) => m.state === "up") : hands.includes(`host:${a.name}:${a.host}`);
+  return may.find(isUp)?.name ?? null;
 }
 
 /** The repo's own configuration, if that is the one that counts. */
@@ -228,10 +238,15 @@ export async function whyCommand(args: string[]): Promise<number> {
     return 0;
   }
   const { p, match, verdict, db } = plan;
+  const ready = await whoIsReady(p, db);
+  const may = [p.account, ...p.others].map((a) => a.name);
+  const before = may.slice(0, may.indexOf(ready ?? "")).map((n) => `"${n}"`);
+  const not = before.length > 0 ? `. ${before.join(" and ")} would come first, but isn't` : "";
   if (await isOff()) tell("here: routing is switched off (heatpipe route on)");
   else if (process.env.HEATPIPE === "off") tell("here: HEATPIPE=off is set");
   else if (verdict.where === "here") tell(`here: ${verdict.why}`);
-  else if (await isReady(p, db)) tell("on the machine: one is up");
+  else if (ready !== null)
+    tell(p.others.length > 0 ? `on the machine of "${ready}", which is up${not}` : "on the machine: one is up");
   else if (verdict.patience === 0) tell(`here, while a machine starts: none is up, and ${verdict.why}`);
   else
     tell(

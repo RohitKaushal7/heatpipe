@@ -2,7 +2,17 @@ import { realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { needMachine, RefusedError } from "../laptop/ask.ts";
-import { AwayError, BoxError, type Host, limitsOf, lookAtBox, lookAtHost, makeBox, useBox } from "../laptop/box.ts";
+import {
+  AwayError,
+  BoxError,
+  type Host,
+  limitsOf,
+  lookAtBox,
+  lookAtHost,
+  makeBox,
+  recordOf,
+  useBox,
+} from "../laptop/box.ts";
 import { nearest, offered, suggestSize } from "../laptop/choose.ts";
 import { type Cloud, CloudRefused, type Size } from "../laptop/cloud.ts";
 import {
@@ -29,6 +39,7 @@ import { ownKey } from "../laptop/make.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { installService } from "../laptop/service.ts";
+import { setupVersion } from "../laptop/settle.ts";
 import { isOff, isSetUp } from "../laptop/stand-ins.ts";
 import { readToken, saveToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
@@ -136,11 +147,8 @@ async function ownMachine(place: Place, asker: Asker, o: { account: string; host
   for (let tries = 1; ; tries++) {
     name ||= await asker.ask("   Its name in ~/.ssh/config:");
     a = { name: (o.account || name).replace(/[^\w-]+/g, "-"), host: name, owners: [], folders: [] };
-    const same = there.find((x) => x.name === a.name || (!isCloud(x) && x.host === name));
-    if (same)
-      throw new Error(
-        `There is an account "${same.name}" already. To have this project run there: heatpipe allow ${same.name}`,
-      );
+    const same = there.find((x) => (isCloud(x) ? x.name === a.name : x.name === a.name || x.host === name));
+    if (same) return goOnWith(same, place, asker);
     try {
       if (!isHost(name)) throw new BoxError(`"${name}" can't be the name of a machine.`);
       host = await lookAtHost(a);
@@ -153,46 +161,78 @@ async function ownMachine(place: Place, asker: Asker, o: { account: string; host
   }
   const all = { memory: Math.floor(host.memory / GB), cpus: host.cpus };
   line(`${name}: ${host.name}, ${host.cpus} CPUs, ${all.memory} GB, Docker ${host.docker}`);
-  line("heatpipe puts one container there. It opens no port, and what runs in it can't reach that machine's own");
-  line("services, your home network or your tailnet. heatpipe remove takes it away again.");
-  const memory = await number(asker, "   Memory it may use, in GB:", all.memory, 1, all.memory);
-  const cpus = await number(asker, "   CPUs it may use:", all.cpus, 1, all.cpus);
+  const { box } = await lookAtBox(a, null);
+  if (box)
+    line("heatpipe is on it already, for another laptop. This one shares its container, and the limits are for both:");
+  else {
+    line("heatpipe puts one container there. It opens no port, and what runs in it can't reach that machine's own");
+    line("services, your home network or your tailnet. heatpipe remove takes it away again.");
+  }
+  const now = box ? { memory: Number((box.memory / GB).toFixed(1)), cpus: box.cpus } : all;
+  const memory = await number(asker, "   Memory it may use, in GB:", Math.min(now.memory, all.memory), 1, all.memory);
+  const cpus = Math.floor(await number(asker, "   CPUs it may use:", Math.min(now.cpus, all.cpus), 1, all.cpus));
+  // (what isn't written stays as it is there)
   a = {
     ...{ ...a, ...(await whose(place, asker)) },
-    ...(memory < all.memory && { memory }),
-    ...(cpus < all.cpus && { cpus: Math.floor(cpus) }),
+    ...((memory < all.memory || memory !== now.memory) && { memory }),
+    ...((cpus < all.cpus || cpus !== now.cpus) && { cpus }),
   };
-  await putBox(a);
-  await addOwnAccount(configDir(), a);
-  done(`added [accounts.${a.name}] to ${tilde(path.join(configDir(), "config.toml"))}`);
-  if (!(await accountOf(place.root)))
-    throw new Error(`${nameOf(place)} belongs to none of these owners, so this stops here.`);
-}
-/** Makes the container, unless another laptop has, and gets it ready. */
-async function putBox(a: HandAccount): Promise<void> {
-  const key = await ownKey(stateRoot());
-  const { box, host } = await lookAtBox(a, key.public);
   const shown = progress();
   try {
-    if (box) line("heatpipe is on it already, so this laptop shares that container.");
-    else await makeBox(a, limitsOf(a, host), (what) => shown.begin(what));
+    if (!box) await makeBox(a, limitsOf(a, host), (what) => shown.begin(what));
+    shown.end();
+    // Written down before it is set up: whatever goes wrong from here on, heatpipe init goes on with it and heatpipe remove knows it.
+    await addOwnAccount(configDir(), a);
+    done(`added [accounts.${a.name}] to ${tilde(path.join(configDir(), "config.toml"))}`);
     shown.begin("setup");
-    openDb(stateRoot()).setBox(a.name, await useBox(a, key, { giveUp: new AbortController().signal }));
+    await setUp(a);
     shown.end();
   } catch (e) {
     shown.end(false);
     throw e;
   }
+  if (!(await accountOf(place.root)))
+    throw new Error(`${nameOf(place)} belongs to none of these owners, so this stops here.`);
 }
-/** A machine of somebody's own that is in the configuration: heatpipe may have been taken off it since. */
+/** Gets the container ready, and has it in the record from the start. */
+async function setUp(a: HandAccount): Promise<void> {
+  const [key, db] = [await ownKey(stateRoot()), openDb(stateRoot())];
+  const { box } = await lookAtBox(a, key.public);
+  if (box?.running) db.setBox(a.name, recordOf(a, box, ""));
+  db.setBox(a.name, await useBox(a, key, { giveUp: new AbortController().signal }));
+}
+/** The machine that was asked for has an account already. */
+async function goOnWith(a: Account, place: Place, asker: Asker): Promise<void> {
+  if (isCloud(a))
+    throw new Error(`There is an account "${a.name}" already, in a cloud. Use another name: --account NAME`);
+  await stillThere(a, asker);
+  const its = await resolveProject(place.root, configDir()).catch(() => null);
+  if (its && [its.account, ...its.others].some((x) => x.name === a.name)) return;
+  const owner = place.origin?.split("/")[1];
+  throw new Error(
+    `"${a.name}" doesn't list ${nameOf(place)}. Add ${owner ? `the owner "${owner}"` : "the folder"} to [accounts.${a.name}] in ${tilde(path.join(configDir(), "config.toml"))}, or have this one project run there and nowhere else: heatpipe allow ${a.name}`,
+  );
+}
+/** A machine of somebody's own that is in the configuration: heatpipe may have been taken off it since, or never got ready. */
 async function stillThere(a: HandAccount, asker: Asker): Promise<void> {
-  const { box } = await lookAtBox(a, (await ownKey(stateRoot())).public).catch((e) => {
+  const found = await lookAtBox(a, null).catch((e) => {
     // (another account can take this project meanwhile, and a command says it if none can)
-    if (e instanceof AwayError) return { box: "away" as const };
+    if (e instanceof AwayError) return null;
     throw e;
   });
-  if (box) return;
-  if (await asker.yes(`   heatpipe isn't on ${a.host} any more. Put it there again?`)) await putBox(a);
+  if (!found) return;
+  const { box, host } = found;
+  if (!box && !(await asker.yes(`   heatpipe isn't on ${a.host} any more. Put it there again?`))) return;
+  const shown = progress();
+  try {
+    if (!box) await makeBox(a, limitsOf(a, host), (what) => shown.begin(what));
+    if (!box || box.setup !== setupVersion) shown.begin("setup");
+    await setUp(a);
+    shown.end();
+  } catch (e) {
+    shown.end(false);
+    throw e;
+  }
 }
 
 async function newAccount(place: Place, asker: Asker, o: { account: string; piped: string }): Promise<void> {
