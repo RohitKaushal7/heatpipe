@@ -255,3 +255,18 @@ test("a store that several ask for at the same moment is made once", async () =>
   expect(new Set(all).size).toBe(1);
   expect(await all[0]!.have()).toEqual({ commits: [], shallow: [] });
 });
+
+test("files that were asked for have a limit of their own, which only counts what the machine lacks", async () => {
+  const noise = (n: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64");
+  const dir = await tempRepo({ ".gitignore": "out/\n", "a.txt": "a\n" });
+  await write(dir, { "out/one.bin": noise(30_000), "new.txt": noise(30_000) });
+  const [m, stateRoot] = [await machine(), await tempDir()];
+  const s = await takeSnapshot(dir, { stateRoot, also: ["out/one.bin"] });
+  const e = await makePack(s, await m.store.have(), { maxAlso: 20_000 }).catch((e) => e);
+  expect(e).toBeInstanceOf(LargePackError);
+  expect(e.largest.map((f: { path: string }) => f.path)).toEqual(["out/one.bin"]);
+  await m.store.add(await makePack(s, await m.store.have(), { maxAlso: 60_000 }), s.commit);
+  await write(dir, { "out/two.bin": noise(5000), "a.txt": noise(40_000) });
+  const next = await takeSnapshot(dir, { stateRoot, also: ["out/one.bin", "out/two.bin"] });
+  expect((await makePack(next, await m.store.have(), { maxAlso: 20_000 })).bytes.length).toBeGreaterThan(5000);
+});

@@ -5,8 +5,8 @@ import { type Snapshot, takeSnapshot, UnsupportedRepoError } from "../src/laptop
 import { git, gitBytes } from "../src/shared/git.ts";
 import { executable, sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
-const snap = async (dir: string, o: { exclude?: string[]; stateRoot?: string } = {}) =>
-  takeSnapshot(dir, { stateRoot: o.stateRoot ?? (await tempDir()), exclude: o.exclude });
+const snap = async (dir: string, o: { exclude?: string[]; stateRoot?: string; also?: string[] } = {}) =>
+  takeSnapshot(dir, { stateRoot: o.stateRoot ?? (await tempDir()), exclude: o.exclude, also: o.also });
 /** The snapshot's files as "mode path". */
 const files = async (s: Snapshot) =>
   (await git(s.ctx, ["ls-tree", "-r", s.tree]))
@@ -377,4 +377,43 @@ test("the user's .git isn't written to and their hooks don't run, split index or
   expect(await show(s, "a.txt")).toBe("2");
   expect(inside()).toBe(before);
   expect(await Bun.file(path.join(dir, "hook-ran")).exists()).toBe(false);
+});
+
+/** A project with files that git ignores. */
+const withIgnored = async () => {
+  const dir = await tempRepo({ ".gitignore": "out/\n*.log\n.env\n", "a.txt": "a\n", "docs/b.txt": "b\n" });
+  await write(dir, {
+    ...{ "out/clip.mp4": "clip\n", "out/other.mp4": "no\n", "out/deep/c.txt": "c\n", "out/deep/.env": "s\n" },
+    ...{ "docs/b.log": "l\n", ".env": "s\n" },
+  });
+  return dir;
+};
+
+test("an ignored file that is asked for goes along, and what lies beside it doesn't", async () => {
+  const [dir, stateRoot] = [await withIgnored(), await tempDir()];
+  const usual = await snap(dir, { stateRoot });
+  const s = await snap(dir, { stateRoot, also: ["out/clip.mp4"] });
+  expect(await files(s)).toEqual([...(await files(usual)), "100644 out/clip.mp4"]);
+  expect([await show(s, "out/clip.mp4"), s.also]).toEqual(["clip", ["out/clip.mp4"]]);
+  await write(dir, { "out/clip.mp4": "changed\n" });
+  expect(await show(await snap(dir, { stateRoot, also: ["out/clip.mp4"] }), "out/clip.mp4")).toBe("changed");
+  // The next command doesn't ask for it, and doesn't get it.
+  const after = await snap(dir, { stateRoot });
+  expect([after.tree, after.also]).toEqual([usual.tree, []]);
+});
+
+test("an ignored folder that is asked for goes along whole, but for what looks like a secret", async () => {
+  const s = await snap(await withIgnored(), { also: ["out/deep", "out/deep/"] });
+  expect(s.also).toEqual(["out/deep/c.txt"]);
+  expect(s.leftOut).toEqual(["out/deep/.env"]);
+});
+
+test("asking for what git knows, or for what isn't there, changes nothing", async () => {
+  const dir = await withIgnored();
+  const s = await snap(dir, { also: ["a.txt", "docs", "nowhere.txt", "nowhere/x"] });
+  expect([s.tree, s.also]).toEqual([(await snap(dir)).tree, []]);
+});
+
+test("a file that looks like a secret goes along if it is asked for by its own name", async () => {
+  expect((await snap(await withIgnored(), { also: [".env"] })).also).toEqual([".env"]);
 });

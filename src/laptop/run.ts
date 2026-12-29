@@ -19,6 +19,8 @@ export type RunOn = {
   /** The longest it may take. */
   maxMs: number;
   maxBytes?: number;
+  /** The most that may be sent of files that git ignores and that were asked for. */
+  maxAlso?: number;
   tty?: Size | null;
   keep?: boolean;
 };
@@ -66,7 +68,7 @@ export type Ended = { code: number; signal: string | null; ms: Timing };
 /** What a machine that holds `have` needs for this run. */
 export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; body: Uint8Array }> {
   const all = [r.snapshot, ...r.withs];
-  const packs = await Promise.all(all.map((s) => makePack(s, have, { maxBytes: r.maxBytes })));
+  const packs = await Promise.all(all.map((s) => makePack(s, have, { maxBytes: r.maxBytes, maxAlso: r.maxAlso })));
   const folders = all.map((s, i): SentFolder => {
     const { tree, commit, head, branch, mergeBase, isRepo, mainName, ignoreText, root } = s;
     const { bytes, shallow, whole } = packs[i]!;

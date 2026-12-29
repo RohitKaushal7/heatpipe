@@ -21,6 +21,8 @@ export type Snapshot = {
   isRepo: boolean;
   /** New files that aren't sent: likely secrets, the project's excludes, nested repos, names that aren't UTF-8. */
   leftOut: string[];
+  /** Files that git ignores and that went along because they were asked for. */
+  also: string[];
   ctx: GitCtx;
   /** The user's own ignore rules, for git on the machine to follow too. */
   ignoreText: string;
@@ -33,6 +35,8 @@ export type SnapshotOptions = {
   exclude?: string[];
   mainRef?: string;
   maxBytes?: number;
+  /** Files and folders, from the root, that go along although git ignores them. */
+  also?: string[];
   /** Take exactly this folder, not the repo around it. */
   plain?: boolean;
 };
@@ -139,6 +143,8 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
       leftOut.push(...nested, ...unreadable, ...named);
       return [...add, ...wanted.filter((f) => !news.includes(f))];
     });
+    const asked = await addAsked(ctx, root, o.also ?? []);
+    leftOut.push(...asked.leftOut);
     await refuseUnsupported(ctx, root, repo);
 
     const theirs: GitCtx | null = repo && { gitDir: repo.gitDir };
@@ -159,6 +165,7 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
     const own = { root, cwd: path.relative(root, real), isRepo: repo !== null, leftOut: leftOut.sort(), ignoreText };
     return {
       ...own,
+      also: asked.files,
       mainName: mainRef.replace("refs/remotes/origin/", ""),
       tree,
       commit,
@@ -170,6 +177,26 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
   } finally {
     await rm(index, { force: true });
   }
+}
+
+/** Adds what git ignores but a command needs. A folder that git knows something of is as git knows it. */
+async function addAsked(ctx: GitCtx, root: string, asked: string[]): Promise<{ files: string[]; leftOut: string[] }> {
+  const files: string[] = [];
+  const leftOut: string[] = [];
+  const names = [...new Set(asked.map((f) => path.normalize(f).replace(/\/+$/, "")))];
+  if (names.length === 0) return { files, leftOut };
+  const known = await gitList(ctx, ["ls-files", "-z", "--", ...names]);
+  for (const name of names) {
+    if (known.some((k) => k === name || k.startsWith(`${name}/`))) continue;
+    const s = await lstat(path.join(root, name)).catch(() => null);
+    if (s && !s.isDirectory()) files.push(name);
+    if (!s?.isDirectory()) continue;
+    for (const f of await gitList(ctx, ["ls-files", "-o", "-z", "--", name]))
+      (f.endsWith("/") || f.includes(NOT_UTF8) || looksSecret(f) ? leftOut : files).push(f);
+  }
+  await refuseLarge(root, files, MAX_SEND);
+  if (files.length > 0) await git(ctx, ["update-index", "--add", "--remove", "-z", "--stdin"], files.join("\0"));
+  return { files: files.sort(), leftOut };
 }
 
 /** Our index of a folder is quicker to start from, since it knows the files as last seen. But the repo's says what is tracked,

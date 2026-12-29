@@ -20,6 +20,7 @@ type Project = ReturnType<typeof newProject>;
 
 type Extra = Partial<Omit<RunOn, "snapshot" | "withs">> & {
   withs?: string[];
+  also?: string[];
   stdin?: string | null;
   stream?: ReadableStream<Uint8Array>;
   during?: (c: ProjectLink, signal: (n: "SIGINT" | "SIGTERM") => void) => void;
@@ -28,8 +29,8 @@ async function go(project: Project, dir: string, argv: string[], o: Extra = {}) 
   const c = await link(m, project);
   const got = { stdout: "", stderr: "", log: [] as string[], files: {} as Record<string, string> };
   try {
-    const { withs, stdin, stream, during, ...rest } = o;
-    const snapshot = await takeSnapshot(dir, { stateRoot });
+    const { withs, stdin, stream, during, also, ...rest } = o;
+    const snapshot = await takeSnapshot(dir, { stateRoot, also });
     const run = runOn(
       { first: async () => c, again: () => Promise.reject(new Error("the link broke")) },
       {
@@ -423,4 +424,13 @@ test("--out of the whole folder leaves the base's packages and an install's alon
     out: [`${p.dir}/node_modules/installed`, `${p.dir}/node_modules/by-the-command`],
   };
   expect(Object.keys((await go(p.project, p.dir, make, named)).files).length).toBe(2);
+});
+
+test("an ignored file that was sent along is there, and git there sees what git here does", async () => {
+  const dir = await tempRepo({ ".gitignore": "out/\n", "a.txt": "a\n" });
+  await write(dir, { "a.txt": "edited\n", "out/clip.txt": "clip\n", "out/other.txt": "x\n", "new.txt": "n\n" });
+  const r = await go(newProject(), dir, ["sh", "-c", "cat out/clip.txt; ls out; git status --porcelain"], {
+    also: ["out/clip.txt"],
+  });
+  expect(r.stdout).toBe(`clip\nclip.txt\n${sh(dir, "git", "status", "--porcelain")}\n`);
 });

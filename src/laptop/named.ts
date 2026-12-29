@@ -131,3 +131,29 @@ async function isTracked(root: string, file: string): Promise<boolean> {
   });
   return r.code === 0;
 }
+
+/** What git ignores in the project, but for what comes there in another way or was thought of: a command could miss it there. */
+export async function ignoredBut(
+  root: string,
+  o: { packages: string[]; kept: string[]; needs: string[]; brings: string[] },
+): Promise<string[]> {
+  const ask = ["git", "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"];
+  const r = await run(ask, { cwd: root, allowFail: true, env: NO_GIT_ENV });
+  if (r.code !== 0) return [];
+  const bare = (f: string) => path.normalize(f).replace(/\/+$/, "");
+  const packages = o.packages.map((g) => new Bun.Glob(g));
+  const own = [...o.kept, ...o.needs, ...o.brings].filter((f) => !/^[~/]/.test(f)).map(bare);
+  return Buffer.from(r.stdout)
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .filter((f) => {
+      const name = bare(f);
+      return (
+        !own.some((k) => isIn(name, k)) &&
+        !packages.some((g) => g.match(name)) &&
+        path.basename(name) !== "node_modules"
+      );
+    })
+    .sort();
+}

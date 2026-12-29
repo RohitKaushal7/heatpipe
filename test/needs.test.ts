@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import path from "node:path";
-import { whatItNames } from "../src/laptop/named.ts";
+import { ignoredBut, whatItNames } from "../src/laptop/named.ts";
 import { setForIt } from "../src/laptop/variables.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
@@ -207,4 +207,25 @@ test("ffmpeg: its inputs, its last word, and what its lists, sequences and filte
   expect((await ffmpeg("-i", "out/clip.mp4", "-vf", "subtitles=out/list.txt", "a.mp4")).inside).toContain(
     "out/list.txt",
   );
+});
+
+test("ignored files that a command could miss there are named, but not packages, caches and what is taken care of", async () => {
+  const dir = await tempRepo({
+    ".gitignore": "node_modules\nout/\n.cache\n*.gen.ts\n.env*\n",
+    "p/a.ts": "a\n",
+    "src/a.ts": "a\n",
+  });
+  const but = {
+    packages: ["**/node_modules"],
+    kept: [".cache", "~/x", "/tmp/y"],
+    needs: [".env.test"],
+    brings: ["out/"],
+  };
+  expect(await ignoredBut(dir, but)).toEqual([]);
+  await write(dir, {
+    ...{ "node_modules/x": "", "p/node_modules/y": "", "out/z": "", ".cache/c": "", ".env.test": "" },
+    ...{ "src/client.gen.ts": "", ".env.local": "" },
+  });
+  expect(await ignoredBut(dir, but)).toEqual([".env.local", "src/client.gen.ts"]);
+  expect(await ignoredBut(await tempDir({ "a.txt": "" }), but)).toEqual([]); // (without git there is nothing to ignore)
 });

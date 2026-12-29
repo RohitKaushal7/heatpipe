@@ -80,19 +80,30 @@ export async function packCommit(ctx: GitCtx, commit: string, o: { cutAt: string
   return { bytes, shallow: edges, whole };
 }
 
-export async function makePack(s: Snapshot, have: Have, o: { maxBytes?: number } = {}): Promise<Pack> {
-  await refuseLarge(s, have, o.maxBytes ?? MAX_SEND);
+export async function makePack(
+  s: Snapshot,
+  have: Have,
+  /** `maxAlso`: for the files that git ignores and that were asked for. */
+  o: { maxBytes?: number; maxAlso?: number } = {},
+): Promise<Pack> {
+  await refuseLarge(s, have, o.maxBytes ?? MAX_SEND, o.maxAlso ?? Number.POSITIVE_INFINITY);
   return packCommit(s.ctx, s.commit, { cutAt: s.mergeBase ?? s.head, have });
 }
 
 /** Adds up what the machine lacks from the sizes git already knows, compressed as they'd be sent. Packing first would take all
  * of it into memory. */
-async function refuseLarge(s: Snapshot, have: Have, max: number): Promise<void> {
-  if (max === Number.POSITIVE_INFINITY || have.commits.includes(s.commit)) return;
+async function refuseLarge(s: Snapshot, have: Have, max: number, maxAlso: number): Promise<void> {
+  const isFree = max === Number.POSITIVE_INFINITY && (s.also.length === 0 || maxAlso === Number.POSITIVE_INFINITY);
+  if (isFree || have.commits.includes(s.commit)) return;
+  const also = new Set(s.also);
+  const tooMuch = (files: { path: string; bytes: number }[]) => {
+    const asked = files.filter((f) => also.has(f.path));
+    return sum(files) > max ? files : sum(asked) > maxAlso ? asked : null;
+  };
   const held = await known(s.ctx, have.commits);
-  let files = await sizes(s, held.slice(0, 1));
-  if (sum(files) > max && held.length > 1) files = await sizes(s, held);
-  if (sum(files) > max) throw new LargePackError(sum(files), files);
+  let files = tooMuch(await sizes(s, held.slice(0, 1)));
+  if (files && held.length > 1) files = tooMuch(await sizes(s, held));
+  if (files) throw new LargePackError(sum(files), files);
 }
 const sum = (files: { bytes: number }[]) => files.reduce((n, f) => n + f.bytes, 0);
 
