@@ -73,7 +73,7 @@ function start(machines: Partial<FakeMachine>[] = []) {
       createdAt: NOW - HOUR,
       ...o,
     });
-  const env: Env = { DO_TOKEN: fake.token, KEY: "k".repeat(64), TAG, API: fake.url };
+  const env: Env = { DO_TOKEN: fake.token, KEY: "k".repeat(64), TAG, API: fake.url, LOOK_AGAIN: 20 };
   const left = () => [...fake.machines.values()].map((x) => x.name);
   return { fake, env, left, clock, tick: () => worker.scheduled({ scheduledTime: NOW }, env) };
 }
@@ -94,6 +94,19 @@ test("each time it looks: what is off goes, and what is being saved, runs, or is
   await s.tick();
   expect(s.left()).toEqual(["heatpipe-aaaaab", "heatpipe-aaaaac", "heatpipe-aaaaad", "web-1", "web-2"]);
   expect(s.fake.calls.filter((c) => c.startsWith("DELETE")).length).toBe(1);
+});
+
+test("one that is off, but starts to be saved a moment after the look, stays", async () => {
+  const off = { status: "off" as const, actions: [action(HOUR)] };
+  const s = start([off, off, off]);
+  s.env.LOOK_AGAIN = 300;
+  const round = s.tick();
+  await Bun.sleep(150);
+  const [saved, on] = [...s.fake.machines.values()];
+  saved!.actions = [{ ...action(0), status: "in-progress", completed_at: null }];
+  on!.status = "active";
+  await round;
+  expect(s.left()).toEqual([saved!.name, on!.name]); // (and the third is gone)
 });
 
 test("one that can't be deleted doesn't stop the others, and the next round tries again", async () => {

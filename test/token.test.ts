@@ -41,6 +41,15 @@ test("the laptop's id is made once and stays", async () => {
   expect(new Set([...ids, await laptopId()]).size).toBe(1);
 });
 
+test("two laptops that share the configuration's folder have an id each, and one from before stays with who had it", async () => {
+  process.env.HEATPIPE_CONFIG = await tempDir({ "laptop-id": "abcd1234\n" });
+  expect(await laptopId("one")).toBe("abcd1234");
+  const two = await laptopId("two");
+  expect(two).toMatch(/^[a-z0-9]{8}$/);
+  expect(two).not.toBe("abcd1234");
+  expect([await laptopId("one"), await laptopId("two")]).toEqual(["abcd1234", two]);
+});
+
 test("the socket folder is short and private, with and without a runtime folder", async () => {
   delete process.env.HEATPIPE_SOCKETS;
   process.env.XDG_RUNTIME_DIR = await tempDir();

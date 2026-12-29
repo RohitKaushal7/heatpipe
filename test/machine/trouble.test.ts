@@ -181,6 +181,24 @@ test.concurrent("a run from a sandbox with process numbers of its own isn't take
   expect(await until(async () => (await sleepers()) === "0", 5000)).toBe(true);
 }, 100_000);
 
+test.concurrent("nor when the daemon starts again and the machine takes long to answer", async () => {
+  const s = await cloudy(host, { saves: false, times: { here: 200, back: 500 } });
+  await s.l.heatpipe(s.dir, ["run", "--", "true"]);
+  const [name] = s.names();
+  const cli = path.resolve(import.meta.dir, "../../src/cli.ts");
+  const apart = ["unshare", "--user", "--map-current-user", "--pid", "--fork", "--mount-proc", "--kill-child"];
+  const proc = Bun.spawn([...apart, process.execPath, cli, "run", "--", "sh", "-c", "echo up; sleep 6; echo end"], {
+    ...{ cwd: s.dir, env: s.l.env, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+  });
+  expect(await until(() => s.l.db().openRuns().length === 1)).toBe(true);
+  await Bun.sleep(500);
+  await host.sh(name!, "pkill -STOP -x sshd");
+  process.kill(s.l.daemon()!, "SIGKILL");
+  await Bun.sleep(3000);
+  await host.sh(name!, "pkill -CONT -x sshd");
+  expect([await new Response(proc.stdout).text(), await proc.exited]).toEqual(["up\nend\n", 0]);
+}, 100_000);
+
 test.concurrent("a new token is used without waiting for the daemon to end", async () => {
   const s = await cloudy(host, { token: "dop_v1_nonsense" });
   expect((await s.l.heatpipe(s.dir, ["run", "--", "true"])).stderr).toContain("heatpipe init");

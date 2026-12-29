@@ -28,7 +28,9 @@ export async function downCommand(args: string[]): Promise<number> {
   if (got.t !== "down") throw new Error("heatpipe's daemon gave no answer that makes sense");
   if (got.busy) {
     const status = await askOnce({ t: "status" });
-    const running = status.t === "status" ? status.status.running.map((r) => `"${r.command}"`).join(", ") : "";
+    const all = status.t === "status" ? status.status.running : [];
+    const its = all.filter((r) => r.machine === (got.t === "down" && got.machine));
+    const running = its.map((r) => `"${r.command}"`).join(", ");
     const what = `${got.message}${running ? ` It is running ${running}.` : ""}`;
     if (!terminal) throw new Error(`${what} Use --force to delete it all the same.`);
     if (!/^y(es)?$/i.test(prompt(`${what} Delete it all the same? [y/N]`) ?? "")) return 1;

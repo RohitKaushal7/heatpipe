@@ -37,3 +37,9 @@ export function whereIs(pid: number, remembered: string): "running" | "gone" | "
   if (from !== undefined && from !== sandbox()) return "elsewhere";
   return identity(pid)?.split("@")[0] === remembered.split("@")[0] ? "running" : "gone";
 }
+
+type Waiting = { run: string | null; need: { who: { pid: number; start: string } } };
+/** Whether this command, which is connected to the daemon, waits for this run. A new daemon hears which run it is only when the
+ * machine has answered, and has to know before that that nobody left it. */
+export const waitsFor = (c: Waiting, r: { id: string; pid: number; pidStart: string }): boolean =>
+  c.run === null ? c.need.who.pid === r.pid && c.need.who.start === r.pidStart : c.run === r.id;

@@ -1,12 +1,14 @@
-import { chmod, chown, mkdir } from "node:fs/promises";
+import { chmod, chown, mkdir, rename, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import type { Size } from "../shared/protocol.ts";
 import script from "./enter.sh" with { type: "text" };
+import mise from "./mise.sh" with { type: "text" };
 
 /** The user commands run as; machine/setup.sh makes it. */
 export const HP = 7700;
-export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const STAND_INS = "/usr/local/lib/heatpipe/stand-ins";
+export const PATH = `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${STAND_INS}`;
 /** Without what projects' scripts and tools put on the machine: for what runs as root. */
 const SYSTEM = "/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -30,6 +32,15 @@ export type Enter = {
   /** Starts here instead: the laptop's own path of the folder. */
   at?: string;
 };
+/** Written at every start of the runner, so that they are this version's. Last in PATH: one the project brought itself counts. */
+export async function writeStandIns(): Promise<void> {
+  await mkdir(STAND_INS, { recursive: true, mode: 0o755 });
+  const part = path.join(STAND_INS, ".mise");
+  await writeFile(part, mise);
+  await chmod(part, 0o755);
+  await rename(part, path.join(STAND_INS, "mise"));
+}
+
 /** Put before a program. */
 export const QUIET = ["chrt", "--idle", "0", "ionice", "-c", "3"];
 

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
-import path from "node:path";
 import worker from "../../src/watcher/worker.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { executable, tempDir, write } from "../fixtures.ts";
@@ -23,7 +22,7 @@ const KEY = "0123456789abcdef".repeat(4);
 /** A laptop with a watcher that is in place already. */
 async function watched(o: Parameters<typeof cloudy>[1] = {}) {
   const s = await cloudy(host, { saves: false, ...o });
-  const tag = async () => `heatpipe-${(await Bun.file(path.join(s.l.configDir, "laptop-id")).text()).trim()}`;
+  const tag = async () => `heatpipe-${await s.l.id()}`;
   const env = async () => ({ DO_TOKEN: s.fake.token, KEY, TAG: await tag(), API: s.fake.url });
   const asked: string[] = [];
   const site = Bun.serve({

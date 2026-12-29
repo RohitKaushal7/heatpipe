@@ -7,6 +7,7 @@ import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
 import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
 import { HOME, projectDirs } from "./dirs.ts";
+import { writeStandIns } from "./enter.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor, spell } from "./runs.ts";
@@ -200,6 +201,7 @@ if (process.argv[2] !== "serve") {
   process.exit(2);
 }
 await mkdir(path.dirname(RUNNER_SOCKET), { recursive: true });
+await writeStandIns();
 await sweepRuns(); // (whatever an earlier runner had going ended with it)
 const alive = () => writeFile(path.join(path.dirname(RUNNER_SOCKET), "alive"), "");
 await alive();

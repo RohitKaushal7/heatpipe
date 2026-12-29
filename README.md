@@ -43,12 +43,15 @@ Only work of the GitHub owners you name may go to an account. For a single repo 
 Close the lid or lose the network during a run, and it goes on; the command picks it up again when you're back. What happens
 to a machine when you don't come back is in [docs/machines.md](docs/machines.md), with what it can cost.
 
+The project's own tool versions are in a run's PATH, so `mise exec -- pnpm test` is the same as `pnpm test` there.
+
 A run's `/tmp` and home start empty every time. If a tool keeps a cache there (tsx uses `/tmp/tsx-7700`), name it under
 `kept` in the project's configuration, or it is rebuilt on every run. [examples/](examples) shows what else can be set.
 
 ## What it never sends
 
-New files that look like secrets (`.env`, keys), whatever git ignores, and more than 50 MB without being told to. Nothing is
+New files that look like secrets (`.env`, keys), whatever git ignores, new files whose names aren't UTF-8, and more than 50 MB
+without being told to. It says which files it left out, but for the ignored ones. Nothing is
 ever written in your `.git`. The cloud token stays in your system's keychain and never goes to a machine.
 
 Files arrive byte for byte, line endings included. Submodules, Git LFS and content filters aren't supported yet and are refused.

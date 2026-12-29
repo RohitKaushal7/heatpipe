@@ -87,6 +87,25 @@ test("never sends a secret the repo un-ignores, or one with an odd name before i
   expect(await files(s)).toEqual(["100644 .gitignore", "100644 :x/ok.txt"]);
 });
 
+test("a new file whose name isn't UTF-8 stays behind and is named, and the rest is sent", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  sh(dir, "bash", "-c", "echo x > $'caf\\xe9.txt'; mkdir $'d\\xe9'; echo x > $'d\\xe9/in.txt'; echo k > é.txt");
+  const s = await snap(dir);
+  expect(s.leftOut).toEqual(["caf\ufffd.txt", "d\ufffd/in.txt"]);
+  expect(await files(s)).toEqual(["100644 a.txt", "100644 é.txt"]);
+  expect((await snap(dir)).tree).toBe(s.tree);
+});
+
+test("a tracked file whose name isn't UTF-8 is sent, edits and all", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  sh(dir, "bash", "-c", "echo x > $'caf\\xe9.txt'; git add -A; git commit -qm odd");
+  expect((await snap(dir)).tree).toBe(sh(dir, "git", "rev-parse", "HEAD^{tree}"));
+  sh(dir, "bash", "-c", "echo edited > $'caf\\xe9.txt'");
+  const { tree, leftOut } = await snap(dir);
+  sh(dir, "git", "add", "-A");
+  expect([tree, leftOut]).toEqual([sh(dir, "git", "write-tree"), []]);
+});
+
 test("files the repo ignores are neither sent nor named", async () => {
   const dir = await tempRepo({ ".gitignore": "dist/\n.env\n" });
   await write(dir, { "dist/out.js": "x\n", ".env": "x\n" });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Size } from "../shared/protocol.ts";
 
 const CTRL_C = 3;
@@ -8,6 +9,20 @@ const stty = (...args: string[]) =>
     .stdout.toString()
     .trim();
 export const hasTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+/** Whether this was started with & in a terminal, whose input is then for others. */
+export function isInBackground(): boolean {
+  if (!process.stdin.isTTY) return false;
+  if (process.platform === "linux") {
+    const stat = readFileSync("/proc/self/stat", "utf8");
+    // The name in brackets may hold anything. After it: the state, the parent, our group, the session, the terminal, its group.
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return rest[2] !== rest[5];
+  }
+  const said = Bun.spawnSync(["ps", "-o", "pgid=,tpgid=", "-p", `${process.pid}`]).stdout.toString();
+  const [own, its] = said.trim().split(/\s+/);
+  return own !== its;
+}
 
 /** Hands the terminal to a program on the machine: every key goes there as it is, Ctrl-C too. Given back when this process ends,
  * however it does short of being killed outright. */

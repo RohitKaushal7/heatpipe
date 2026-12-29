@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmod, readdir, stat } from "node:fs/promises";
+import { chmod, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { sh, tempDir, write } from "../fixtures.ts";
 import { byHand, closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
@@ -172,6 +172,49 @@ test("mistakes in how it's called are explained, with exit code 125", async () =
     expect(r.stderr).toContain(want);
   }
 });
+
+test("--out for a place no run can write to is refused before anything runs", async () => {
+  const dir = await repo({ "a.txt": "a\n", "sub/b.txt": "b\n" });
+  const out = async (cwd: string, ...args: string[]) => {
+    const r = await heatpipe(cwd, [
+      "run",
+      ...args,
+      "--",
+      "sh",
+      "-c",
+      "echo ran; echo x > /tmp/heatpipe-out-7341; echo x > ../up.txt",
+    ]);
+    await rm("/tmp/heatpipe-out-7341", { force: true });
+    return r;
+  };
+  for (const far of ["/var/film.mp4", "../../../../../film.mp4", `${process.env.HOME}/film.mp4`]) {
+    const r = await out(dir, "--out", far);
+    expect([r.code, r.stdout, r.stderr]).toEqual([125, "", expect.stringContaining(path.resolve(dir, far))]);
+  }
+  for (const near of [["/tmp/heatpipe-out-7341"], ["../up.txt"]])
+    expect(await out(path.join(dir, "sub"), "--out", ...near)).toMatchObject({ code: 0, stdout: "ran\n" });
+  const film = path.join(scratch, "elsewhere");
+  await write(film, { "a.txt": "a\n" });
+  expect((await out(dir, "--with", film, "--out", path.join(film, "a.txt"))).stdout).toBe("ran\n");
+});
+
+test("started with & in a terminal it goes on, without the terminal's input", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  let seen = "";
+  const script = `set -m; '${process.execPath}' '${CLI}' run -- sh -c 'cat; echo done' & wait $!; echo "ended $?"`;
+  const proc = Bun.spawn(["bash", "-c", script], {
+    ...{ cwd: dir, env: env as Record<string, string> },
+    terminal: {
+      ...{ cols: 80, rows: 24 },
+      data(_, bytes) {
+        seen += Buffer.from(bytes).toString();
+      },
+    },
+  });
+  await proc.exited;
+  expect(seen).toContain("done");
+  expect(seen).toContain("ended 0");
+}, 30_000);
 
 // From here: what the first review found.
 

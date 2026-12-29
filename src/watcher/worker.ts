@@ -9,6 +9,8 @@ export type Env = {
   /** The laptop's own tag, as heatpipe-1a2b3c4d. */
   TAG: string;
   API?: string;
+  /** In ms. */
+  LOOK_AGAIN?: number;
 };
 type Machine = {
   id: string;
@@ -23,6 +25,8 @@ type Machine = {
 const DAY = 24 * 3_600_000;
 /** One that is off may be in the middle of being saved, or about to be deleted by the laptop. */
 const LEAVE_ALONE = 10 * 60_000;
+/** Before one is saved it switches itself off, and the laptop asks for the saving a second or two later. */
+const LOOK_AGAIN = 30_000;
 const isOurs = (m: Pick<Machine, "name" | "tags">, tag: string) =>
   /^heatpipe-[a-z0-9]{8}$/.test(tag) && m.tags.includes(tag) && /^heatpipe-[a-z]{6}$/.test(m.name);
 
@@ -85,28 +89,34 @@ async function isKey(given: string, key: string): Promise<boolean> {
 export default {
   async scheduled(event: { scheduledTime: number }, env: Env): Promise<void> {
     const c = cloud(env);
-    const now = event.scheduledTime;
-    const machines = await Promise.all(
-      (await c.machines()).map(async (d): Promise<Machine> => {
-        const lastActionAt = d.status === "off" ? await c.lastActionAt(d.id, now).catch(() => null) : null;
-        return {
-          id: `${d.id}`,
-          name: d.name,
-          tags: d.tags,
-          status: d.status,
-          createdAt: Date.parse(d.created_at),
-          lastActionAt,
-        };
-      }),
-    );
+    const look = async (now: number): Promise<{ id: string; name: string }[]> => {
+      const machines = await Promise.all(
+        (await c.machines()).map(async (d): Promise<Machine> => {
+          const lastActionAt = d.status === "off" ? await c.lastActionAt(d.id, now).catch(() => null) : null;
+          return {
+            id: `${d.id}`,
+            name: d.name,
+            tags: d.tags,
+            status: d.status,
+            createdAt: Date.parse(d.created_at),
+            lastActionAt,
+          };
+        }),
+      );
+      const ids = toDelete(machines, env.TAG, now);
+      return machines.filter((m) => ids.includes(m.id));
+    };
+    const first = await look(event.scheduledTime);
+    if (first.length === 0) return;
+    const wait = env.LOOK_AGAIN ?? LOOK_AGAIN;
+    await new Promise((done) => setTimeout(done, wait));
+    const still = (await look(event.scheduledTime + wait)).filter((m) => first.some((f) => f.id === m.id));
     const failed: string[] = [];
-    for (const id of toDelete(machines, env.TAG, now)) {
-      const { name } = machines.find((m) => m.id === id)!;
+    for (const { id, name } of still)
       await c.remove(id).then(
         () => console.log(`deleted ${name}`),
         (e) => failed.push(`${name}: ${(e as Error).message}`),
       );
-    }
     if (failed.length > 0) throw new Error(failed.join("; "));
   },
 

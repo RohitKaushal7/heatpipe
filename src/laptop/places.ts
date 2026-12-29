@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
-import { link, mkdir, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
 
 export const configDir = () =>
@@ -27,11 +27,31 @@ export function socketDir(): string {
   return dir;
 }
 
+/** What tells this computer from another, also from one that has a copy of its files. */
+async function thisComputer(): Promise<string> {
+  for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
+    const id = await readFile(file, "utf8").catch(() => "");
+    if (id.trim()) return id.trim();
+  }
+  if (process.platform === "darwin") {
+    const r = Bun.spawnSync(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]);
+    const id = r.stdout.toString().match(/"IOPlatformUUID" = "([^"]+)"/)?.[1];
+    if (id) return id;
+  }
+  return hostname();
+}
+
 /** Eight letters and digits that tell this laptop's machines from another's in the same cloud account. Kept with the
- * configuration, so that machines are still known as ours when the state folder was wiped. */
-export async function laptopId(): Promise<string> {
-  const file = path.join(configDir(), "laptop-id");
-  const read = async () => ((await Bun.file(file).exists()) ? (await Bun.file(file).text()).trim() : null);
+ * configuration, so that machines are still known as ours when the state folder was wiped, and under a name of this computer's
+ * own, since that folder may be synced to others. */
+export async function laptopId(computer?: string): Promise<string> {
+  const name = new Bun.CryptoHasher("sha256")
+    .update(computer ?? (await thisComputer()))
+    .digest("hex")
+    .slice(0, 8);
+  const file = path.join(configDir(), `laptop-id.${name}`);
+  const read = async () => (await readFile(file, "utf8").catch(() => "")).trim() || null;
+  if (!(await read())) await rename(path.join(configDir(), "laptop-id"), file).catch(() => {}); // (its name before)
   const known = await read();
   if (known) {
     if (!/^[a-z0-9]{8}$/.test(known)) throw new Error(`${file} should hold eight letters and digits`);

@@ -9,7 +9,7 @@ import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
-import { takeTerminal } from "../laptop/terminal.ts";
+import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
 import { depsKey } from "../shared/deps.ts";
 import { times } from "../shared/times.ts";
 import { ensureBase } from "./base.ts";
@@ -112,6 +112,13 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
       return { dir, exclude: await allowedOn(p.account, dir, configDir()) };
     }),
   );
+  const out = o.out.map((f) => path.resolve(cwd, f));
+  const sent = [p.root, ...withs.map((w) => w.dir), "/tmp"];
+  const far = out.find((f) => !sent.some((dir) => f === dir || f.startsWith(`${dir}/`)));
+  if (far)
+    throw new Error(
+      `--out ${far}: nothing can come back from there. It has to be in ${p.root}, in a folder sent with --with, or in /tmp.`,
+    );
   const maxBytes = o.allowLarge ? Number.POSITIVE_INFINITY : undefined;
   const took = { snapshot: 0, connect: 0 };
   const timed = async <T>(what: keyof typeof took, work: Promise<T>) => {
@@ -172,7 +179,6 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
     const rewrite = [1, 2].map(() => (o.raw || asShell ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
-    const out = o.out.map((f) => path.resolve(cwd, f));
     const back = receiver(out, snapshots, began);
     const env = Object.fromEntries(
       p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])),
@@ -220,7 +226,9 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
               () => started && !link.away,
               () => void stop(130),
             )
-          : Bun.stdin.stream(),
+          : isInBackground()
+            ? null // (reading the terminal would stop it, as it does any program there)
+            : Bun.stdin.stream(),
         started() {
           started = true;
         },
@@ -290,7 +298,9 @@ async function nameLeftOut(key: string, files: string[]): Promise<void> {
   const mark = path.join(stateRoot(), "named", `${key}.${Bun.hash(files.join("\0")).toString(16)}`);
   if (await Bun.file(mark).exists()) return;
   const some = files.length > 10 ? `${files.slice(0, 10).join(", ")} and ${files.length - 10} more` : files.join(", ");
-  say(`heatpipe: not sent: ${some} (likely secrets, git repos of their own, or excluded by the project's config)`);
+  say(
+    `heatpipe: not sent: ${some} (likely secrets, git repos of their own, names that aren't UTF-8, or excluded by the project's config)`,
+  );
   await mkdir(path.dirname(mark), { recursive: true });
   await Bun.write(mark, "");
 }

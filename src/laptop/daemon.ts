@@ -13,7 +13,7 @@ import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon } from "./messages.ts";
 import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
-import { identity, whereIs } from "./process.ts";
+import { identity, waitsFor, whereIs } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
@@ -179,10 +179,10 @@ export async function runDaemon(): Promise<void> {
   const connected = new Set<string>();
   /** Whether the command that waits for this run is still there. */
   function isAwaited(r: RunRow): boolean {
-    if ([...commands].some((x) => x.run === r.id)) return true;
+    if ([...commands].some((x) => waitsFor(x, r))) return true;
     const now = whereIs(r.pid, r.pidStart);
     // In a sandbox of its own its number says nothing here. It would be connected, but for the moment after a daemon's start.
-    const mayStillCome = !connected.has(r.id) && performance.now() - startedAt < 10_000;
+    const mayStillCome = !connected.has(r.id) && performance.now() - startedAt < times().back;
     return now === "running" || (now === "elsewhere" && mayStillCome);
   }
   /** Cancels the runs whose command is gone, however it went and whoever was the daemon then. */

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { openDb } from "../../src/laptop/db.ts";
 import { executable, sh, tempDir, tempRepo } from "../fixtures.ts";
@@ -47,6 +48,11 @@ export async function laptop(o: { config: string; times?: Record<string, number>
   const self = {
     ...{ env, configDir, state, sockets, spawn, daemon },
     db: () => openDb(state),
+    /** What tells its machines from other laptops'. */
+    async id() {
+      const file = (await readdir(configDir)).find((f) => f.startsWith("laptop-id."));
+      return (await Bun.file(path.join(configDir, file!)).text()).trim();
+    },
     /** What the person was notified of. */
     notes: async () => ((await Bun.file(`${notes}.said`).exists()) ? await Bun.file(`${notes}.said`).text() : ""),
     async heatpipe(cwd: string, args: string[], more: { stdin?: string; env?: Record<string, string> } = {}) {

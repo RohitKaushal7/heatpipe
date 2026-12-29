@@ -59,8 +59,24 @@ test.concurrent("system tools stay in reach, and what would lead a command to wr
   expect(version).toStartWith("git version");
   expect(go).toBe("[] [/goroot]");
   expect(PATH).toBe(
-    "/var/lib/heatpipe/tools/installs/node/22.23.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "/var/lib/heatpipe/tools/installs/node/22.23.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/lib/heatpipe/stand-ins",
   );
+}, 30_000);
+
+test.concurrent("mise exec -- runs the command with the project's versions, and refuses to run it with others", async () => {
+  const l = await own();
+  const dir = await repo({ ".node-version": "22.23.2\n" }, "exec");
+  const go = (...command: string[]) => l.heatpipe(dir, ["run", "--", ...command]);
+  for (const as of [["exec"], ["x"], ["-q", "exec"], ["exec", "-y"]])
+    expect(await go("mise", ...as, "--", "node", "a b")).toMatchObject({ code: 0, stdout: "node 22.23.2\n" });
+  expect((await go("bash", "-c", "mise exec -- node | sed s/node/through/")).stdout).toBe("through 22.23.2\n");
+  expect(await go("mise", "exec", "--", "sh", "-c", 'echo "$1"; exit 3', "sh", "a  b")).toMatchObject({
+    code: 3,
+    stdout: "a  b\n",
+  });
+  const other = await go("mise", "exec", "node@20", "--", "node");
+  expect([other.code, other.stdout, other.stderr]).toEqual([1, "", expect.stringContaining("node@20")]);
+  expect(await go("mise", "install")).toMatchObject({ code: 1, stderr: expect.stringContaining("mise exec -- ") });
 }, 30_000);
 
 test.concurrent("a version that doesn't exist ends the run with mise's own words", async () => {

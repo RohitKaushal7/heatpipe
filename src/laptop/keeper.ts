@@ -41,6 +41,8 @@ export type Down = {
   message: string;
   /** Something is running on it. */
   busy?: boolean;
+  /** Which one it is about. */
+  machine?: string;
   /** It has this laptop's tag, but heatpipe has no record of it. */
   stray?: boolean;
 };
@@ -541,7 +543,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       }
       const name = e?.name ?? o.name!;
       const { use, busy } = await isBusy(name);
-      if (!o.force && busy) return { ok: false, busy: true, message: busy };
+      if (!o.force && busy) return { ok: false, busy: true, machine: name, message: busy };
       closing.add(name);
       sentAway.add(name);
       if (e?.state === "starting") making = null; // (whoever comes from now on wants another)

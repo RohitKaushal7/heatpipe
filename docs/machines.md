@@ -55,7 +55,8 @@ Without a watcher a 16-CPU machine left on for a 14-hour night costs about $7, w
 its own, and so does each laptop. Cloudflare's free plan has room for five.
 
 - It deletes machines with your laptop's tag and a name of heatpipe's that are switched off or over a day old. One that had
-  something done to it in the cloud less than ten minutes ago is left alone, since it may be in the middle of being saved.
+  something done to it in the cloud less than ten minutes ago is left alone, since it may be in the middle of being saved. It
+  looks twice, half a minute apart: a machine switches itself off just before the laptop has it saved.
 - It has a token of its own that can read and delete droplets, and nothing else. **That token can delete any droplet of the
   team, not only heatpipe's**: DigitalOcean can't limit it further. It is stored as a secret at Cloudflare and nowhere on
   your laptop. Have two-factor login on there.

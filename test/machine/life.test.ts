@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
+import { identity } from "../../src/laptop/process.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { write } from "../fixtures.ts";
 import { closeCloudy, cloudy } from "./cloudy.ts";
@@ -84,8 +85,11 @@ test.concurrent("down: with a run going it refuses without a terminal, and does 
   const s = await start({ times: { unanswered: 1000, unknown: 1000 } });
   const r = await s.l.start(s.dir, "echo up; sleep 30");
   await r.until("up");
+  const elsewhere = { id: "abcdef", machine: "host:mine:box", project: "x", command: "on another machine" };
+  s.l.db().startRun({ ...elsewhere, pid: process.pid, pidStart: identity(process.pid)!, at: Date.now() });
   const no = await s.l.heatpipe(s.dir, ["down"]);
   expect(no.code).toBe(125);
+  expect(no.stderr).not.toContain("on another machine");
   expect(no.stderr).toContain("sleep 30");
   expect(no.stderr).toContain("--force");
   expect(s.names().length).toBe(1);
@@ -98,16 +102,8 @@ test.concurrent("down: with a run going it refuses without a terminal, and does 
 
 test.concurrent("a machine that isn't in the record is named by status, and never deleted by --force alone", async () => {
   const s = await start();
-  const tag = `heatpipe-${
-    (
-      await Bun.file(path.join(s.l.configDir, "laptop-id"))
-        .text()
-        .catch(() => "")
-    ).trim() || "none"
-  }`;
   await s.l.heatpipe(s.dir, ["status"]); // (makes the laptop's id)
-  const id = (await Bun.file(path.join(s.l.configDir, "laptop-id")).text()).trim();
-  expect(tag).toBe("heatpipe-none");
+  const id = await s.l.id();
   s.fake.plant({ name: "heatpipe-strayy", tags: ["heatpipe", `heatpipe-${id}`] });
   s.fake.plant({ name: "somebody-elses", tags: ["production"] });
   const status = await s.l.heatpipe(s.dir, ["status"]);

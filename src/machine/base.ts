@@ -189,7 +189,13 @@ async function prepare(
 ): Promise<void> {
   const root = ctx.workTree!;
   const { commit } = req;
-  await makeRepoView(store, ctx, { head: commit, branch: "main", mergeBase: commit, mainName: "main", shallow: [commit] });
+  await makeRepoView(store, ctx, {
+    head: commit,
+    branch: "main",
+    mergeBase: commit,
+    mainName: "main",
+    shallow: [commit],
+  });
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });

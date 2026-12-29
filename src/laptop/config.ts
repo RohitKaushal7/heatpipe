@@ -44,7 +44,14 @@ export type ToolsConfig = {
   /** The text of a script for anything else. It runs as root. */
   script: string | null;
 };
-export type Resolved = { key: string; account: Account; project: ProjectConfig; origin: string | null };
+export type Resolved = {
+  key: string;
+  account: Account;
+  project: ProjectConfig;
+  origin: string | null;
+  /** The repo's folder, or the folder itself without one. */
+  root: string;
+};
 
 export class NoAccountError extends Error {}
 
@@ -372,7 +379,7 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
     .update(place.origin ?? place.root)
     .digest("hex")
     .slice(0, 8);
-  return { key: `${project.name}-${id}`, account, project, origin: place.origin };
+  return { key: `${project.name}-${id}`, account, project, origin: place.origin, root: place.root };
 }
 
 /** What a folder sent along must leave out by its own project's settings. Throws unless it may go to the same machine. */

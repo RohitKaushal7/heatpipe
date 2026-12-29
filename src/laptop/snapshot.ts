@@ -19,7 +19,7 @@ export type Snapshot = {
   /** The main branch's name, "main" when the repo doesn't say. */
   mainName: string;
   isRepo: boolean;
-  /** New files that aren't sent: likely secrets, the project's excludes, nested repos. */
+  /** New files that aren't sent: likely secrets, the project's excludes, nested repos, names that aren't UTF-8. */
   leftOut: string[];
   ctx: GitCtx;
   /** The user's own ignore rules, for git on the machine to follow too. */
@@ -39,6 +39,9 @@ export type SnapshotOptions = {
 
 /** New files that are never sent, whatever a project says. Tracked ones are in the repo already. */
 const NEVER_SENT = [".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*"];
+
+/** What a name's bytes become here that aren't UTF-8. Written back they'd name another file, which isn't there. */
+const NOT_UTF8 = "\ufffd";
 
 export class UnsupportedRepoError extends Error {}
 
@@ -125,11 +128,12 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
     await addAll(ctx, async (news) => {
       leftOut.push(...(await forget(ctx, tracked, unwanted)));
       const nested = news.filter((f) => f.endsWith("/"));
-      const plain = news.filter((f) => !f.endsWith("/"));
+      const unreadable = news.filter((f) => !f.endsWith("/") && f.includes(NOT_UTF8));
+      const plain = news.filter((f) => !f.endsWith("/") && !f.includes(NOT_UTF8));
       const { silent, named } = await unwanted(plain);
       const add = plain.filter((f) => !silent.has(f) && !named.has(f));
       await refuseLarge(root, add, o.maxBytes ?? MAX_SEND);
-      leftOut.push(...nested, ...named);
+      leftOut.push(...nested, ...unreadable, ...named);
       return [...add, ...wanted.filter((f) => !news.includes(f))];
     });
     await refuseUnsupported(ctx, root, repo);
