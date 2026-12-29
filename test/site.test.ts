@@ -337,3 +337,25 @@ test("the picture: all of the keyboard is seen, and nothing is cut off or lies o
   const s = sceneOf(1440, 782, textAt(1440, 782));
   expect([s.pitch > 48, s.jobs !== null]).toEqual([true, true]);
 });
+
+test("a link into a page of the docs leads to a heading that is there", async () => {
+  const top = nodePath.dirname(import.meta.dir);
+  const read = (file: string) => Bun.file(`${top}/${file}`).text();
+  const headings = async (file: string) =>
+    [...(await read(file)).matchAll(/^##+ (.+)$/gm)].map(([, h]) =>
+      h!
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, "")
+        .replace(/\s/g, "-"),
+    );
+  const found: [from: string, file: string, hash: string][] = [];
+  for (const from of new Bun.Glob("site/src/**/*.{astro,ts}").scanSync(top))
+    for (const [, page, hash] of (await read(from)).matchAll(/"\/docs(?:\/([\w-]+))?#([\w-]+)"/g))
+      found.push([from, page ? `docs/${page}.md` : "README.md", hash!]);
+  for (const from of ["README.md", ...new Bun.Glob("docs/*.md").scanSync(top)])
+    for (const [, to, hash] of (await read(from)).matchAll(/\]\(((?:docs\/)?[\w-]+\.md)#([\w-]+)\)/g))
+      found.push([from, nodePath.join(nodePath.dirname(from), to!), hash!]);
+  expect(found.length).toBeGreaterThan(0);
+  for (const [from, file, hash] of found)
+    expect([from, file, await headings(file)]).toEqual([from, file, expect.arrayContaining([hash])]);
+});

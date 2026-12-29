@@ -1,130 +1,143 @@
 # The status page
 
-`heatpipe status` in a terminal opens a page that shows which command runs on which machine now, every machine's life, and what the
-last 7 or 30 days say. In a pipe, with `NO_COLOR`, or in a window under 80 by 24 it prints a short text instead, and
-`heatpipe status --json` gives everything to a program. How it looks, and why, is in [DESIGN.md](../DESIGN.md).
+`heatpipe status` opens a live page in your terminal. It shows which command is running on which machine, what each machine has been doing, and a
+summary of the last 7 or 30 days. In a pipe, with `NO_COLOR` set, or in a window smaller than 80 by 24, it prints a short text instead. `heatpipe
+status --json` prints everything for use in a program. [DESIGN.md](../DESIGN.md) explains how the page looks and why.
 
-Looking costs nothing but a little of the laptop: an open page never keeps a machine, and asks the cloud at most once a minute.
+Keeping the page open doesn't keep a machine alive, and it asks the cloud for news at most once a minute.
 
 ## Now
 
-The laptop, a line to each machine, and under each machine what runs on it or waits for it.
+This screen shows your laptop, a line to each machine, and under each machine the commands that are running on it or waiting for it.
 
-| What                         | What it is                                                                                                 |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| a square                     | one core, coloured by its load over the last second. In a small window, or over 48 cores, several          |
-| `cpu`, `ram`                 | of the whole machine over the last two and a half minutes. Memory is what isn't available to a new program |
-| `6.6 cores  4.9 GB` of a run | everything it started counts, however short it lived. Its memory is what its processes have for themselves |
-| the same of a finished one   | its average over the time it took, and the most memory it had                                              |
-| `waits for the machine`      | one is starting. `for the packages`: a base is being built. `on its way`: the folder is being sent         |
-| `on laptop`                  | a heavy command that stayed, with the reason                                                               |
-| `44 h of work moved off it`  | processor time on machines since the first of the month                                                    |
-| `61°`                        | the laptop's processor, where the system says. Over 70 the line under it is red                            |
+| On the page                       | What it means                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a square                          | one core, coloured by its load over the last second. In a small window, or with more than 48 cores, a square stands for several cores                                            |
+| `cpu`, `ram`                      | the whole machine over the last two and a half minutes. `ram` is the memory that isn't available to a new program                                                                |
+| `6.6 cores  4.9 GB` next to a run | what the run is using, including everything it has started, even processes that only lived for a moment. The memory is what its processes don't share with others                |
+| the same next to a finished run   | its average number of cores, and the most memory it used                                                                                                                         |
+| `waits for the machine`           | the machine is starting. `waits for the packages` means that a base (the project's installed packages and caches) is being built, and `on its way` that the folder is being sent |
+| `on laptop`                       | a heavy command that ran on the laptop, with the reason                                                                                                                          |
+| `44 h of work moved off it`       | processor time used on machines since the first of the month                                                                                                                     |
+| `61°`                             | the temperature of the laptop's processor, if the system reports it. Above 70 the line below it turns red                                                                        |
 
-A command is named by what it is about: `bash -c export A=1; time pnpm test` is `pnpm test` here, and so is `mise exec -- pnpm test`. As it was
-typed, it is above its output, as far as the window is wide.
+Commands have short names here. `bash -c export A=1; time pnpm test` and `mise exec -- pnpm test` both show up as `pnpm test`. Above a command's
+output you can see it as it was typed, as far as it fits in the window.
 
-What only a person can put right is at the top in red: a machine that can't be deleted, a token that no longer works, a base that can't
-be built. If the daemon hasn't answered for five seconds every screen says so, and nothing looks like now any more.
+Problems that only you can fix are at the top in red: a machine that can't be deleted, a token that no longer works, or a base that can't be built. If
+the daemon hasn't answered for five seconds, every screen says so, and the page stops looking live.
 
 ## Machines
 
-What is up, then what is gone, by day. Each one's life is a line from when it was made, all on one scale: starting, how busy its cores were,
-idle. The axis goes to the longest one that is seen, in minutes or hours; of a machine of your own the line is the last part. Below, the
-chosen one's runs and what became of it, and how long 30 days of cold starts took, from the saved image and from plain Ubuntu.
+This screen lists the machines that are up, followed by the ones that are gone, grouped by day. Each machine has a line that begins when it was
+created and shows when it was starting, how busy its cores were, and when it was idle. All lines have the same scale, which goes up to the longest one
+on the screen. For a machine of your own, you see only the most recent part.
 
-A `–` stands for what wasn't noted: heatpipe has kept ready times, cores and memory since 29 December 2026.
+Below the list you see what happened to the machine you've selected and what ran on it. Below that is how long cold starts took over the last 30 days,
+both from the saved image and from plain Ubuntu.
+
+A `–` means that the value wasn't recorded. heatpipe has recorded start times, cores and memory since 29 December 2026.
 
 ## History
 
-One column for each day, from its date down through its busy hours and its cost to how long the five heaviest commands took on it.
+This screen has one column per day. From top to bottom it shows the date, how busy each hour was, what the day cost, and how long the five heaviest
+commands took.
 
-- **Heaviest** is by processor time. Commands are the same if their text is, or if routing takes them for the same.
-- **typical** is the median of those that went well. **trend** compares the last three days with those before, with at least five runs on both
-  sides.
-- **Cost** is what the machines' time came to, and the saved images: $0.06 for each GB a month, spread over its days. The sum at the top right
-  counts an image with its whole month from the first day on, so it is a little more. What images from before 29 December 2026 cost isn't
-  known once they are gone.
-- What ran on the laptop is in none of these numbers, and a `heatpipe shell` isn't among the commands.
+- **Heaviest** is measured in processor time. Two commands count as the same if they have the same text, or if routing treats them as the same.
+- **typical** is the median of the successful runs. **trend** compares the last three days with the days before, and needs at least five runs on each
+  side.
+- **Cost** is the machines' time plus the saved images, at $0.06 per GB per month spread over the days. The total at the top right counts an image's
+  whole month from its first day, so it's slightly higher than the days added up. For images from before 29 December 2026 that no longer exist, the
+  cost isn't known.
+- Commands that ran on the laptop aren't part of these numbers, and `heatpipe shell` isn't listed as a command.
 
-The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. What History says of the idle time is
+The sentences at the bottom are calculated from the record, and only appear once there are at least 20 runs. What they say about idle time matches
 what Settings says.
 
 ## Settings
 
-Which idle time and which machine size would suit the way you work. It only suggests: it shows the line for `config.toml`, and nothing changes
-until you write it there. The path at the end is a link: a click or `e` opens the file. Everything is worked out on the laptop, from the
-record.
+This screen suggests which idle time and which machine size would suit the way you work. It only makes suggestions: it shows you the line for
+`config.toml`, and nothing changes until you add it yourself. Click the path at the bottom or press `e` to open the file. Everything is calculated on
+your laptop, from heatpipe's own record.
 
-**How.** The last 30 days are gone through again with each other value: what the machines would have cost, and how long somebody would have
-waited for them. Both together have to come to less, with a minute of waiting at 20 cents, or at what `waiting_costs` at the top of
-`config.toml` says. So a suggestion can cost more money and save waiting, or the other way round, and the line below it says both, for a month.
+**How it works.** heatpipe replays your last 30 days with each of the other possible values, and works out what the machines would have cost and how
+long you would have waited for them. A value is only suggested if cost and waiting together would have been lower. A minute of waiting counts as 20
+cents, or as whatever you set as `waiting_costs` at the top of `config.toml`. So a suggestion can cost more money but save waiting time, or the other
+way round. The line below it shows both, per month.
 
-- **Idle time.** A pause goes from the end of the last run to when a command asked again, which for a cold start is when its machine was made.
-  A machine that went for another reason, as when the laptop left, would have gone then with any idle time. Waiting counts only where somebody
-  waits: a command that is routed and short runs on the laptop while a machine starts, and none that is routed waits for longer than 75 seconds.
-- **Machine size.** A smaller one is out if a single minute needed more than 90% of its memory. A minute with more cores in use at some moment
-  than it has counts as slower by the most that could be. So this errs towards the machine you have.
+- **Idle time.** A pause is counted from the end of the last run until the next command asked for a machine. After a cold start, that is when the new
+  machine was created. If a machine was deleted for another reason, for example because the laptop went away, heatpipe assumes that it would have been
+  deleted then with any idle time. Waiting only counts if someone really waits: short routed commands run on the laptop while a machine starts, and
+  routed commands never wait longer than 75 seconds.
+- **Machine size.** A smaller machine is ruled out if any single minute used more than 90% of the memory it has. If a minute used more cores at any
+  moment than the smaller machine has, heatpipe assumes the worst, which is that the whole minute would have been slower. This makes heatpipe lean
+  towards the machine you already have.
 
-**How sure.** The days are mixed anew a thousand times, some twice and some left out. "Sure" is what wins in 95% of the mixes, "likely" in 80%. Below
-that, or if it is about less than 5% or $1 a month, it says "fits you". With fewer than 7 days it says "learning".
+**How sure it is.** heatpipe reshuffles your days a thousand times, using some twice and leaving others out, and checks how often the suggestion still
+wins. "Sure" means in at least 95% of them, "likely" in at least 80%. Below 80% the page says "not sure yet". If the difference is under 5% or $1 a
+month, it says "fits you". With fewer than 7 days of data it says "learning".
 
-**What it can't know.** Whether a bigger machine would be faster: it only says if all cores are busy a lot. How much disk your work needs: a smaller
-machine has a smaller one. What changes if you change two things at once: each is judged as if the other stays. And after you go to a smaller machine, only its own minutes and those of larger ones count.
+**What it can't tell you:**
 
-Below that are three things that need no such calculation: what the month comes to at this pace, the longest run against the longest that is
-allowed, and why heavy commands stayed on the laptop, if that happened five times or more and can be changed: by a line in the project's
-configuration, by a shell that reads heatpipe's hook, or by the version of ffmpeg.
+- Whether a bigger machine would be faster. It can only tell you that all cores are often busy.
+- How much disk space your work needs. A smaller machine has a smaller disk.
+- What happens if you change both settings at once. Each one is judged as if the other stays the same.
+
+After you switch to a smaller machine, only the minutes on that machine and on larger ones count.
+
+Below the suggestions are three things that don't need a replay: what this month will cost at the current pace, how your longest run compares to the
+longest one that is allowed, and why heavy commands stayed on the laptop. A reason is only listed if it came up at least five times in one project and
+you can change it: with a line in the project's configuration, by using a shell that has read heatpipe's hook, or by changing the version of ffmpeg.
 
 ## Keys
 
-|                     |                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| `1` to `4`, `tab`   | the screens                                                                             |
-| `↑` `↓`, or a click | choose a run, a machine or a command                                                    |
-| `↵`                 | what the chosen run has printed, also while it prints                                   |
-| `x`                 | stop it, as Ctrl-C where it was started: it ends in its own way, with its own exit code |
-| `d`                 | on Machines: delete the machine, as `heatpipe down` does                                |
-| `s`                 | a shell in the folder of a run that failed with `--keep`                                |
-| `←` `→`, `r`        | on History: one day, and 7 or 30 days                                                   |
-| `e`                 | on Settings: open `config.toml`, as a click on its path does                            |
-| `esc`, `q`          | let go of what is chosen, leave                                                         |
+|                     |                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `1` to `4`, `tab`   | switch between the screens                                                                               |
+| `↑` `↓`, or a click | select a run, a machine or a command                                                                     |
+| `↵`                 | show the output of the selected run, live if it's still running                                          |
+| `x`                 | stop it, like Ctrl-C in the terminal it was started from. It ends in its own way, with its own exit code |
+| `d`                 | on Machines: delete the machine, like `heatpipe down`                                                    |
+| `s`                 | open a shell in the folder of a run that failed with `--keep`                                            |
+| `←` `→`, `r`        | on History: select a day, and switch between 7 and 30 days                                               |
+| `e`                 | on Settings: open `config.toml`, like clicking its path                                                  |
+| `esc`, `q`          | clear the selection, quit                                                                                |
 
-`x` and `d` ask first, and only a `y` does it. A key is only named when it does something now.
+`x` and `d` ask for confirmation, and only `y` confirms. The page only lists the keys that do something at that moment.
 
-## For a program that shows it
+## Showing it in another program
 
-`omarchy-heatpipe` puts heatpipe on a desktop's bar with these, and anything else can.
+`omarchy-heatpipe` uses the following to show heatpipe in a desktop's bar, and any other program can do the same.
 
-- **A file to watch**, `heatpipe.json` in the user's runtime folder (`$XDG_RUNTIME_DIR`), which is in memory and which only you can read. The daemon
-  writes it when something has changed: whether a machine is starting, running, idle or needs you, how busy six parts of its cores are, one command,
-  and when it goes. While a machine is up it is also written at least every 10 seconds, so one that says so and is older than 30 seconds is
-  from a daemon that is gone. While none is up, nothing is written.
-- **`heatpipe status --follow`** for as long as somebody looks closely: one line of JSON with each machine, its cores and commands, the day in steps of
-  five minutes, the last commands and the month's cost, and another line when that has changed, at most every second. It starts no daemon, and ends
-  with the program that started it.
-- **`heatpipe stop RUN`** and `heatpipe down --force MACHINE` for its buttons.
+- **A file to watch**: `heatpipe.json` in your runtime folder (`$XDG_RUNTIME_DIR`), which is kept in memory and which only you can read. The daemon
+  writes it whenever something changes. It contains the state (starting, running, idle, or needs you), the load of the cores as six numbers, one
+  running command, and the time when the machine will be deleted. While a machine is up, the file is also written at least every 10 seconds. So if it
+  says that a machine is up but is more than 30 seconds old, the daemon that wrote it is gone. While no machine is up, nothing is written.
+- **`heatpipe status --follow`**, for as long as someone is looking closely. It prints one line of JSON with each machine, its cores and commands, the
+  day in steps of five minutes, the latest commands and the month's cost. When any of that changes it prints another line, at most once a second. It
+  doesn't start a daemon, and it ends when the program that started it ends.
+- **`heatpipe stop RUN`** and **`heatpipe down --force MACHINE`**, for buttons.
 
-What is in them is in `src/status/glance.ts`. `v` is raised when a reader has to know of a change.
+`src/status/glance.ts` defines the format of both. The field `v` goes up when there is a change that readers have to know about.
 
-## What is kept, and for how long
+## What is stored, and for how long
 
-All of it is on the laptop, in heatpipe's state folder, which only you can read.
+Everything is stored on your laptop, in heatpipe's state folder, which only you can read.
 
-- **Runs, machines and minutes** stay for good: a run is a line, and so is a machine's minute. A machine that was up for ten hours a day would
-  add about 13 MB in a year. Of a command the first 2,000 characters are noted, with whatever was typed in them.
-- **What a run printed**: the last 200 lines, at most 256 KB, for a week. It can have secrets in it, as a test's output can.
-  `keep_output = false` at the top of `config.toml` keeps none, and removes what there is. A shell's is never kept.
+- **Runs, machines and minutes** are kept forever. A run is one line, and so is each minute of a machine. A machine that is up for ten hours a day
+  adds about 13 MB a year. The first 2,000 characters of each command are stored, including anything secret that was typed in them.
+- **The output of a run** is kept for a week: the last 200 lines, up to 256 KB. It can contain secrets, for example if a test prints them. To store no
+  output and delete what is there, set `keep_output = false` at the top of `config.toml`. The output of `heatpipe shell` is never stored.
 
-## What it costs
+## What it uses
 
-`bun bench/status.ts`, on a laptop with an Intel Core Ultra 7, in a window of 123 by 38:
+Measured with `bun bench/status.ts` on a laptop with an Intel Core Ultra 7, in a window of 123 by 38:
 
-|                             | first picture | of one core | memory |
-| --------------------------- | ------------- | ----------- | ------ |
-| Now, three machines at work | 75 ms         | 4.2%        | 76 MB  |
-| nothing running             | 43 ms         | 1.5%        | 64 MB  |
-| Machines, History           | 30 to 45 ms   | 1.5%        | 75 MB  |
-| Settings                    | 30 ms         | 0.7%        | 71 MB  |
+|                          | First picture after | Share of one core | Memory |
+| ------------------------ | ------------------- | ----------------- | ------ |
+| Now, three busy machines | 75 ms               | 4.2%              | 76 MB  |
+| Now, nothing running     | 43 ms               | 1.5%              | 64 MB  |
+| Machines, History        | 30 to 45 ms         | 1.5%              | 75 MB  |
+| Settings                 | 30 ms               | 0.7%              | 71 MB  |
 
-No other command loads it.
+Other heatpipe commands don't load any of this.

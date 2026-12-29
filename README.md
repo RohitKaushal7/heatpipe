@@ -1,18 +1,19 @@
 # heatpipe
 
-Runs heavy commands on a cloud machine, or on a desktop of your own, as if it were part of your laptop.
+Runs heavy commands on a cloud machine, or on a desktop you own, as if they ran on your laptop.
 
 ```sh
 heatpipe run -- pnpm test
 heatpipe run --with ~/scratch/film --out film.mp4 -- node render.mjs
 ```
 
-The exact folder you're in, uncommitted edits included, is on the machine a fraction of a second later. The command runs
-there; its output, exit code and results come back. Any command works, from any folder, with or without git.
+heatpipe copies the folder you're in to the machine, uncommitted changes included, and runs the command there. Once a machine is up, copying takes a
+fraction of a second. You get the output, the exit code and the results back. It works with any command in any folder, with or without git.
 
-The machine is there when a command needs one and gone ten minutes after the last. You pay for the time in between.
+A machine is started when a command needs one and deleted after ten idle minutes. You pay for the time it exists, plus about $1 a month for its saved
+images.
 
-## Setting it up
+## Setup
 
 You need [Bun](https://bun.sh), git, ssh, and a DigitalOcean account or a Linux machine of your own.
 
@@ -22,59 +23,68 @@ cd ~/code/your-project
 heatpipe init
 ```
 
-`init` asks for a DigitalOcean token, suggests a machine, recognises your project (pnpm, npm, Bun, Cargo, Go or Python), and
-stays until one of the project's own commands has run on the first machine. That takes about four minutes. Run it again in
-the next project, and it only asks about that one. If it was interrupted, it goes on where it was.
+`heatpipe init` asks for a DigitalOcean token, suggests a machine, detects your kind of project (pnpm, npm, Bun, Cargo, Go or Python), and runs one of
+the project's own commands on the first machine to check that everything works. The first time, that last step takes about four minutes. In your next
+project, `init` only asks about that project. If you interrupt it, run it again and it continues where it stopped.
 
-Only work of the GitHub owners you name may go to an account. For a single repo of someone else's there is `heatpipe allow`.
+Each account lists the GitHub owners and the folders whose projects heatpipe may send to it. To allow a single repo of someone else's, use `heatpipe
+allow`.
 
-## Every day
+## Everyday use
 
-|                                    |                                                                   |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| `heatpipe run -- <command>`        | the command, there                                                |
-| `heatpipe run --keep -- <command>` | if it fails, its folder stays for an hour to look into            |
-| `heatpipe shell`                   | a terminal in a copy of your folder                               |
-| `heatpipe why -- <command>`        | where a command would run by itself, and because of what          |
-| `heatpipe status`                  | a live page: what runs where, every machine, and the last 30 days |
-| `heatpipe down`                    | delete the machine now                                            |
-| `heatpipe remove ACCOUNT`          | take heatpipe off a machine of your own                           |
+|                                    |                                                                               |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| `heatpipe run -- <command>`        | run a command on the machine                                                  |
+| `heatpipe run --keep -- <command>` | same, but if it fails, keep its folder for an hour so that you can look at it |
+| `heatpipe shell`                   | open a terminal in a copy of your folder on the machine                       |
+| `heatpipe why -- <command>`        | show where a command would run, and why                                       |
+| `heatpipe status`                  | live page with running commands, your machines and the last 30 days           |
+| `heatpipe down`                    | delete the machine now                                                        |
+| `heatpipe remove ACCOUNT`          | remove heatpipe from a machine of your own                                    |
 
-With routing on, heavy commands go there by themselves: `pnpm test` is enough, for you and for agents. `heatpipe init` proposes which, and
-`heatpipe route on` and `off` switch it. [docs/routing.md](docs/routing.md) has it all.
+With routing on, you don't have to type `heatpipe run`. Heavy commands such as `pnpm test` go to the machine automatically, whether you or a coding
+agent runs them. `heatpipe init` suggests which commands, and `heatpipe route on` and `heatpipe route off` switch it on and off. See
+[docs/routing.md](docs/routing.md).
 
-`heatpipe status` in a terminal is a page to look at and to act from: [docs/status.md](docs/status.md) says what its numbers mean.
+[docs/status.md](docs/status.md) explains what `heatpipe status` shows. `heatpipe help` lists all the commands.
 
-`heatpipe help` lists the rest. Exit code 125 means heatpipe couldn't run the command; anything else is the command's own.
+Exit code 125 means that heatpipe couldn't run the command. Any other exit code comes from the command itself.
 
-Close the lid or lose the network during a run, and it goes on; the command picks it up again when you're back. What happens
-to a machine when you don't come back is in [docs/machines.md](docs/machines.md), with what it can cost.
+You can close the lid or lose the network during a run. The command keeps running for up to an hour, and your terminal reconnects when you're back.
+[docs/machines.md](docs/machines.md) explains what happens to the machine if you don't come back, and what that can cost.
 
-The project's own tool versions are in a run's PATH, so `mise exec -- pnpm test` is the same as `pnpm test` there.
+On the machine, `PATH` already contains the tool versions that your project asks for, so `pnpm test` and `mise exec -- pnpm test` do the same thing.
 
-A run's `/tmp` and home start empty every time. If a tool keeps a cache there (tsx uses `/tmp/tsx-7700`), name it under
-`kept` in the project's configuration, or it is rebuilt on every run. [examples/](examples) shows what else can be set.
+Every run starts with an empty `/tmp` and an empty home folder. If a tool keeps a cache there (tsx uses `/tmp/tsx-7700`), list it under `kept` in the
+project's configuration, or it will be rebuilt every time. [examples/](examples) shows the other settings.
 
-## What it never sends
+## What is never sent
 
-New files that look like secrets (`.env`, keys), whatever git ignores, new files whose names aren't UTF-8, and more than 50 MB
-without being told to. It says which files it left out, but for the ignored ones. Nothing is
-ever written in your `.git`. The cloud token stays in your system's keychain and never goes to a machine.
+- New files that look like secrets, such as `.env` or private keys
+- Files that git ignores
+- New files whose names aren't valid UTF-8
 
-Files arrive byte for byte, line endings included. Submodules, Git LFS and content filters aren't supported yet and are refused.
+heatpipe tells you which files it left out, except for the ignored ones. It also refuses to send more than 50 MB unless you add `--allow-large`.
+
+heatpipe never writes to your `.git`. Your cloud token stays in your system's keychain and is never copied to a machine.
+
+Files are copied byte for byte, line endings included. Submodules, Git LFS and content filters aren't supported yet, and heatpipe refuses repos that
+use them.
 
 ## What comes back
 
-With `--out`, whatever the command made or changed at that path. If you edited one of those files while the command ran, yours
-stays and the run's version is put beside it as `<name>.from-heatpipe`.
+With `--out <path>`, heatpipe copies back everything the command created or changed at that path. If you edited one of those files while the command
+was running, your version is kept and the other one is saved next to it as `<name>.from-heatpipe`.
 
-## A machine of your own
+## Using a machine of your own
 
-A desktop at home can run your commands too, or before a cloud does: `heatpipe init --host desk`, with its name in `~/.ssh/config`. It needs Linux on
-x64 and Docker. heatpipe lives in one container there, with limits you set, and a command can't reach that machine's own services or your network.
-When it is off, the next account takes over. [docs/own-machines.md](docs/own-machines.md) has the rest.
+A desktop at home can run your commands too, either instead of a cloud or before one is used. Run `heatpipe init --host desk`, where `desk` is its
+name in `~/.ssh/config`. It needs Linux on x64 and Docker.
 
-## Working on it
+heatpipe runs in a single container on that machine, with memory and CPU limits that you choose. Commands can't reach the machine's own services or
+your network. When the machine is off, heatpipe uses the next account. See [docs/own-machines.md](docs/own-machines.md).
 
-`bun run test` needs nothing else. `bun run test:machine` runs the machine's side in local Docker containers. Start with
-[PRODUCT.md](PRODUCT.md), [CONTEXT.md](CONTEXT.md) and [the decisions](docs/decisions/DECISIONS.md).
+## Working on heatpipe
+
+`bun run test` needs nothing besides `bun install`. `bun run test:machine` tests the machine's side in local Docker containers. To get to know the
+code, start with [PRODUCT.md](PRODUCT.md), [CONTEXT.md](CONTEXT.md) and [the decisions](docs/decisions/DECISIONS.md).

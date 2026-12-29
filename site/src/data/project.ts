@@ -10,7 +10,7 @@ export const SETUP: { type: string; note?: string }[] = [
   { type: "heatpipe init", note: "asks for a cloud token and sets up the first machine" },
 ];
 
-/** From "Measured" in docs/machines.md. */
+/** From "Timings" in docs/machines.md. */
 export const MEASURED = {
   when: "29 December 2026",
   how: "Medians, for a private pnpm monorepo with 7,300 files, a 16-CPU machine 78 ms away and a laptop on Wi-Fi.",

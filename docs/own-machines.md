@@ -1,22 +1,26 @@
-# A machine of your own
+# Your own machine
 
-A desktop at home, or any other Linux machine that SSH reaches, can run your commands instead of a cloud, or before one. It costs nothing, and
-when it is off the next account takes over.
+A desktop at home, or any other Linux machine that you can reach with SSH, can run your commands instead of a cloud, or before a cloud is used. It
+costs nothing, and when it is off, heatpipe uses the next account.
 
 ```sh
 cd ~/code/your-project
 heatpipe init --host desk     # its name in ~/.ssh/config
-heatpipe remove desk          # takes heatpipe off it again
+heatpipe remove desk          # removes heatpipe from it again
 ```
 
-## What it needs
+## Requirements
 
-- Linux on an x64 processor, and Docker with a login that may use it. Tried with Docker 29.
-- That is all. heatpipe opens no port and installs nothing but one container, named `heatpipe`, with its data in the volume `heatpipe-data`.
+- Linux on an x64 processor.
+- Docker, and a login that is allowed to use it. Tested with Docker 29.
 
-Only `heatpipe init` in a terminal puts it there. A command that finds none says so, or goes on to the next account.
+heatpipe doesn't open any ports. All it installs is one container, named `heatpipe`, and the image it is made from. The container keeps its data in
+the volume `heatpipe-data`.
 
-## In the configuration
+Only `heatpipe init`, run in a terminal, installs that container. If a command finds that it's missing, heatpipe says so or goes on to the next
+account.
+
+## Configuration
 
 ```toml
 [accounts.desk]
@@ -26,52 +30,57 @@ memory = 32   # GB
 cpus = 12
 ```
 
-Other limits count from the next command on. What isn't written stays as it is there: everything the machine has, unless somebody has set less. The
-limits are the container's, so the laptop that changed them last decides for all; `heatpipe init` offers a second laptop the ones there are.
+If you change the limits, they apply from the next command on. If you leave one out, it stays as it is on the machine: no limit, unless someone has
+set one. The limits belong to the container, so if several laptops use it, the last change applies to all of them. On a second laptop, `heatpipe init`
+suggests the limits that are already set.
 
-A command that takes more memory than that is ended, alone, and heatpipe says so.
+If a command uses more memory than the limit, only that command is stopped, and heatpipe tells you.
 
-## Which one a command goes to
+## Which machine a command goes to
 
-Accounts that list the same owner are tried in the order they are written. `heatpipe init` puts your own machine before the first cloud.
+If several accounts list the same owner, heatpipe tries them in the order they are written. `heatpipe init` puts your own machine before the first
+cloud.
 
-| Your machine                                                           | The command                                                                                   |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| answers                                                                | runs there, also when it is busy                                                              |
-| is off                                                                 | waits 2 seconds, then goes to the next account. Those after it don't wait                     |
-| was there a minute ago, and is out of reach now                        | waits 10 seconds, so that a short break in the Wi-Fi doesn't start a machine that costs money |
-| answers, but isn't ready: just switched on, slow, or Docker is stopped | waits up to 30 seconds, says for what, and then goes to the next account                      |
-| is back                                                                | runs there again from the next command on                                                     |
-| goes away while a command runs                                         | stays: the run goes on, and the command picks it up when the machine is back                  |
+| Your machine                                                          | What happens to the command                                                                              |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| answers                                                               | it runs there, even if the machine is busy                                                               |
+| is off                                                                | it waits 2 seconds, then goes to the next account. Later commands don't wait                             |
+| was reachable a minute ago but isn't now                              | it waits 10 seconds, so that a short Wi-Fi dropout doesn't start a machine that costs money              |
+| answers but isn't ready: just switched on, slow, or Docker is stopped | it waits up to 30 seconds and says what for, then goes to the next account                               |
+| is back                                                               | the next command runs there again                                                                        |
+| can't be reached while a command is running                           | the command keeps running for up to an hour, and your terminal reconnects if the machine is back by then |
 
-A project that you allowed with `heatpipe allow` goes to that one account only. `heatpipe allow desk` also does that for a project that runs
-elsewhere so far. `heatpipe why -- <command>` says whose machine is up.
+A project that you allowed with `heatpipe allow` only uses that one account. `heatpipe allow desk` also moves a project there that has been running
+somewhere else. `heatpipe why -- <command>` shows which machine is up.
 
-## What a command can reach there
+## What a command can reach
 
-The internet, and a `localhost` that all commands on that machine share. Not the machine's own services, your home network or your tailnet: a test that
-connects to `localhost:5432` doesn't find your database. It sees none of the machine's disks, screens or keyboards, and runs as a user without rights.
+A command can reach the internet, and a `localhost` that it shares with the other commands on that machine. It can't reach the machine's own services,
+your home network or your tailnet. A test that connects to `localhost:5432` won't find your database. It also can't see the machine's disks, screens
+or keyboards, and it runs as an unprivileged user.
 
-**This guards against mistakes, not against attackers.** The container isn't privileged, but it may mount file systems and set up a network, which is
-more than most may. Only list owners whose code you would run on that machine anyway.
+**This protects you from mistakes, not from attackers.** The container isn't privileged, but it is allowed to mount file systems and set up a network,
+which is more than most containers can do. Only list owners whose code you would also run on that machine directly.
 
-No command runs there without that fence. After every start the container waits until heatpipe has told it the machine's addresses, and if its firewall
-doesn't load, heatpipe says so and runs nothing. Of IPv6 addresses the machine's whole network is out of reach, since at home every other device has one of
-those. Names are asked for at the name server that Docker gives the container, which may be your router or that machine; that is the one thing at home a
-command can talk to.
+Commands never run without this protection. Each time the container starts, it waits until heatpipe has told it the machine's addresses. If its
+firewall doesn't load, heatpipe says so and doesn't run anything. For IPv6, the machine's whole network is blocked, because at home every other device
+has an address in it. The one thing at home that a command can talk to is the name server that Docker gives the container, which may be your router or
+the machine itself.
 
-## What stays there
+## What stays on the machine
 
-An idle container stays, and starts again with the machine. Each project keeps its three newest bases. A project that nothing has used for 30 days
-is removed, and comes back by itself when it is needed. `heatpipe down` leaves your machine alone.
+The container keeps running when it's idle, and starts again when the machine does. For each project it keeps the three newest bases (the installed
+packages and caches). If a project hasn't been used for 30 days, it's removed, and set up again the next time you need it. `heatpipe down` doesn't
+affect your own machine.
 
-Nothing limits the disk it uses, and versions of Node and the like that projects asked for stay installed. `docker system df -v` on that machine shows the
-size of `heatpipe-data`. To start from nothing: `heatpipe remove desk`, then `heatpipe init --host desk`.
+There is no limit on disk space, and tool versions that projects asked for, such as old versions of Node, stay installed. To see how much space
+`heatpipe-data` uses, run `docker system df -v` on that machine. To start fresh, run `heatpipe remove desk` and then `heatpipe init --host desk`.
 
-`heatpipe remove` deletes a container only if it has heatpipe's label and is the one in this laptop's record. If other laptops use it, it says so first.
+`heatpipe remove` only deletes a container that has heatpipe's label and is the one in this laptop's record. If other laptops use it, heatpipe tells
+you first.
 
 ## How it works
 
-SSH goes to your machine by its name in your SSH configuration, and through that a second SSH goes into the container, with a host key heatpipe knows.
-From there on it is a machine like one in a cloud: the same setup, the same runner, and the same check of the files before anything runs.
-`src/laptop/box.ts` has all of it. Decision D-23 says why it is a container.
+heatpipe connects to your machine with SSH, by its name in your SSH configuration. Through that connection it opens a second one into the container,
+which has a host key that heatpipe knows. From then on it works like a cloud machine: the same setup, the same runner, and the same check of the files
+before anything runs. The code is in `src/laptop/box.ts`, and decision D-23 explains why it is a container.
