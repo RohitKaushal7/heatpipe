@@ -5,7 +5,7 @@ export async function imageCommand(args: string[]): Promise<number> {
   const [what, account, more] = args;
   if (what !== "rebuild" || more) throw new UsageError("heatpipe image rebuild [ACCOUNT]");
   const got = await askOnce({ t: "rebuild", account });
-  if (got.t !== "down" || !got.ok) throw new Error(got.t === "down" ? got.message : "it wasn't done");
+  if (got.t !== "down" || !got.ok) throw new Error(got.t === "down" ? got.message : "it didn't work");
   say(`heatpipe: ${got.message}`);
   return 0;
 }

@@ -14,48 +14,51 @@ export async function removeCommand(args: string[]): Promise<number> {
   const a = all.find((x) => x.name === name);
   if (!a) {
     const own = all.filter((x) => !isCloud(x)).map((x) => `heatpipe remove ${x.name}`);
-    throw new Error(`There is no account "${name}"${own.length > 0 ? `. There is: ${own.join(", ")}` : "."}`);
+    throw new Error(`There is no account "${name}"${own.length > 0 ? `. Your accounts: ${own.join(", ")}` : "."}`);
   }
   if (isCloud(a))
-    throw new Error(`"${name}" is an account in a cloud. heatpipe down deletes its machine, and it goes by itself.`);
+    throw new Error(
+      `"${name}" is a cloud account. Its machine is deleted automatically, or right away with heatpipe down.`,
+    );
 
   const db = openDb(stateRoot());
   const known = db.box(name);
-  if (!known)
-    throw new Error(`This laptop has no container on ${a.host} in its record, so there is nothing to remove.`);
+  if (!known) throw new Error(`This laptop has no record of a container on ${a.host}, so there is nothing to remove.`);
   if (known.host !== a.host)
     throw new Error(
-      `The container in this laptop's record is on ${known.host}, and the account says ${a.host} by now. Set host = "${known.host}" again to remove it.`,
+      `This laptop's container is on ${known.host}, but the account now says ${a.host}. To remove it, set host = "${known.host}" again.`,
     );
   const { box } = await lookAtBox(a, null).catch((e) => {
-    if (e instanceof AwayError) throw new Error(`${e.message}. It has to be on for this.`);
+    if (e instanceof AwayError) throw new Error(`${e.message}. The machine has to be on for this.`);
     throw e;
   });
   if (box?.id !== known.id) {
     db.setBox(name, null);
     throw new Error(
       box
-        ? `The container on ${a.host} isn't the one that this laptop has in its record, so it stays. heatpipe init goes on with the new one.`
-        : `There is no container on ${a.host} any more, so there is nothing to remove.`,
+        ? `The container on ${a.host} isn't the one in this laptop's record, so heatpipe doesn't remove it. To use the new one, run heatpipe init.`
+        : `The container on ${a.host} no longer exists, so there is nothing to remove.`,
     );
   }
 
   const running = db.openRuns(`host:${a.name}:${a.host}`).map((r) => `"${cut(clean(r.command), 200)}"`);
   const what = [
-    `This removes heatpipe's container from ${a.host}, with the packages and caches in it. Your own files stay as they are.`,
-    ...(box.laptops > 1 ? [`${box.laptops} laptops have used it, and this takes it from all of them.`] : []),
+    `This removes heatpipe's container from ${a.host}, including its packages and caches. Your own files are not touched.`,
+    ...(box.laptops > 1
+      ? [`${box.laptops} laptops have used it, and none of them will be able to use it any more.`]
+      : []),
     ...(running.length > 0 ? [`It is running ${running.join(", ")}.`] : []),
   ].join(" ");
   if (!force) {
     if (!process.stdin.isTTY || !process.stderr.isTTY)
-      throw new Error(`${what} Use --force to remove it without being asked.`);
+      throw new Error(`${what} Use --force to remove it without confirmation.`);
     if (!/^y(es)?$/i.test(prompt(`${what} Remove it? [y/N]`) ?? "")) return 1;
   }
   await removeBox(a, box.id);
   db.setBox(name, null);
   say(
-    `heatpipe: gone from ${a.host}. [accounts.${name}] is still in ${tilde(`${configDir()}/config.toml`)}: take it out`,
+    `heatpipe: removed from ${a.host}. [accounts.${name}] is still in ${tilde(`${configDir()}/config.toml`)}. Delete that section`,
   );
-  say("heatpipe: if you're done with that machine, or run heatpipe init to put heatpipe there again");
+  say("heatpipe: if you no longer need the machine, or run heatpipe init to install heatpipe there again");
   return 0;
 }

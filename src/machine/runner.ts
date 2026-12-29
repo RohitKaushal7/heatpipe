@@ -65,7 +65,7 @@ async function use(): Promise<Use> {
 /** The one way this machine goes off, which refuses if heatpipe didn't make it. */
 async function switchOff(why: string): Promise<void> {
   const r = await runProgram(["sh", "/usr/local/lib/heatpipe/off.sh", "now", why], { allowFail: true });
-  if (r.code !== 0) throw new Error("heatpipe didn't make this machine, so it doesn't switch it off");
+  if (r.code !== 0) throw new Error("heatpipe didn't create this machine, so it won't shut it down");
 }
 
 let refusedAt = Number.NEGATIVE_INFINITY;

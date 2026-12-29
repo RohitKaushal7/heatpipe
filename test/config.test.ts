@@ -334,7 +334,7 @@ test("a project is the same from a subfolder and through a link", async () => {
 });
 
 test("a repo's own file can say what is heavy, but not have ignored files sent", async () => {
-  await expect(routeOf("", { carried: '[route]\nneeds = [".env"]\n' })).rejects.toThrow("needs, which has files sent");
+  await expect(routeOf("", { carried: '[route]\nneeds = [".env"]\n' })).rejects.toThrow("needs, which sends files");
 });
 
 test("whether output is kept: yes, unless it says no, and anything else is refused with its name", async () => {
@@ -408,8 +408,8 @@ test("a folder sent along narrows down where both may go", async () => {
 test("a machine of one's own has a name that can't be an option of ssh, and limits that make sense", async () => {
   const config = (more: string) => tempDir({ "config.toml": `[accounts.desk]\n${more}\nowners = ["acme"]\n` });
   for (const [more, said] of [
-    ['host = "-oProxyCommand=id"', "can't be the name of a machine"],
-    ['host = "desk; id"', "can't be the name of a machine"],
+    ['host = "-oProxyCommand=id"', "isn't a valid machine name"],
+    ['host = "desk; id"', "isn't a valid machine name"],
     ['host = "desk"\nmemory = 0.2', "memory should be a number from 1"],
     ['host = "desk"\ncpus = 2.5', "cpus should be a whole number"],
     ['host = "desk"\nregion = "blr1"', '"region" isn\'t a setting'],

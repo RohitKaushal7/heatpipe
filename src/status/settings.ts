@@ -39,7 +39,7 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: Options): Sp
     top++;
   }
   if (!m.account) {
-    const why = m.trouble ?? "Settings are learned for an account on a cloud, and there is none yet.";
+    const why = m.trouble ?? "heatpipe suggests settings for cloud accounts, and there is none yet.";
     s.text(cut(clean(why), s.width - 2 * EDGE), EDGE, TOP + 1, m.trouble ? C.bad : C.soft);
     return drawConfig(s, o.config, TOP + 3);
   }
@@ -52,15 +52,15 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: Options): Sp
   };
   const idle = partOf(s, "Idle time", {
     ...{ value: minutes(m.idleMinutes), learned: m.idle, name: minutes, isAtMost: false },
-    range: (from, to) => `${from} to ${to} min come to about the same`,
+    range: (from, to) => `${from} to ${to} min cost about the same`,
     write: (value) => [under(`idle_minutes = ${value}`)],
     nothing: `learning, 0 of ${ENOUGH_DAYS} days`,
   });
   const size = partOf(s, "Machine size", {
     ...{ value: m.size ?? "–", learned: m.sizes, name: (slug: string) => slug, isAtMost: true },
-    range: (from, to) => `${from} to ${to} come to about the same`,
-    write: (value) => [under(`size = "${value}"`), "The next start is from plain Ubuntu, which takes minutes"],
-    nothing: "nothing to compare it with",
+    range: (from, to) => `${from} to ${to} cost about the same`,
+    write: (value) => [under(`size = "${value}"`), "The next start is from plain Ubuntu (3 minutes)"],
+    nothing: "nothing to compare it with yet",
   });
   const cores = m.sizes && m.allBusy !== null && m.allBusy >= OFTEN ? [coresLine(s, m)] : [];
   const facts = factLines(s, m, o.now);
@@ -174,13 +174,16 @@ function partOf<V>(s: Sheet, title: string, o: Part<V>): { head: Line[]; foot: L
       if (!advice) say(o.nothing, C.dim);
       else if (advice.is === "fits") say("fits you", C.good);
       else if (advice.is === "learning") say(`learning, ${advice.days} of ${ENOUGH_DAYS} days`, C.dim);
-      else say(advice.is === "alone" ? "there is no smaller one to compare it with" : "not sure yet", C.dim);
+      else say(advice.is === "alone" ? "there is no smaller size to compare it with" : "not sure yet", C.dim);
     }
   };
   if (advice?.is === "fits" && advice.from !== advice.to)
     return { head: [first, below(o.range(advice.from, advice.to), C.soft)], foot: [] };
   if (advice?.is === "unsure")
-    return { head: [first, below(`${o.name(advice.value)} comes to less, but not on enough days`, C.soft)], foot: [] };
+    return {
+      head: [first, below(`${o.name(advice.value)} would cost less, but not on enough days`, C.soft)],
+      foot: [],
+    };
   if (advice?.is !== "better" || !o.learned) return { head: [first], foot: [] };
   const of = (value: V) => o.learned!.options.find((x) => x.value === value)!;
   const change = changes(of(o.learned.now), of(advice.value), o.isAtMost);
@@ -259,18 +262,19 @@ function factLines(s: Sheet, m: SettingsView, now: number): Line[] {
   const day = reachedAt === null ? "" : `${new Date(reachedAt).getDate()} ${monthOf(reachedAt)}`;
   const month =
     reachedAt === null
-      ? `this month comes to about ${dollars(byEnd)}`
+      ? `this month will cost about ${dollars(byEnd)}`
       : reachedAt <= now
-        ? "it is reached"
-        : `at this pace it is reached on ${day}`;
+        ? "the limit is reached"
+        : `at this pace you will reach it on ${day}`;
   const lines = [fact("Monthly limit", whole(limit), month, reachedAt === null ? C.soft : C.bad)];
   if (m.maxRunHours !== null) {
     const { ms } = facts.longest ?? { ms: 0 };
-    const text = ms > 0 ? `the longest took ${took(ms)}` : "nothing to go by yet";
+    const text = ms > 0 ? `the longest took ${took(ms)}` : "no runs yet";
     lines.push(fact("Longest run", `${m.maxRunHours} h`, text, ms >= NEARLY * m.maxRunHours * HOUR ? C.bad : C.soft));
   }
   for (const [i, k] of facts.kept.entries())
-    lines.push(fact(i === 0 ? "Kept here" : "", "", `${k.runs} runs of ${k.project}: ${k.reason}`, C.soft));
-  if (facts.kept.length === 0) lines.push(fact("Kept here", "", "nothing often enough to change a setting for", C.dim));
+    lines.push(fact(i === 0 ? "Ran locally" : "", "", `${k.runs} runs of ${k.project}: ${k.reason}`, C.soft));
+  if (facts.kept.length === 0)
+    lines.push(fact("Ran locally", "", "nothing happened often enough to suggest a change", C.dim));
   return lines;
 }

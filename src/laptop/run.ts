@@ -73,7 +73,7 @@ export type Dial = {
 /** The machine, or what it knew of the run, is no more. */
 export class GoneError extends Error {
   constructor(
-    message = "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
+    message = "Your laptop was away for more than an hour, so the machine and the result are gone. Run the command again.",
   ) {
     super(message);
   }
@@ -166,7 +166,9 @@ export function runOn(
     if (msg.t !== "unknown") throw new Error(msg.t === "error" ? msg.message : `expected the run, but got ${msg.t}`);
     // The same runner has never heard of it: then it never arrived, and nothing of it has run.
     if (!request || msg.runner !== runner)
-      throw new GoneError("The machine's runner was started again, and your run was lost with it. Run it again.");
+      throw new GoneError(
+        "heatpipe's service on the machine was restarted, and your run was lost. Run the command again.",
+      );
     if (!project) throw new GoneError();
     await tell(l, { t: "open", project });
     const hello = (await hear(l)).msg;

@@ -101,7 +101,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   const isFromMachine = async (file: string): Promise<boolean> => {
     if (!(await o.isOurs?.(file))) return false;
     refuse(
-      `${isIn(file, o.root) ? path.relative(o.root, file) : file} came from a machine, so what it leads to stays here`,
+      `${isIn(file, o.root) ? path.relative(o.root, file) : file} came from a machine, so heatpipe doesn't send what it points to`,
     );
     return true;
   };
@@ -112,9 +112,9 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     const file = path.resolve(o.cwd, word);
     const s = await stat(file).catch(() => null);
     if (/^\/(dev|proc)\//.test(file) || (s && !s.isFile() && !s.isDirectory()))
-      return refuse(`${word} is no file that could be sent`); // (as what a shell gives for <(…))
+      return refuse(`${word} isn't a file that heatpipe can send`); // (as what a shell gives for <(…))
     const p = await placeOf(file);
-    if (!p) return as === "out" ? refuse(`there is no folder for ${word}`) : undefined;
+    if (!p) return as === "out" ? refuse(`the folder for ${word} doesn't exist`) : undefined;
     const looksLikeOne = word.includes("/") || /\.[a-z]\w{0,5}$/i.test(word);
     if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
     const isOut = as === "out" || !p.isThere;
@@ -130,7 +130,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
       if (isPackage(own)) return;
       if (isOut) return add(named.outs, p.at);
       if (looksSecret(own) && !(await isTracked(o.root, own)))
-        return refuse(`${own} looks like a secret, and those stay on the laptop`);
+        return refuse(`${own} looks like a secret, and heatpipe never sends those`);
       return addInside(own, links.length > 0 || !isTyped);
     }
     const folder = p.isFolder ? p.at : path.dirname(p.at);
@@ -142,8 +142,8 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     else
       refuse(
         isListed
-          ? `${word} lies in a folder that holds the project itself`
-          : `${word} lies outside the project, in no folder that the account lists`,
+          ? `${word} is in a folder that also contains the project itself`
+          : `${word} is outside the project, and the account doesn't list its folder`,
       );
   }
 
@@ -151,7 +151,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   async function takeMany(word: string): Promise<void> {
     const folder = path.dirname(path.resolve(o.cwd, word));
     const p = await placeOf(folder);
-    if (!p?.isFolder || MANY.test(folder)) return refuse(`there is no folder for ${word}`);
+    if (!p?.isFolder || MANY.test(folder)) return refuse(`the folder for ${word} doesn't exist`);
     for (const link of await linksTo(folder)) if (await isFromMachine(link)) return;
     if (p.at === o.root) return; // (what git doesn't ignore comes back by itself)
     const back = () => {
@@ -159,7 +159,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
       named.many = [...(named.many ?? []), { folder: p.at, name: namesFor(path.basename(word)) }];
     };
     if (isIn(p.at, o.root)) return back();
-    if (p.at === "/tmp") return refuse(`${word} becomes many files in /tmp, which holds others too`);
+    if (p.at === "/tmp") return refuse(`${word} creates many files in /tmp, where other files are too`);
     if (isIn(p.at, "/tmp") && !o.accountFolders.some((f) => isIn(p.at, f))) return back();
     await take(folder, "in");
   }
@@ -210,7 +210,7 @@ async function takeFfmpeg(words: string[], cwd: string, t: Taker): Promise<void>
         await t.take(path.dirname(word), "in"); // (a sequence of pictures)
       else await t.take(word, "in");
       if (/\.svg$/i.test(word) && /<text\b/.test(await textOf(word)))
-        t.font(`${word} has text in it, and the machine may draw that in another font`);
+        t.font(`${word} contains text, and the machine may use a different font for it`);
       if (format === "concat" && !(await t.isFromMachine(at(word))))
         for (const [, quoted, bare] of (await textOf(word)).matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
           await t.take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in", false);
@@ -221,7 +221,7 @@ async function takeFfmpeg(words: string[], cwd: string, t: Taker): Promise<void>
     } else if (i === last) {
       // One that is there and that git ignores isn't on the machine: there it would be written without a word.
       const isKept = !MANY.test(word) && !words.includes("-y") && (await isFile(word));
-      if (isKept) t.refuse(`${word} is there already, and ffmpeg asks before it replaces that`);
+      if (isKept) t.refuse(`${word} already exists, and ffmpeg asks before replacing it`);
       else await t.take(word, "out");
     } else if (!word.startsWith("-") && !word.includes("="))
       await t.take(word, /%\d*d/.test(word) || WITH_OTHERS.test(word) ? "out" : null);
@@ -237,9 +237,9 @@ async function takeGraph(graph: string, t: Taker, isFile: (file: string) => Prom
     const isOff = (key: string) => options.some(([k, v]) => k === key && v === "0");
     const fontfile = options.find(([k], i) => k === "fontfile" || (k === null && i === 0))?.[1];
     const isDrawn = name === "drawtext" && !(fontfile && (await isFile(fontfile)));
-    if (isDrawn) t.font("drawtext names no fontfile, and the machine may have another font by that name");
+    if (isDrawn) t.font("drawtext has no fontfile, and the machine may use a different font");
     else if (/^(subtitles|ass)$/.test(name) || (name === "showcqt" && !isOff("axis")))
-      t.font(`${name} finds its fonts by their names, and the machine may have others`);
+      t.font(`${name} looks up fonts by name, and the machine may have different ones`);
   }
 }
 

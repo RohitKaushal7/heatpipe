@@ -66,5 +66,5 @@ test("a socket folder that belongs to someone else or is open to others isn't us
   Bun.spawnSync(["chmod", "777", path.join(dir, "heatpipe")]);
   process.env.XDG_RUNTIME_DIR = dir;
   delete process.env.HEATPIPE_SOCKETS;
-  expect(() => socketDir()).toThrow("others can use it");
+  expect(() => socketDir()).toThrow("other users have access");
 });

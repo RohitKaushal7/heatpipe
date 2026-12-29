@@ -79,7 +79,7 @@ async function write(
       why.push(`${label} ${has}, as on this laptop${says ? ` (${from[tool]} says ${says})` : ""}`);
       tools.push(`${tool} = ${q(has)}`);
     } else {
-      why.push(`the newest ${label}: neither this project nor this laptop says which`);
+      why.push(`the newest ${label}, because neither the project nor this laptop has a version of it`);
       tools.push(`${tool} = ${q(tool === "node" ? "lts" : tool === "rust" ? "stable" : "latest")}`);
     }
   }
@@ -90,21 +90,21 @@ async function write(
   const route =
     f.heavy.length > 0 || renders
       ? `
-# These go to the machine by themselves, once "heatpipe route on" says so. HEATPIPE=off in front of one runs it here.
+# With routing on (heatpipe route on), these commands go to the machine automatically. To run one on your laptop, put HEATPIPE=off in front.
 [route]
 commands = ${list(f.heavy)}
 ${renders}`
       : "";
   const toml = `${top}
-# What every run starts with: the main branch with its packages installed and its caches filled.
+# What every run starts from: the main branch with its packages installed and its caches filled.
 [base]
 install = ${q(f.install)}
-warm = ${q(`${f.proof} || true`)}   # fills the caches; a failure here is no reason to go without
+warm = ${q(`${f.proof} || true`)}   # fills the caches; it is fine if this fails
 packages = ${list(f.packages)}
 kept = ${list(f.kept)}   # caches outside the project
 deps = ${list(f.deps)}   # when one of these changes, the packages are installed again
 
-# Beside what the project's own files say.
+# In addition to what the project's own files say.
 [tools]
 ${tools.join("\n")}${tools.length > 0 ? "\n" : ""}${route}`;
   return { kind, toml, proof: f.proof, why };

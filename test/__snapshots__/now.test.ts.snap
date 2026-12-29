@@ -89,7 +89,7 @@ exports[`none at 80 by 24 1`] = `
 
      ╭─────────╮
      │   47°   │━━╸         No machine is up
-     ╰─────────╯            The next heavy command makes one.
+     ╰─────────╯            The next heavy command starts one.
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
@@ -212,7 +212,7 @@ exports[`none at 97 by 29 1`] = `
 
      ╭─────────╮
      │   47°   │━━╸         No machine is up
-     ╰─────────╯            The next heavy command makes one.
+     ╰─────────╯            The next heavy command starts one.
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
@@ -367,7 +367,7 @@ exports[`none at 123 by 38 1`] = `
 
      ╭─────────╮
      │   47°   │━━╸         No machine is up
-     ╰─────────╯            The next heavy command makes one.
+     ╰─────────╯            The next heavy command starts one.
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
@@ -522,7 +522,7 @@ exports[`seven at 180 by 50 1`] = `
                      ┃    │ ▂▂▂▂                                                               cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 8 cores
                      ┃    ╰ ▂▂▂▂                                                               ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 32 GB
                      ┃                                                                                      ▏                  ▏
-                     ┣━━━━━ heatpipe-mjgvcd  c-4  idle, goes in 4 min 0 s                                   ▏                  ▏
+                     ┣━━━━━ heatpipe-mjgvcd  c-4  idle, deleted in 4 min 0 s                                ▏                  ▏
                      ┃    │ ▂▂                                                                 cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 4 cores
                      ┃    ╰ ▂▂                                                                 ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 8 GB
      ╭─────────╮     ┃                                                                                      ▏                  ▏
@@ -567,7 +567,7 @@ exports[`none at 180 by 50 1`] = `
 
      ╭─────────╮
      │   47°   │━━╸         No machine is up
-     ╰─────────╯            The next heavy command makes one.
+     ╰─────────╯            The next heavy command starts one.
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 

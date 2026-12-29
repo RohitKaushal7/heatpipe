@@ -118,11 +118,11 @@ const parseConfig = (text: string): Table =>
 /** Reads a table's settings and names any it doesn't know, which is usually a typo. */
 function reader(t: Table, where: string, known: string[]) {
   const odd = Object.keys(t).find((k) => !known.includes(k));
-  if (odd) throw new Error(`${where}: "${odd}" isn't a setting. There are: ${known.join(", ")}`);
+  if (odd) throw new Error(`${where}: "${odd}" isn't a setting. Available settings: ${known.join(", ")}`);
   return {
     text(k: string): string | undefined {
       const v = t[k];
-      if (v !== undefined && typeof v !== "string") throw new Error(`${where}: ${k} should be text`);
+      if (v !== undefined && typeof v !== "string") throw new Error(`${where}: ${k} should be a string`);
       return v;
     },
     /** A number between these two, both included. */
@@ -135,7 +135,7 @@ function reader(t: Table, where: string, known: string[]) {
     list(k: string): string[] {
       const v = t[k] ?? [];
       if (!Array.isArray(v) || v.some((x) => typeof x !== "string"))
-        throw new Error(`${where}: ${k} should be a list of texts`);
+        throw new Error(`${where}: ${k} should be a list of strings`);
       return v as string[];
     },
   };
@@ -177,7 +177,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
       const both = ["owners", "folders"];
       if (t.host !== undefined && t.cloud !== undefined)
         throw new Error(
-          `${where} has a host and a cloud. A host is a machine of yours; a cloud is where heatpipe makes one.`,
+          `${where} has both host and cloud. Use host for your own machine, or cloud to let heatpipe create machines.`,
         );
       if (t.host === undefined && t.cloud === undefined)
         throw new Error(`${where} needs a host = "…" or a cloud = "digitalocean". heatpipe init sets one up.`);
@@ -197,7 +197,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
       };
       if (hand) {
         const host = r.text("host")!;
-        if (!isHost(host)) throw new Error(`${where}: "${host}" can't be the name of a machine`);
+        if (!isHost(host)) throw new Error(`${where}: "${host}" isn't a valid machine name`);
         const [sshConfig, memory, cpus] = [
           r.text("ssh_config"),
           r.number("memory", 1, 100_000),
@@ -212,7 +212,8 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         };
       }
       const cloud = r.text("cloud");
-      if (cloud !== "digitalocean") throw new Error(`${where}: heatpipe can't use "${cloud}" yet, only "digitalocean"`);
+      if (cloud !== "digitalocean")
+        throw new Error(`${where}: heatpipe doesn't support "${cloud}" yet, only "digitalocean"`);
       const need = (k: string) => r.text(k) ?? raise(`${where}: ${k} is missing`);
       return {
         ...allowed,
@@ -230,7 +231,9 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
 export const addAccount = (configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> =>
   alone(configDir, async () => {
     if ((await readAccounts(configDir)).some((x) => x.name === a.name))
-      throw new Error(`There is an account "${a.name}" by now. Run heatpipe init again to go on with it.`);
+      throw new Error(
+        `An account "${a.name}" has been added in the meantime. Run heatpipe init again to continue with it.`,
+      );
     await appendAccount(configDir, a);
   });
 async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
@@ -242,8 +245,8 @@ async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">):
     ...listsOf(a),
     `region = "${a.region}"`,
     `size = "${a.size}"`,
-    `monthly_limit = ${a.monthlyLimit}   # dollars. Then no new machine is made`,
-    `idle_minutes = ${a.idleMinutes}   # without use for this long, the machine goes`,
+    `monthly_limit = ${a.monthlyLimit}   # dollars. When it is reached, no new machine is started`,
+    `idle_minutes = ${a.idleMinutes}   # the machine is deleted after this many idle minutes`,
     `max_run_hours = ${a.maxRunHours}`,
   ].join("\n");
   const text = `${before === "" || before.endsWith("\n") ? "" : "\n"}\n${block}\n`;
@@ -258,7 +261,7 @@ export const addOwnAccount = (configDir: string, a: HandAccount): Promise<void> 
 /** What the configuration says with that in it. Throws if it can't be written, so that it can be asked before anything is done. */
 export async function withOwnAccount(configDir: string, a: HandAccount): Promise<string> {
   const all = await readAccounts(configDir);
-  if (all.some((x) => x.name === a.name)) throw new Error(`There is an account "${a.name}" already.`);
+  if (all.some((x) => x.name === a.name)) throw new Error(`There is already an account "${a.name}".`);
   const file = path.join(configDir, "config.toml");
   const exists = await Bun.file(file).exists();
   if (exists) await access(file, constants.W_OK);
@@ -278,11 +281,11 @@ export async function withOwnAccount(configDir: string, a: HandAccount): Promise
   const names = Object.keys((parseConfig(now).accounts ?? {}) as Table);
   if (cloud && names.indexOf(a.name) > names.indexOf(cloud.name))
     throw new Error(
-      `Write this into ${file} yourself, above the account "${cloud.name}", and run heatpipe init again:\n\n${block}\n`,
+      `Add this to ${file} yourself, above the account "${cloud.name}", and run heatpipe init again:\n\n${block}\n`,
     );
   return now;
 }
-const START = "# heatpipe: where commands run, and whose.\n";
+const START = "# heatpipe: the accounts that commands can run in, and whose projects may use them.\n";
 const keyOf = (name: string) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
 const listsOf = (a: Allowed) =>
   (["owners", "folders"] as const)
@@ -356,7 +359,9 @@ export async function readAllowed(configDir: string): Promise<AllowedOne[]> {
   const fits = (a: Record<string, unknown> | null) =>
     typeof a?.account === "string" && (typeof a.repo === "string") !== (typeof a.folder === "string");
   if (!Array.isArray(all) || !all.every(fits))
-    throw new Error(`${allowedFile(configDir)} isn't as heatpipe wrote it. Mend it, or delete it and allow again.`);
+    throw new Error(
+      `${allowedFile(configDir)} isn't in the format that heatpipe wrote. Fix it, or delete it and run heatpipe allow again.`,
+    );
   return all;
 }
 export const addAllowed = (configDir: string, one: AllowedOne): Promise<void> =>
@@ -398,7 +403,7 @@ async function accountsFor(place: Place, accounts: Account[], configDir: string)
   const file = path.join(configDir, "config.toml");
   if (accounts.length === 0)
     throw new NoAccountError(
-      `No machine is set up yet. A person can set one up, in a cloud or of their own: heatpipe init, in a terminal. It writes ${file}.`,
+      `No machine is set up yet. A person can set up a cloud account or their own machine by running heatpipe init in a terminal. It writes ${file}.`,
     );
   const names = accounts.map((a) => `[accounts.${a.name}]`).join(" or ");
   const allowed = (await readAllowed(configDir)).find((a) =>
@@ -411,13 +416,13 @@ async function accountsFor(place: Place, accounts: Account[], configDir: string)
     const all = accounts.filter((a) => a.owners.includes(owner));
     if (all.length > 0) return all;
     throw new NoAccountError(
-      `${place.root} belongs to "${owner}", and no account runs that owner's projects. A person can allow this one repo with heatpipe allow, or all of the owner's under ${names} in ${file}:\nowners = ["${owner}"]`,
+      `${place.root} belongs to "${owner}", and no account lists that owner. A person can allow this one repo with heatpipe allow, or all of the owner's repos by adding this under ${names} in ${file}:\nowners = ["${owner}"]`,
     );
   }
   const all = accounts.filter((a) => a.folders.some((f) => place.root === f || place.root.startsWith(`${f}/`)));
   if (all.length > 0) return all;
   throw new NoAccountError(
-    `No account may run ${place.root}. A person can allow it with heatpipe allow, or add it or a folder above it under ${names} in ${file}:\nfolders = ["${place.root}"]`,
+    `No account lists ${place.root}. A person can allow it with heatpipe allow, or by adding it or a folder above it under ${names} in ${file}:\nfolders = ["${place.root}"]`,
   );
 }
 
@@ -432,7 +437,7 @@ async function readTools(t: Table, where: string): Promise<ToolsConfig> {
   }
   const apt = r.list("apt");
   const odd = apt.find((p) => !/^[a-z0-9][a-z0-9+.:-]*$/.test(p));
-  if (odd) throw new Error(`${where}, tools: "${odd}" can't be a package of Ubuntu's`);
+  if (odd) throw new Error(`${where}, tools: "${odd}" isn't a valid Ubuntu package name`);
   const less = apt.find((p) => p.endsWith("-")); // (to apt that means: remove it)
   if (less) throw new Error(`${where}, tools: "${less}" would remove a package, and heatpipe only installs them`);
   const name = r.text("script");
@@ -446,7 +451,7 @@ function readRoute(t: Table, where: string): RouteConfig {
   const inProject = (k: string) => {
     const all = r.list(k).map((f) => path.normalize(f));
     const far = all.find((f) => path.isAbsolute(f) || f.split("/").includes("..") || f === "." || f === "./");
-    if (far) throw new Error(`${where}: ${k} names "${far}", and can only name files and folders in the project`);
+    if (far) throw new Error(`${where}: ${k} contains "${far}", but only files and folders in the project are allowed`);
     return all;
   };
   return {
@@ -474,15 +479,15 @@ function refuseCarried(t: Table, file: string, mine: string): void {
   const outside = Array.isArray(kept) ? kept.find((k) => typeof k === "string" && !isPlaceOfRuns(k)) : undefined;
   const what =
     t.env !== undefined
-      ? "env, which names what is passed on of your environment,"
+      ? "env, which passes on variables from your environment,"
       : needs
-        ? "needs, which has files sent that git ignores,"
+        ? "needs, which sends files that git ignores,"
         : script
           ? "a script, which runs as root,"
           : outside !== undefined
-            ? `kept = "${outside}", which lies outside the project, the home folder and /tmp,`
+            ? `kept = "${outside}", which is outside the project, the home folder and /tmp,`
             : null;
-  if (what) throw new Error(`${file} sets ${what} and only your own configuration may. Put it in ${mine}.`);
+  if (what) throw new Error(`${file} sets ${what} but only your own configuration may do that. Move it to ${mine}.`);
 }
 
 async function readProject(t: Table, where: string, name: string): Promise<ProjectConfig> {

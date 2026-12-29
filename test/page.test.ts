@@ -179,7 +179,7 @@ test.concurrent("e on Settings opens the config file, and the page stays", async
 
 test.concurrent("a daemon that can't start: the page says so, and where to look", async () => {
   const { t } = await made("mute");
-  expect(await t.until("daemon.log")).toContain("! heatpipe's daemon doesn't start. What it said last is in");
+  expect(await t.until("daemon.log")).toContain("! heatpipe's daemon didn't start. Its log is in");
   t.type("q");
   expect(await t.ends()).toBe(0);
 }, 20_000);
@@ -258,7 +258,7 @@ test.concurrent("a run is stopped and a machine deleted after a y, and what came
   await t.until("x stop it");
   expect(await said()).toEqual([]);
   t.type("xy");
-  await t.until("is asked to stop");
+  await t.until("has been asked to stop");
   expect(await said()).toEqual(["stop f86a3b"]);
   t.type("\r");
   await t.until("output of f86a3b");
@@ -362,9 +362,9 @@ test.concurrent("the text says what it always did", () => {
   ! look here
 play: $2.50 of $50 this month
   no machine
-  no watcher: a machine that a closed laptop leaves goes when it is back (heatpipe watcher on)
+  no watcher: if the laptop goes to sleep, a machine may stay on until it wakes up (add one with heatpipe watcher on)
 config.toml: a mistake
 mine:box: can't be reached
-! the base of app can't be built, so an older one or none is used: registry
+! the base of app can't be built, so heatpipe uses an older one or none: registry
 `);
 });

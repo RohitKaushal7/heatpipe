@@ -556,7 +556,7 @@ test("down for a machine that may exist, as the cloud never answered: it says th
     ...{ matchedAt: null, refused: null },
   } as Parameters<typeof s.db.addMachine>[0]);
   const got = await s.keeper.down({ name: "heatpipe-maybee", force: true });
-  expect(got).toMatchObject({ ok: true, message: expect.stringContaining("never answered") });
+  expect(got).toMatchObject({ ok: true, message: expect.stringContaining("never confirmed") });
   expect(s.deletes()).toBe(0);
 });
 
@@ -1197,7 +1197,10 @@ test("down --force whose answer is lost goes on until the machine is gone, thoug
   s.fake.hooks.before = (call) => {
     if (call.startsWith("DELETE")) s.fake.next.busy = 1; // (none of them arrives)
   };
-  expect(await s.keeper.down({ force: true })).toMatchObject({ ok: true, message: expect.stringContaining("lost") });
+  expect(await s.keeper.down({ force: true })).toMatchObject({
+    ok: true,
+    message: expect.stringContaining("got no answer"),
+  });
   expect(s.names()).toEqual([m.name]);
   s.fake.hooks.before = undefined;
   await s.pass(20_000);

@@ -64,7 +64,7 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, is
   const all = [...m.up, ...m.gone];
   drawLead(s, m, now);
   if (all.length === 0) {
-    s.text("No machine yet. The first heavy command makes one.", EDGE, TOP, C.soft);
+    s.text("No machine yet. The first heavy command starts one.", EDGE, TOP, C.soft);
     drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
@@ -263,15 +263,15 @@ function fate(m: MachineRow): string {
   if (m.leaving) return m.leaving === GOING ? `is ${GOING}` : m.leaving;
   if (m.live) return m.own ? "is your own" : isStarting(m) ? "is starting" : "is up";
   const words: Record<string, string> = {
-    idle: "went when idle",
-    "asked to": "was deleted by hand",
-    "the laptop left": "went when the laptop left",
-    "the cloud doesn't know it any more": "isn't known to the cloud any more",
-    off: "was found switched off",
-    silent: "had stopped answering",
-    check: "was left behind, and went with a check",
+    idle: "deleted when idle",
+    "asked to": "deleted by hand",
+    "the laptop left": "deleted, laptop was away",
+    "the cloud doesn't know it any more": "no longer in the cloud",
+    off: "found switched off",
+    silent: "stopped answering",
+    check: "left behind, then deleted",
   };
-  return words[m.why ?? ""] ?? `is gone: ${m.why ?? "nobody noted why"}`;
+  return words[m.why ?? ""] ?? `is gone: ${m.why ?? "no reason was recorded"}`;
 }
 /** The chosen one: what became of it, the most memory it used, and what ran on it. */
 function drawDetails(

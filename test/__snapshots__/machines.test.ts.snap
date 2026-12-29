@@ -96,7 +96,7 @@ exports[`none at 80 by 24 1`] = `
             11:42  xgsczf   c-16               51s   11m 19s       1   $0.09
             11:25  jnrjvc   c-16               37s    14m 9s       7   $0.12
 
-  › heatpipe-hgpgfv went when idle                        7 of 32 GB at most
+  › heatpipe-hgpgfv deleted when idle                     7 of 32 GB at most
     16:07  ✓ pnpm test packages/web                       shop           12s
     16:07  ✓ tsc --noEmit                                 shop           19s
     16:06  ✗ tsc --noEmit                                 shop           25s
@@ -222,7 +222,7 @@ exports[`none at 97 by 29 1`] = `
     Mon 11  23:12  nmwzqm   c-16  ▄▅▁▄▄▅▃▁▁▁▁▁  ▏      ▏        49s   24m 50s      10   $0.21
             22:41  rpxmgj   c-16  ▄▁▁▁▂▁▁▁▁     ▏      ▏        39s   20m 17s       3   $0.17
 
-  › heatpipe-hgpgfv went when idle                                         7 of 32 GB at most
+  › heatpipe-hgpgfv deleted when idle                                      7 of 32 GB at most
     16:07  ✓ pnpm test packages/web                                        shop           12s
     16:07  ✓ tsc --noEmit                                                  shop           19s
     16:06  ✗ tsc --noEmit                                                  shop           25s
@@ -383,7 +383,7 @@ exports[`none at 123 by 38 1`] = `
             11:35  heatpipe-dhssts   c-16  ▄▄▂▅▄▁▁▁▁▁▃▅▄▅▄▃▄▂▁▁▁▁▁▁▁       ▏           2m 53s   31m 23s      12   $0.26
             10:57  heatpipe-brdmqp   c-16  ▄▃▁▁▁▁▁▁▂▂▁▁▁▂▃▃▃▁▃▄▃▄▃▁▁▁▁▁▁▁  ▏              43s   38m 23s      21   $0.32
 
-  › heatpipe-hgpgfv went when idle        7 of 32 GB at most       151 cold starts in 30 days
+  › heatpipe-hgpgfv deleted when idle     7 of 32 GB at most       151 cold starts in 30 days
     16:07  ✓ pnpm test packages/web       shop           12s
     16:07  ✓ tsc --noEmit                 shop           19s           44 s from the saved image
     16:06  ✗ tsc --noEmit                 shop           25s         ▇▆█▇
@@ -595,7 +595,7 @@ exports[`none at 180 by 50 1`] = `
     Fri  8  23:10  heatpipe-vthnfw   c-16  ▄▅▅▅▅▃▁▁▁▃▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      ▏        ▏         ▏        ▏         ▏        ▏         ▏        46s   16m 39s       5   $0.14
             22:30  heatpipe-hfxvcr   c-16  ▄▄▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▄▄▃▁▁▁▁▂▄▅▄▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁    ▏        ▏         ▏        ▏         ▏        49s    28m 8s       7   $0.23
 
-  › heatpipe-hgpgfv went when idle                                    7 of 32 GB at most       151 cold starts in 30 days
+  › heatpipe-hgpgfv deleted when idle                                 7 of 32 GB at most       151 cold starts in 30 days
     16:07  ✓ pnpm test packages/web                                   shop           12s
     16:07  ✓ tsc --noEmit                                             shop           19s             44 s from the saved image
     16:06  ✗ tsc --noEmit                                             shop           25s           █▄ ▁▃▃

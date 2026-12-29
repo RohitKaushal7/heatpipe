@@ -51,7 +51,10 @@ beforeAll(async () => {
 });
 
 test("it has its own exit code, and gets what the shell made for it: <(…) and open files", () => {
-  expect(run("X=1 pnpm test exit 3")).toMatchObject({ code: 3, err: expect.stringContaining("X is set for it") });
+  expect(run("X=1 pnpm test exit 3")).toMatchObject({
+    code: 3,
+    err: expect.stringContaining("X is set, but isn't listed"),
+  });
   expect(run("pnpm test <(echo one) <(echo two)")).toMatchObject({ out: "one\ntwo\n" });
   expect(run("exec 5>&1; X=1 pnpm test fd").out).toBe("to-five\n");
   expect(run("X=1 pnpm test open").out).toBe("none\n"); // (that was between the stand-in and heatpipe)
@@ -65,7 +68,7 @@ test("whatever goes wrong with heatpipe's own notes is none of its concern", asy
     db.run(`create trigger no_${table} before insert on ${table} begin select raise(abort, 'the disk is full'); end`);
   db.close();
   const r = run("X=1 pnpm test exit 4", { state: other });
-  expect(r).toEqual({ out: "", err: expect.stringMatching(/^heatpipe: X is set for it[^\n]*\n$/), code: 4 });
+  expect(r).toEqual({ out: "", err: expect.stringMatching(/^heatpipe: X is set, but isn't listed[^\n]*\n$/), code: 4 });
 });
 
 test("any heatpipe command has the stand-ins look for new rules", async () => {
@@ -74,7 +77,7 @@ test("any heatpipe command has the stand-ins look for new rules", async () => {
     "projects/app.toml": 'repo = "github.com/acme/app"\n[route]\ncommands = ["pnpm test", "pnpm lint"]\n',
   });
   run(`'${process.execPath}' '${CLI}' --help`);
-  expect(run("LINT=1 pnpm lint a.txt").err).toContain("LINT is set for it");
+  expect(run("LINT=1 pnpm lint a.txt").err).toContain("LINT is set, but isn't listed");
 });
 
 test("a Ctrl-C ends the loop it is in, as without heatpipe", async () => {

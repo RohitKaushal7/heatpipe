@@ -31,7 +31,9 @@ export function socketDir(): string {
   }
   const s = lstatSync(dir);
   if (!s.isDirectory() || s.uid !== process.getuid!() || (s.mode & 0o077) !== 0)
-    throw new Error(`heatpipe keeps its sockets in ${dir}, but others can use it. Remove it and try again.`);
+    throw new Error(
+      `heatpipe keeps its sockets in ${dir}, but other users have access to that folder. Remove it and try again.`,
+    );
   return dir;
 }
 

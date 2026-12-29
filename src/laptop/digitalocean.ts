@@ -68,7 +68,7 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
   }
   /** An answer that has to hold `key`: a stranger's JSON isn't DigitalOcean's either. */
   function part<T>(answer: Json | null, key: string): T {
-    if (!answer) throw new CloudRefused("DigitalOcean says: there is no such thing", 404);
+    if (!answer) throw new CloudRefused("DigitalOcean says that this doesn't exist", 404);
     if (answer[key] === undefined || answer[key] === null) throw unreachable(`its answer has no "${key}"`);
     return answer[key] as T;
   }

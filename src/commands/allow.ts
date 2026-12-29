@@ -32,33 +32,33 @@ export async function allowCommand(args: string[]): Promise<number> {
   // One that is named is a choice, unless it is the only one anyway: from then on it goes there and nowhere else.
   const may = its ? [its.account, ...its.others].map((a) => a.name) : [];
   if (its && (!name || (may.length === 1 && may[0] === name))) {
-    say(`heatpipe: ${what} runs in the account "${name ?? its.account.name}" already`);
+    say(`heatpipe: ${what} already runs in the account "${name ?? its.account.name}"`);
     return 0;
   }
   const account = name ? accounts.find((a) => a.name === name) : accounts.length === 1 ? accounts[0] : null;
   if (!account)
     throw new Error(
-      `${name ? `There is no account "${name}"` : "Say in which account"}: ${accounts.map((a) => `heatpipe allow ${a.name}`).join(", or ")}`,
+      `${name ? `There is no account "${name}"` : "Choose an account"}: ${accounts.map((a) => `heatpipe allow ${a.name}`).join(", or ")}`,
     );
   const asker = openAsker();
   if (!asker)
     throw new Error(
-      `Only a person can allow ${what} to run in "${account.name}": what runs there can be read by others. Ask them to run heatpipe allow${name ? ` ${name}` : ""} in a terminal, in this folder.`,
+      `Only a person can allow ${what} to run in "${account.name}", because other people may be able to read what runs there. Ask them to run heatpipe allow${name ? ` ${name}` : ""} in a terminal, in this folder.`,
     );
   const who = isCloud(account)
-    ? `Everyone who may open ${await cloudOf(account)}`
+    ? `Everyone with access to ${await cloudOf(account)}`
     : `Everyone who can log in to ${account.host}`;
-  say(`${what} will run on the machine of the account "${account.name}"${its ? ", and nowhere else" : ""}.`);
-  say(`${who} can then read it there: its files, uncommitted ones too, and what it prints.`);
+  say(`${what} will run on the machine of the account "${account.name}"${its ? " and nowhere else" : ""}.`);
+  say(`${who} will be able to read its files, including uncommitted changes, and its output.`);
   const typed = await asker.ask(`Type ${what} to allow it:`);
   asker.close();
   if (typed !== what) {
-    say("heatpipe: that isn't its name, so nothing was changed");
+    say("heatpipe: the name doesn't match, so nothing was changed");
     return 1;
   }
   const one = place.origin ? { repo: place.origin } : { folder: place.root };
   await addAllowed(configDir(), { ...one, account: account.name });
-  say(`heatpipe: allowed. To take it back, remove its line from ${allowedFile(configDir())}`);
+  say(`heatpipe: allowed. To undo this, remove its line from ${allowedFile(configDir())}`);
   return 0;
 }
 

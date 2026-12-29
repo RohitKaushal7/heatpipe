@@ -423,9 +423,9 @@ export async function runDaemon(): Promise<void> {
     const mine = its ?? (accounts.length === 0 && !o.name ? own[0] : undefined);
     if (mine)
       throw new Error(
-        `${mine.host} is a machine of your own, so it stays. To take heatpipe off it: heatpipe remove ${mine.name}`,
+        `${mine.host} is your own machine, so there is nothing to delete. To remove heatpipe from it: heatpipe remove ${mine.name}`,
       );
-    if (accounts.length === 0) throw new Error("heatpipe didn't make this machine, so it doesn't delete it.");
+    if (accounts.length === 0) throw new Error("heatpipe didn't create this machine, so it won't delete it.");
     if (!o.name && db.machines().length > 1)
       throw new Error(
         `Which one? ${db
@@ -440,7 +440,7 @@ export async function runDaemon(): Promise<void> {
       best = { t: "down", ...got };
       if (got.ok || got.busy || got.stray || db.machine(o.name ?? "")) break;
     }
-    if (!best) throw new Error(`The account of ${o.name} is not known any more.`);
+    if (!best) throw new Error(`The account of ${o.name} is no longer in the configuration.`);
     return best;
   }
 
@@ -449,7 +449,7 @@ export async function runDaemon(): Promise<void> {
     if (accounts.length !== 1)
       throw new Error(
         accounts.length === 0
-          ? "There is no cloud account by that name."
+          ? "There is no cloud account with that name."
           : `Which account? ${accounts.map((a) => a.name).join(", ")}`,
       );
     return { t: "down", ...(await (await keeperFor(accounts[0]!, true)).rebuild()) };
@@ -550,17 +550,17 @@ export async function runDaemon(): Promise<void> {
         console.error(`${key}: ${e.message}`);
         if (e instanceof LinkLostError) return "lost" as const;
         tell(e.message);
-        tell("so this runs without a base");
+        tell("so this runs without prepared packages and caches");
         return "failed" as const;
       })
       .finally(() => firstBases.delete(id));
-    const made = { about: `${aboutBase(p, want)}, which is needed once and takes a minute or so`, hear, done };
+    const made = { about: `${aboutBase(p, want)}. This happens once and takes about a minute`, hear, done };
     firstBases.set(id, made);
     return made;
   }
   async function giveMachine(command: Command, say: Say): Promise<Contact> {
     const may = await accountsOf(command.need);
-    if (may.length === 0) throw new Error(`There is no account ${command.need.account} in the configuration any more.`);
+    if (may.length === 0) throw new Error(`The account ${command.need.account} is no longer in the configuration.`);
     for (const [i, { account, maxMs }] of may.entries()) {
       command.account = account.name;
       if (isCloud(account)) return cloudMachine(command, account, maxMs, say);
@@ -635,7 +635,7 @@ export async function runDaemon(): Promise<void> {
       command.machine = c.name;
       return c;
     }
-    if (why) say(`${why} So this goes to "${next}".`);
+    if (why) say(`${why.replace(/\.+$/, "")}. Using "${next}" instead.`);
     isAway.add(c.name);
     return null;
   }
@@ -684,8 +684,8 @@ export async function runDaemon(): Promise<void> {
   function epitaph(name: string): string | undefined {
     const { why, heardAt } = db.gone(name) ?? { why: "unknown", heardAt: null };
     if (heardAt !== null && Date.now() - heardAt >= times().lost) return undefined; // (GoneError says it)
-    const how = why === "asked to" ? "was deleted by heatpipe down" : "went away";
-    return `The machine ${how} during the run. It isn't started again by itself, since it may have changed something elsewhere.`;
+    const how = why === "asked to" ? "was deleted by heatpipe down" : "disappeared";
+    return `The machine ${how} during the run. heatpipe doesn't run the command again automatically, because it may already have changed something elsewhere.`;
   }
 
   /** The folders whose projects had a command on a machine, by the machine's name and the project's key. */
@@ -727,7 +727,7 @@ export async function runDaemon(): Promise<void> {
     let told = "";
     while (commands.size > 0) {
       const text = db.openRuns().map((r) => r.command)[0];
-      const line = `an earlier version of heatpipe is still running ${text ? `"${text}"` : "a command"}. This waits for it.`;
+      const line = `an earlier version of heatpipe is still running ${text ? `"${text}"` : "a command"}. Waiting for it to finish.`;
       if (told !== line) say(line);
       told = line;
       await Promise.race([changed.promise, Bun.sleep(1000)]);
@@ -787,7 +787,7 @@ export async function runDaemon(): Promise<void> {
     const last = complaints.get(what);
     if (last?.text === text && Date.now() - last.at < 3_600_000) return;
     complaints.set(what, { text, at: Date.now() });
-    if (db.machines().length > 0) notify("heatpipe has a machine and needs you", text);
+    if (db.machines().length > 0) notify("heatpipe needs your attention", text);
     else console.error(text);
   }
   /** Deletes what nobody uses, while there is still a network. */

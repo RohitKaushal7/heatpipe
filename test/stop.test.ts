@@ -28,7 +28,7 @@ test("stop asks the command that waits for the run, and only that one", async ()
   l.run("aaaaaa", one.pid, identity(one.pid)!);
   l.run("bbbbbb", other.pid, identity(other.pid)!);
   try {
-    expect(await l.stop("aaaaaa")).toEqual({ code: 0, err: 'heatpipe: "pnpm test" is asked to stop.\n' });
+    expect(await l.stop("aaaaaa")).toEqual({ code: 0, err: 'heatpipe: "pnpm test" has been asked to stop.\n' });
     await one.exited;
     expect([one.signalCode, other.exitCode]).toEqual(["SIGTERM", null]);
   } finally {
@@ -44,10 +44,10 @@ test("what can't be stopped is said, and isn't a success", async () => {
   l.db.endRun("cccccc", { code: 0, at: Date.now() });
   try {
     const gone = await l.stop("aaaaaa");
-    expect([gone.code, gone.err]).toEqual([125, expect.stringContaining("isn't there any more")]);
+    expect([gone.code, gone.err]).toEqual([125, expect.stringContaining("no longer exists")]);
     for (const id of ["cccccc", "zzzzzz"]) {
       const none = await l.stop(id);
-      expect([none.code, none.err]).toEqual([125, expect.stringContaining(`No run called ${id} is going`)]);
+      expect([none.code, none.err]).toEqual([125, expect.stringContaining(`There is no running command named ${id}`)]);
     }
     expect((await l.stop()).err).toContain("heatpipe stop RUN");
     expect(other.exitCode).toBeNull();

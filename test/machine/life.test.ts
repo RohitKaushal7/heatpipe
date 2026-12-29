@@ -70,7 +70,7 @@ test.concurrent("someone deletes the machine during a run: 125, said, and not ru
   await host.remove(m!.name);
   const end = await r.end();
   expect(end.code).toBe(125);
-  expect(end.stderr).toContain("isn't started again by itself");
+  expect(end.stderr).toContain("doesn't run the command again automatically");
   expect(s.names()).toEqual([]);
 }, 90_000);
 

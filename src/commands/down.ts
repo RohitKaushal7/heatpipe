@@ -10,7 +10,7 @@ export async function askOnce(msg: ToDaemon): Promise<FromDaemon> {
   await wire.send(msg);
   for (;;) {
     const got = await hear();
-    if (!got) throw new Error("heatpipe's daemon ended before it answered. Try again.");
+    if (!got) throw new Error("heatpipe's daemon stopped before it answered. Try again.");
     if (got.t === "log") say(`heatpipe: ${got.line}`);
     else {
       wire.close();
@@ -23,7 +23,7 @@ export async function askOnce(msg: ToDaemon): Promise<FromDaemon> {
 /** Has the daemon delete a machine, which it only does with one that heatpipe made. */
 export async function deleteMachine(o: { name?: string; force: boolean; stray?: boolean }): Promise<Down> {
   const got = await askOnce({ t: "down", ...o });
-  if (got.t !== "down") throw new Error("heatpipe's daemon gave no answer that makes sense");
+  if (got.t !== "down") throw new Error("heatpipe's daemon gave an unexpected answer");
   return got;
 }
 
@@ -40,11 +40,11 @@ export async function downCommand(args: string[]): Promise<number> {
     const its = all.filter((r) => r.machine === got.machine);
     const running = its.map((r) => `"${cut(clean(r.command), 200)}"`).join(", ");
     const what = `${got.message}${running ? ` It is running ${running}.` : ""}`;
-    if (!terminal) throw new Error(`${what} Use --force to delete it all the same.`);
-    if (!/^y(es)?$/i.test(prompt(`${what} Delete it all the same? [y/N]`) ?? "")) return 1;
+    if (!terminal) throw new Error(`${what} Use --force to delete it anyway.`);
+    if (!/^y(es)?$/i.test(prompt(`${what} Delete it anyway? [y/N]`) ?? "")) return 1;
     got = await deleteMachine({ name, force: true });
   } else if (got.stray) {
-    if (!terminal) throw new Error(`${got.message} A person has to delete it, in a terminal.`);
+    if (!terminal) throw new Error(`${got.message} Only a person can delete it, in a terminal.`);
     if (prompt(`${got.message}\nType its name to delete it:`) !== name) return 1;
     got = await deleteMachine({ name, force: true, stray: true });
   }

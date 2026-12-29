@@ -194,7 +194,7 @@ test("a question takes the place of the keys, and so does an answer, for a while
   };
   expect(foot({})).toBe("    q quit");
   const asking = { what: "stop" as const, id: "a", text: STOP, force: false };
-  expect(foot({ asking })).toBe('    Stop "pnpm test core"?  y stops it   any other key goes back');
+  expect(foot({ asking })).toBe('    Stop "pnpm test core"?  y stops it   any other key cancels');
   expect(foot({ asking: { ...asking, what: "down", text: "Delete one?" } })).toContain("y deletes it");
   const said = { text: "heatpipe-abcdef is being deleted", at: NOW };
   expect([foot({ said }, NOW + 3000), foot({ said }, NOW + 9000)]).toEqual([

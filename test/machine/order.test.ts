@@ -56,7 +56,7 @@ test("one that is off gives way to the next within its two seconds, and holds up
   const [l, dir] = [await laptop({ config, times: TIMES }), await repo()];
   const first = await l.heatpipe(dir, WHICH);
   expect(first).toMatchObject({ code: 0, stdout: "b\n" });
-  expect(first.stderr).toContain(`nowhere doesn't answer. So this goes to "two".`);
+  expect(first.stderr).toContain(`nowhere doesn't answer. Using "two" instead.`);
   const start = performance.now();
   expect(await l.heatpipe(dir, WHICH)).toMatchObject({ code: 0, stdout: "b\n", stderr: "" });
   expect(performance.now() - start).toBeLessThan(TIMES.reach);
@@ -80,7 +80,7 @@ test("one that is there but doesn't let anybody in is given up with its reason",
     const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times: TIMES }), await repo()];
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
-    expect(r.stderr).toMatch(/test-machine can't be reached: .*Permission denied.* So this goes to "two"\./);
+    expect(r.stderr).toMatch(/test-machine can't be reached: .*Permission denied.*[^.]\. Using "two" instead\./);
   } finally {
     await a!.sh("mv /root/.ssh/away /root/.ssh/authorized_keys");
   }
@@ -98,7 +98,7 @@ test("one that answers but has no heatpipe on it says so, and the next one gets 
     ];
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
-    expect(r.stderr).toMatch(/test-machine: Docker isn't installed there So this goes to "two"\./);
+    expect(r.stderr).toMatch(/test-machine: Docker isn't installed on that machine\. Using "two" instead\./);
   } finally {
     await a!.sh("mv /usr/local/bin/docker-away /usr/local/bin/docker");
   }
@@ -165,7 +165,7 @@ test("a container that is only starting again keeps its commands", async () => {
   await a!.sh("rm /run/docker-stopped");
   const r = await waiting;
   expect(r).toMatchObject({ code: 0, stdout: "a\n" });
-  expect(r.stderr).not.toContain("So this goes to");
+  expect(r.stderr).not.toContain('Using "');
 }, 60_000);
 
 test("one that stays stopped is left with its reason after a while", async () => {
@@ -180,7 +180,9 @@ test("one that stays stopped is left with its reason after a while", async () =>
     const start = performance.now();
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
-    expect(r.stderr).toMatch(/is stopped\. To start it there: docker start .* So this goes to "second"\./);
+    expect(r.stderr).toMatch(
+      /is stopped\. To start it, run this on test-machine: docker start .* Using "second" instead\./,
+    );
     expect(performance.now() - start).toBeLessThan(8000);
   } finally {
     await a!.sh("rm /run/docker-stopped");
@@ -193,7 +195,7 @@ test("a setup that can't get in is given up, without knocking again and again", 
     const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times: TIMES }), await repo()];
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
-    expect(r.stderr).toMatch(/nobody gets in here.* So this goes to "two"\./);
+    expect(r.stderr).toMatch(/nobody gets in here\. Using "two" instead\./);
     await Bun.sleep(3000);
     expect(Number(await a!.sh("wc -l < /run/ways-in"))).toBeLessThan(8);
   } finally {
@@ -209,7 +211,7 @@ test("a Docker that hangs holds up a command for a while, and not for ever", asy
     const r = await l.heatpipe(dir, WHICH);
     expect([r.code, r.stderr]).toEqual([
       125,
-      expect.stringContaining("test-machine can't be used: it, or Docker on it, didn't answer for 3 s"),
+      expect.stringContaining("test-machine can't be used, because it or its Docker didn't answer for 3 s"),
     ]);
     const [two, other] = [await laptop({ config: account("one", a!) + account("two", b!), times }), await repo()];
     expect((await two.heatpipe(other, WHICH)).stdout).toBe("b\n");
@@ -232,7 +234,7 @@ test("one that has just been switched on keeps its commands: SSH is there before
   await a!.sh("rm /run/docker-starting");
   const r = await waiting;
   expect(r).toMatchObject({ code: 0, stdout: "a\n" });
-  expect(r.stderr).not.toContain("So this goes to");
+  expect(r.stderr).not.toContain('Using "');
 }, 60_000);
 
 test("one that is slow gets the same time after a broken connection as before", async () => {
@@ -261,7 +263,7 @@ test("a container that lets heatpipe in and then hangs doesn't hold a command fo
     const r = await l.heatpipe(dir, WHICH);
     expect([r.code, r.stderr]).toEqual([
       125,
-      expect.stringContaining("test-machine let heatpipe in, and then didn't answer for 3 s"),
+      expect.stringContaining("test-machine accepted heatpipe's connection, but then didn't answer for 3 s"),
     ]);
   } finally {
     await a!.sh("rm /usr/local/bin/systemctl; pkill -x sleep; systemctl start heatpipe-runner");

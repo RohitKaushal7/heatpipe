@@ -176,7 +176,7 @@ test("what ran on the laptop isn't among the last, and a machine's own trouble i
   const s = statusOf([], NOW, { broken: [{ project: "shop-0123abcd", error: "no" }] });
   const d = detail(s, p, [], NOW);
   expect(d.last).toEqual([]);
-  expect(d.needs).toEqual(["the base of shop can't be built, so an older one or none is used: no"]);
+  expect(d.needs).toEqual(["the base of shop can't be built, so heatpipe uses an older one or none: no"]);
 });
 
 test("of several accounts the one nearest its limit is named", () => {

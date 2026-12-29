@@ -34,7 +34,7 @@ export async function statusCommand(args: string[]): Promise<number> {
     return typeof end === "number" ? end : shellCommand(["--run", end.shell]);
   }
   const got = await askOnce({ t: "status" });
-  if (got.t !== "status") throw new Error("heatpipe's daemon gave no answer that makes sense");
+  if (got.t !== "status") throw new Error("heatpipe's daemon gave an unexpected answer");
   process.stdout.write(
     args.length > 0 ? `${JSON.stringify(got.status, null, 2)}\n` : statusText(got.status, Date.now()),
   );
@@ -63,14 +63,14 @@ export function statusText(s: Status, now: number): string {
       lines.push(
         a.watcher
           ? "  watcher: on"
-          : "  no watcher: a machine that a closed laptop leaves goes when it is back (heatpipe watcher on)",
+          : "  no watcher: if the laptop goes to sleep, a machine may stay on until it wakes up (add one with heatpipe watcher on)",
       );
     for (const n of a.needsYou) lines.push(`  ! ${n}`);
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);
   for (const b of s.broken) lines.push(`! ${brokenBase(b)}`);
   if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
-  if (s.kept.length > 0) lines.push("", "held for a look");
+  if (s.kept.length > 0) lines.push("", "folder kept");
   for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${typed(k.command)}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");
   for (const r of s.running) lines.push(`  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(now - r.at)})`);

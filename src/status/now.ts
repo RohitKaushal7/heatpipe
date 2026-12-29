@@ -226,7 +226,7 @@ function stateOf(m: MachineNow, isBusy: boolean, now: number): [text: string, sh
     case "starting":
       return [`starting, ${spell(up)}${m.about ? ` of about ${about(m.about)}` : ""}`, "starting", C.cold];
     case "saving":
-      return ["being saved for the next one", "saving", C.soft];
+      return ["being saved as an image", "saving", C.soft];
     case "leaving":
       return ["being deleted", "leaving", C.soft];
     case "building":
@@ -234,7 +234,7 @@ function stateOf(m: MachineNow, isBusy: boolean, now: number): [text: string, sh
     case "away":
       return m.own ? ["can't be reached", "away", C.bad] : ["doesn't answer", "silent", C.bad];
     case "idle":
-      return [`idle, goes in ${spell((m.goesAt ?? now) - now)}`, "idle", C.soft];
+      return [`idle, deleted in ${spell((m.goesAt ?? now) - now)}`, "idle", C.soft];
     default:
       return m.own ? [isBusy ? "in use" : "free", "yours", C.soft] : [`up ${spell(up)}`, spell(up, true), C.soft];
   }
@@ -408,7 +408,7 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     if (c.hasRam && ram !== null) s.right(memory(ram), c.end + 20, y, C.memory);
     s.right(spell(took, true), c.right, y, isOver && !isOn ? C.soft : C.ink);
     if (isOver && c.isWide) {
-      const text = r.state === "held" ? "held for a look" : r.stayed || `${about(now - r.endedAt!)} ago`;
+      const text = r.state === "held" ? "folder kept" : r.stayed || `${about(now - r.endedAt!)} ago`;
       s.text(cut(clean(text), c.end - c.x), c.x, y, r.state === "held" ? C.ink : dim);
     } else if (!isOver) {
       const { recent = [] } = r.load ?? {};
@@ -443,7 +443,7 @@ const runSpot = (r: RunNow): Spot["is"] => ({
 function drawNothing(s: Sheet, n: NowView, y: number): number {
   const isNew = n.runs.length === 0;
   s.text(isNew ? "Nothing has run yet" : "No machine is up", LEFT, y, C.ink, { bold: true });
-  s.text(isNew ? "heatpipe run -- pnpm test" : "The next heavy command makes one.", LEFT, y + 1, C.soft);
+  s.text(isNew ? "heatpipe run -- pnpm test" : "The next heavy command starts one.", LEFT, y + 1, C.soft);
   return y + 2;
 }
 
@@ -532,7 +532,11 @@ function drawBelow(
   // (they aren't seen now, but the keys still go from one to the next)
   for (const r of over.slice(0, room)) pen.spots.push({ x: 0, y, w: 0, h: 0, is: runSpot(r) });
   const isOver = chosen.state === "over" || chosen.state === "held";
-  const none = !isOver ? "nothing to show yet" : o.output === null ? "nothing was kept" : "It has printed nothing.";
+  const none = !isOver
+    ? "nothing to show yet"
+    : o.output === null
+      ? "the output wasn't stored"
+      : "It didn't print anything.";
   if (!o.output?.length) s.text(none, EDGE, y + 1, C.dim);
   for (const [i, line] of (o.output ?? []).slice(-room).entries()) {
     const text = plain(line);

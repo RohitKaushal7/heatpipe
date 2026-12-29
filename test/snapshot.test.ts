@@ -402,7 +402,7 @@ test("an ignored file that is asked for goes along, and what lies beside it does
   expect([after.tree, after.also]).toEqual([usual.tree, []]);
 });
 
-test("a new file that was asked for by name counts among them, though git doesn't ignore it", async () => {
+test("a new file that was asked for by name counts among them, though packages lists it", async () => {
   const dir = await tempRepo({ "a.txt": "a\n" });
   await write(dir, { "clip.mp4": "clip", "other.mp4": "other", "new/b.txt": "b" });
   const s = await snap(dir, { also: ["clip.mp4", "a.txt", "new"] });

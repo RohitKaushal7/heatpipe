@@ -118,7 +118,11 @@ test.concurrent("one that nobody has timed waits for a machine from an image, an
   pretendImage(quick);
   const [a, b] = await Promise.all([go(quick, "bun heavy.ts"), go(plain, "bun heavy.ts")]);
   expect(a).toEqual({ out: "there\n", err: "heatpipe: starting a machine, which takes about 40 s\n", code: 0 });
-  expect(b).toEqual({ out: "here\n", err: "heatpipe: no machine was ready in time, so this runs here\n", code: 0 });
+  expect(b).toEqual({
+    out: "here\n",
+    err: "heatpipe: no machine was ready in time, so this runs on your laptop\n",
+    code: 0,
+  });
   expect(last(plain)).toMatchObject({ machine: "here", because: "late" });
 }, 60_000);
 
@@ -145,7 +149,7 @@ test.concurrent("no machine can be had: it runs here with its own exit code, and
     ...{ savingAt: null, image: null, matchedAt: null, refused: null },
   });
   const a = await go(limit, "bun heavy.ts 'exit 4'");
-  expect(a).toEqual({ out: "here\n", err: expect.stringMatching(/limit.*, so this runs here\n$/), code: 4 });
+  expect(a).toEqual({ out: "here\n", err: expect.stringMatching(/limit.*, so this runs on your laptop\n$/), code: 4 });
   expect(last(limit)).toMatchObject({ because: "no-machine", code: 4 });
 
   const token = await start({ token: "" });
@@ -204,7 +208,7 @@ test.concurrent("variables: one that was set for it keeps it here, unless the pr
   const s = await warm({ project: 'env = ["SAY"]' });
   const env = { SECRET_TOKEN: "s3cr3t-of-the-session" };
   const other = await go(s, "FOO=1 bun heavy.ts", env);
-  expect(other).toEqual({ out: "here\n", err: expect.stringContaining("FOO is set for it"), code: 0 });
+  expect(other).toEqual({ out: "here\n", err: expect.stringContaining("FOO is set, but isn't listed"), code: 0 });
   expect((await go(s, "FOO=1 bun heavy.ts", env)).err).toBe(""); // (said once a day)
   expect((await go(s, "SAY=hello bun heavy.ts", env)).out).toBe("there\nhello\n");
   const all = await go(s, "bun heavy.ts env", env);
@@ -240,8 +244,8 @@ test.concurrent("files: an ignored one that it names goes along, so does an agen
   const back = await run("mkdir -p out; echo o > out/report.txt; echo l > out/log.txt; rm heavy.ts", "out/report.txt");
   expect(await Bun.file(path.join(s.dir, "out/report.txt")).text()).toBe("o\n");
   expect(await Bun.file(path.join(s.dir, "out/log.txt")).exists()).toBe(false);
-  expect(back.err).toContain("it deleted on the machine, but not here: heavy.ts");
-  expect(back.err).toContain("git ignores out/log.txt, so that stayed on the machine");
+  expect(back.err).toContain("deleted on the machine, but kept on your laptop: heavy.ts");
+  expect(back.err).toContain("not copied back, because git ignores it: out/log.txt");
   const far = await run("true", path.join(await tempDir({ "x.txt": "x" }), "x.txt"));
   expect(far).toMatchObject({ out: "here\n", err: expect.stringContaining("outside the project") });
 }, 60_000);
@@ -254,12 +258,12 @@ test.concurrent("too much to send, and ignored files that a command could miss, 
   const big = await go(s, "bun heavy.ts true out/big.bin");
   expect(big).toMatchObject({
     out: "here\n",
-    err: expect.stringMatching(/most of it out\/big.bin, and max_send is 0.1 MB/),
+    err: expect.stringMatching(/mostly out\/big.bin, and max_send is 0.1 MB/),
   });
   const small = await go(s, "bun heavy.ts true");
   expect(small).toMatchObject({
     out: "there\n",
-    err: expect.stringContaining("git ignores out/, so commands on the machine"),
+    err: expect.stringContaining("git ignores out/, so the machine doesn't have it"),
   });
   expect((await go(s, "bun heavy.ts true")).err).toBe("");
 }, 60_000);
@@ -278,12 +282,15 @@ test.concurrent("its own exit code and all that can be written come back, whatev
   const fine = await go(s, `bun heavy.ts '${script} 0'`);
   await chmod(path.join(s.dir, "shut"), 0o755);
   expect([r.out, r.code, fine.code]).toEqual(["there\n", 7, 125]);
-  expect(r.err).toContain("can't be written here: ");
+  expect(r.err).toContain("couldn't be written on your laptop: ");
   expect(r.err).toContain("shut/a.txt");
   const read = (f: string) => Bun.file(path.join(s.dir, f)).text();
   expect([await read("shut/a.txt"), await read("out.txt")]).toEqual(["a\n", "o\n"]);
   // One that looks like a secret was never sent, and what the command made by that name doesn't replace it.
-  expect([await read(".env.mine"), r.err]).toEqual(["MINE=1\n", expect.stringContaining("it made .env.mine")]);
+  expect([await read(".env.mine"), r.err]).toEqual([
+    "MINE=1\n",
+    expect.stringContaining("because it looks like a secret: .env.mine"),
+  ]);
 }, 60_000);
 
 test.concurrent("a Ctrl-C there ends the loop it is in here, as without heatpipe", async () => {
@@ -339,7 +346,7 @@ test.concurrent("a command that fails there says that it was there, and how to r
   const s = await warm();
   expect(await go(s, "bun heavy.ts 'echo no >&2; exit 9'")).toEqual({
     ...{ out: "there\n", code: 9 },
-    err: "no\nheatpipe: this ran on the machine. HEATPIPE=off in front of it runs it here.\n",
+    err: "no\nheatpipe: this ran on the machine. To run it on your laptop, put HEATPIPE=off in front of it.\n",
   });
   expect((await go(s, "HEATPIPE=off bun heavy.ts 'exit 9'")).out).toBe("here\n");
 }, 60_000);
@@ -351,24 +358,24 @@ test.concurrent("heatpipe why says where a command would run and because of what
     return (await go(s, line)).out;
   };
   expect(await why("bun", "heavy.ts")).toMatch(
-    /^on the machine, if one is ready within 75 s, else here: none is up, and it was never run/,
+    /^on the machine, if one is ready within 75 s, otherwise on your laptop: none is up, and it has never run/,
   );
   took(s, 3);
   expect(await why("bun", "heavy.ts")).toMatch(
-    /^here, while a machine starts: none is up, and commands like it take about 3 s\nrule: bun heavy.ts, in .*app.toml\n$/,
+    /^on your laptop, while a machine starts: none is up, and similar commands take about 3 s\nrule: bun heavy.ts, in .*app.toml\n$/,
   );
-  expect(await why("bun", "other.ts")).toContain("here: none of app's rules is about it");
+  expect(await why("bun", "other.ts")).toContain("on your laptop: no rule of app matches it");
   if (Bun.which("mise")) {
     // In a shell where mise is active, which has variables of its own.
     const again = `unset HEATPIPE_KNOWN heatpipe_read; eval "$('${Bun.which("mise")}' activate bash)"; . '${s.l.state}/share/hook.sh'`;
     const line = `'${process.execPath}' '${path.resolve(import.meta.dir, "../../src/cli.ts")}' why -- bun heavy.ts`;
-    expect((await go(s, `${again}; ${line}`)).out).toMatch(/^here, while a machine starts/);
+    expect((await go(s, `${again}; ${line}`)).out).toMatch(/^on your laptop, while a machine starts/);
   }
-  expect(await why("bun", "heavy.ts", "/etc/hosts")).toContain("here: /etc/hosts lies outside the project");
+  expect(await why("bun", "heavy.ts", "/etc/hosts")).toContain("on your laptop: /etc/hosts is outside the project");
   expect([s.names(), s.l.daemon()]).toEqual([[], null]);
   await s.l.heatpipe(s.dir, ["run", "--", "true"]);
   expect(await why("bun", "heavy.ts")).toContain("on the machine: one is up");
   await s.l.heatpipe(s.dir, ["route", "off"]);
-  expect(await why("bun", "heavy.ts")).toContain("routing is switched off");
+  expect(await why("bun", "heavy.ts")).toContain("routing is off");
   expect((await go(s, "bun heavy.ts")).out).toBe("here\n");
 }, 60_000);

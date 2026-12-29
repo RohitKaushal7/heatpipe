@@ -201,7 +201,7 @@ test("without a token, or with a refused delete, it says so", async () => {
   expect(await s.check()).toEqual([expect.stringContaining("not today")]);
 });
 
-test("a run whose command is gone is ended, so that its result doesn't hold the machine while there is no daemon", async () => {
+test("a run whose command no longer exists is ended, so that its result doesn't hold the machine while there is no daemon", async () => {
   const s = await start();
   s.up({ inUse: true, ago: 0 });
   const run = { machine: s.e.name, project: "p", command: "pnpm test", pid: 999_999_999, at: s.clock.now() };

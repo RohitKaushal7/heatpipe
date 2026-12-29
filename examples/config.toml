@@ -1,26 +1,26 @@
-# ~/.config/heatpipe/config.toml: where commands run, and whose work may go there. heatpipe init writes the first account.
+# ~/.config/heatpipe/config.toml: the accounts that commands can run in, and whose projects may use them. heatpipe init writes the first one.
 
-# The last 200 lines each command printed are kept on the laptop for a week, for heatpipe status. false: none are.
+# Keep the last 200 lines of each command's output on the laptop for a week, for heatpipe status. Set to false to keep nothing.
 keep_output = true
 
-# What a minute of waiting is worth to you, in dollars. heatpipe status weighs it against what the machines cost when it suggests an
-# idle time or a size. It has to stand up here, above the accounts.
+# What a minute of waiting is worth to you, in dollars. heatpipe status compares it with the cost of the machines when it suggests
+# an idle time or a machine size. It has to be up here, above the accounts.
 waiting_costs = 0.20
 
 [accounts.work]
 cloud = "digitalocean"
-owners = ["acme"]              # GitHub owners whose repos run there
-folders = ["~/scratch/films"]  # other folders that may, and everything under them
+owners = ["acme"]              # GitHub owners whose repos may run there
+folders = ["~/scratch/films"]  # other folders that may run there, including everything in them
 region = "blr1"
 size = "c-16"                  # 16 CPUs, $0.50 an hour
-monthly_limit = 50             # dollars. Then no new machine is made
-idle_minutes = 10              # without use for this long, the machine goes
+monthly_limit = 50             # dollars. When it is reached, no new machine is started
+idle_minutes = 10              # the machine is deleted after this many idle minutes
 max_run_hours = 6              # at most 22
 
-# A machine of your own: Linux on x64, with Docker. heatpipe init --host desk writes this, and puts heatpipe there.
-# Accounts with the same owner are tried from the top: put this one above a cloud, and the cloud takes over when it is off.
+# Your own machine: Linux on x64, with Docker. heatpipe init --host desk writes this and installs heatpipe there.
+# Accounts with the same owner are tried from top to bottom. Put this one above a cloud, and the cloud is used when it is off.
 [accounts.desk]
 host = "desk"                  # a name from ~/.ssh/config
 owners = ["my-own-name"]
-memory = 32                    # GB that commands may use there. What isn't written stays as it is
+memory = 32                    # GB that commands may use. If you leave it out, the limit stays as it is
 cpus = 12

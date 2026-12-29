@@ -72,7 +72,7 @@ export async function watcherOn(o: Target & { token: string | null; say(line: st
     }
     const said = await wrangler(o, args, dir);
     const url = said.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0];
-    if (!url) throw new Error(`Cloudflare took the watcher, but didn't say where it is:\n${said}`);
+    if (!url) throw new Error(`Cloudflare accepted the watcher, but didn't return its address:\n${said}`);
     if (token !== null) await saveToken(keyName(account), key);
     db.setWatcher(account, { url, ok: true, message: null, askedAt: Date.now() });
     return url;
@@ -99,7 +99,7 @@ async function wrangler(o: Target, args: string[], cwd?: string): Promise<string
   const env = { CLOUDFLARE_ACCOUNT_ID: o.cloudflare, WRANGLER_SEND_METRICS: "false", CI: "1" };
   const r = await run([...o.program, ...args], { cwd, env, allowFail: true });
   const said = `${Buffer.from(r.stdout)}${r.stderr}`;
-  if (r.code !== 0) throw new Error(`wrangler couldn't do it:\n${said.trim().split("\n").slice(-15).join("\n")}`);
+  if (r.code !== 0) throw new Error(`wrangler failed:\n${said.trim().split("\n").slice(-15).join("\n")}`);
   return said;
 }
 
@@ -117,8 +117,8 @@ export async function askWatcher(url: string, key: string): Promise<{ ok: boolea
   }
   const said = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
   if (typeof said?.ok === "boolean")
-    return { ok: said.ok, message: said.ok ? null : (said.message ?? "it doesn't say why") };
+    return { ok: said.ok, message: said.ok ? null : (said.message ?? "it didn't give a reason") };
   if (res.status === 404)
-    return { ok: false, message: "it isn't there any more, or has another key. Run heatpipe watcher on" };
+    return { ok: false, message: "it no longer exists or has a different key. Run heatpipe watcher on" };
   return { ok: null, message: null }; // (a login page, or Cloudflare itself has trouble)
 }

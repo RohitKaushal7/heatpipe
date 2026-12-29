@@ -50,7 +50,8 @@ export function openAsker(o: { past?: boolean } = {}): Asker | null {
         process.off("exit", showAgain);
         process.stderr.write("\n");
       }
-      if (line === null) throw new Error("There was no answer, so nothing more is done. Run it again to go on.");
+      if (line === null)
+        throw new Error("There was no answer, so heatpipe stopped. Run the command again to continue.");
       return line.trim() || (usual ?? "");
     },
     yes: async (question) => /^(y(es)?)?$/i.test(await self.ask(`${question} [Y/n]`)),

@@ -40,11 +40,11 @@ const init = (s: Cloudy, ...args: string[]) => terminal(s.l.env, s.dir, ["init",
 /** All answers of someone who agrees with everything, up to the first machine. */
 async function agree(t: ReturnType<typeof terminal>, s: Cloudy, proof = "cat notes.txt") {
   await t.answer("1 or 2?", "");
-  await t.answer("Token (it isn't shown):", s.fake.token);
+  await t.answer("Token (hidden while you type):", s.fake.token);
   await t.answer("Whose projects may run there?", "");
   await t.answer("How many CPUs?", "");
-  await t.answer("Dollars a month", "", 30_000);
-  await t.answer("The first command to run?", proof);
+  await t.answer("Dollars per month", "", 30_000);
+  await t.answer("Which command should run first?", proof);
   await t.answer("Add it?", "n");
 }
 
@@ -81,7 +81,7 @@ test.concurrent("from nothing to a first command that ran there", async () => {
   // Another project of the account's: only about itself, on the machine there is.
   const second = await repo({ "b.txt": "b\n" }, "site");
   const again = terminal(s.l.env, second, ["init"]);
-  await again.answer("The first command to run?", "cat b.txt");
+  await again.answer("Which command should run first?", "cat b.txt");
   expect((await again.end()).code).toBe(0);
   expect(again.seen()).not.toMatch(/Token|How many CPUs|Whose/);
   expect(s.names().length).toBe(1);
@@ -92,9 +92,9 @@ test.concurrent("a token that can't delete is refused before anything is made or
   s.fake.next.forbid = ["DELETE /v2/droplets"];
   const t = init(s);
   await t.answer("1 or 2?", "");
-  await t.answer("Token (it isn't shown):", s.fake.token);
-  await t.until("It lacks: droplet:delete");
-  await t.answer(/lacks[\s\S]*Token \(it isn't shown\):/, "nonsense-nonsense");
+  await t.answer("Token (hidden while you type):", s.fake.token);
+  await t.until("missing some permissions: droplet:delete");
+  await t.answer(/missing[\s\S]*Token \(hidden while you type\):/, "nonsense-nonsense");
   await t.until("no longer accepts this token");
   t.type("\x03");
   expect(await t.end()).toEqual({ code: 130, sameTerminal: true });
@@ -115,7 +115,7 @@ test.concurrent("Ctrl-C while the first machine is made deletes it, and running 
   await host.sh(s.names()[0]!, "systemctl stop ssh ssh.socket; (sleep 6; systemctl start ssh) >/dev/null 2>&1 &");
   t.type("\x03");
   expect((await t.end()).code).toBe(130);
-  expect(t.seen()).not.toContain("so it stays");
+  expect(t.seen()).not.toContain("another command is using the machine");
   for (let i = 0; i < 400 && s.names().length > 0; i++) await Bun.sleep(50);
   expect([
     s.names(),
@@ -125,10 +125,10 @@ test.concurrent("Ctrl-C while the first machine is made deletes it, and running 
       .filter((m) => m.state !== "maybe"),
   ]).toEqual([[], []]);
   const again = init(s);
-  await again.answer("The first command to run?", "cat notes.txt");
+  await again.answer("Which command should run first?", "cat notes.txt");
   expect((await again.end()).code).toBe(0);
   expect(again.seen()).not.toMatch(/Token \(|How many CPUs|Whose/);
-  expect(again.seen()).toContain("There is already");
+  expect(again.seen()).toContain("Already exists");
 }, 100_000);
 
 test.concurrent("a size the account can't have yet: the next smaller one is offered", async () => {
@@ -136,7 +136,7 @@ test.concurrent("a size the account can't have yet: the next smaller one is offe
   s.fake.next.refuseSize = "c-16";
   const t = init(s);
   await agree(t, s);
-  await t.answer("Go on with 8 CPUs", "", 30_000);
+  await t.answer("Continue with 8 CPUs", "", 30_000);
   expect((await t.end()).code).toBe(0);
   expect(await config(s)).toContain('size = "c-8"');
   expect([...s.fake.machines.values()].map((m) => m.size)).toEqual(["c-8"]);
@@ -153,8 +153,8 @@ test.concurrent("a token that isn't accepted any more: only that is asked for", 
   const before = await config(s);
   const t = init(s);
   await t.until("no longer accepts this token");
-  await t.answer("Token (it isn't shown):", s.fake.token);
-  await t.answer("The first command to run?", "cat notes.txt");
+  await t.answer("Token (hidden while you type):", s.fake.token);
+  await t.answer("Which command should run first?", "cat notes.txt");
   await t.answer("Add it?", "n");
   expect((await t.end()).code).toBe(0);
   expect(t.seen()).not.toMatch(/How many CPUs|Whose/);
@@ -169,7 +169,7 @@ test.concurrent("a token for another team than the machine's is refused", async 
   const other = await cloudy(host);
   const again = terminal({ ...s.l.env, HEATPIPE_DO_API: other.fake.url }, s.dir, ["init"]);
   await again.until("no longer accepts this token"); // (the old one means nothing there)
-  await again.answer("Token (it isn't shown):", other.fake.token);
+  await again.answer("Token (hidden while you type):", other.fake.token);
   await again.until("another team");
   again.type("\x03");
   await again.end();
@@ -182,8 +182,8 @@ test.concurrent("a token piped in, with the questions asked at the terminal", as
   });
   await t.answer("Whose projects may run there?", "");
   await t.answer("How many CPUs?", "4");
-  await t.answer("Dollars a month", "20", 30_000);
-  await t.answer("The first command to run?", "cat notes.txt");
+  await t.answer("Dollars per month", "20", 30_000);
+  await t.answer("Which command should run first?", "cat notes.txt");
   await t.answer("Add it?", "n");
   expect((await t.end()).code).toBe(0);
   expect(await config(s)).toMatch(/\[accounts\.mine\][\s\S]*size = "c-4"[\s\S]*monthly_limit = 20/);
@@ -196,7 +196,7 @@ test.concurrent("without a terminal it prepares the project, and says what a per
   const file = `${s.l.configDir}/projects/shop.toml`;
   const text = await Bun.file(file).text();
   await write(s.l.configDir, { "projects/shop.toml": `${text}# my own\n` });
-  expect((await s.l.heatpipe(s.dir, ["init"])).stderr).toContain("there is already");
+  expect((await s.l.heatpipe(s.dir, ["init"])).stderr).toContain("already exists:");
   expect(await Bun.file(file).text()).toEndWith("# my own\n");
   expect([await config(s), s.names()]).toEqual(["", []]);
   // Another repo of the same name gets a file of its own.
@@ -219,7 +219,7 @@ test.concurrent("Ctrl-C leaves another project's run alone, which has come to us
   await other.until("working");
   t.type("\x03");
   expect((await t.end()).code).toBe(130);
-  expect(t.seen()).toContain("so it stays");
+  expect(t.seen()).toContain("another command is using the machine");
   expect(await other.end()).toMatchObject({ code: 0, stdout: "working\nresult\n" });
   expect(s.names().length).toBe(1);
 }, 100_000);
@@ -241,12 +241,12 @@ test.concurrent("a project with heavy commands: they are shown, and on a yes the
   s.l.env.HEATPIPE_HOME = home;
   const t = init(s);
   await agree(t, s, "echo proof");
-  await t.answer("Do that?", "y");
+  await t.answer("Turn that on?", "y");
   const nth = (n: number) => new RegExp(`(Add it\\?[\\s\\S]*){${n}}`); // (the first was about the watcher)
   await t.answer(nth(2), "y");
   await t.answer(nth(3), "n");
   expect((await t.end()).code).toBe(0);
-  expect(t.seen()).toMatch(/go to the machine by themselves: bun heavy\.ts, tsc\./);
+  expect(t.seen()).toMatch(/send these commands to the machine automatically: bun heavy\.ts, tsc\./);
   expect(await Bun.file(path.join(home, ".bashrc")).text()).toContain("hook.sh");
   expect(await Bun.file(path.join(home, ".claude/settings.json")).text()).toBe("{}\n");
   const typed = (script: string) =>

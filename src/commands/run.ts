@@ -82,7 +82,7 @@ export function parseRun(args: string[], what = "run"): RunOptions {
       if (!Number.isInteger(o.cpus) || o.cpus < 1) raise("--cpus needs a whole number");
     } else
       raise(
-        `${a} isn't an option of heatpipe ${what}.${what === "run" ? " Put -- before the command if it is the command's." : ""}`,
+        `${a} isn't an option of heatpipe ${what}.${what === "run" ? " If it belongs to the command, put -- before the command." : ""}`,
       );
   }
   o.command = args.slice(i);
@@ -99,7 +99,7 @@ function parseMax(text: string): number {
 
 export async function runCommand(args: string[]): Promise<number> {
   const o = parseRun(args);
-  if (o.command.length === 0) raise("What should it run? heatpipe run -- <command...>");
+  if (o.command.length === 0) raise("No command given. Use: heatpipe run -- <command...>");
   return inFolder(o, false);
 }
 
@@ -113,13 +113,13 @@ export function losses(what: string) {
       self.away = true;
       telling = setTimeout(() => {
         told = true;
-        say(`heatpipe: the connection to the machine is gone. ${what}`);
+        say(`heatpipe: lost the connection to the machine. ${what}`);
       }, 1000);
     },
     back() {
       self.away = false;
       clearTimeout(telling);
-      if (told) say("heatpipe: connected again");
+      if (told) say("heatpipe: reconnected");
       told = false;
     },
     stop: () => clearTimeout(telling),
@@ -142,7 +142,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   let may = [p.account, ...p.others];
   const withs: { dir: string; exclude: string[] }[] = [];
   for (const w of o.with) {
-    const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: there is no such folder`));
+    const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: no such folder`));
     const { accounts, exclude } = await allowedOn(may, dir, configDir());
     may = accounts; // (all of it goes to one machine)
     withs.push({ dir, exclude });
@@ -152,7 +152,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   const far = out.find((f) => !sent.some((dir) => f === dir || f.startsWith(`${dir}/`)));
   if (far)
     throw new Error(
-      `--out ${far}: nothing can come back from there. It has to be in ${p.root}, in a folder sent with --with, or in /tmp.`,
+      `--out ${far}: heatpipe can't copy anything back from there. The path has to be in ${p.root}, in a folder sent with --with, or in /tmp.`,
     );
   const maxBytes = o.allowLarge ? Number.POSITIVE_INFINITY : undefined;
   const took = { snapshot: 0, connect: 0 };
@@ -255,7 +255,9 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     let returning = false;
     let first = 0;
     const link = losses(
-      asShell ? "The shell is still there. Ctrl-C ends it." : "The command goes on there, and this waits for it.",
+      asShell
+        ? "The shell is still open. Press Ctrl-C to end it."
+        : "The command is still running there. Waiting to reconnect.",
     );
     const stop = async (code: number) => {
       await Promise.all([back.drop(), kept?.end()]);
@@ -309,7 +311,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         async file(f) {
           returning = true;
           if (f.kind !== "missing") await back.put(f);
-          else if (!routed) say(`heatpipe: ${f.path} wasn't there when the command ended`);
+          else if (!routed) say(`heatpipe: ${f.path} didn't exist when the command ended`);
         },
         changes: (c) => tellChanges(c, p),
         stdin: terminal
@@ -364,9 +366,9 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     if (code === 143 && asked) endBy("SIGTERM");
     for (const [i, text] of rest.entries()) await write(streams[i]!, text);
     for (const n of back.notes.slice(0, 10)) say(`heatpipe: ${n}`);
-    if (back.notes.length > 10) say(`heatpipe: and ${back.notes.length - 10} more files like these`);
+    if (back.notes.length > 10) say(`heatpipe: and ${back.notes.length - 10} more files like that`);
     if (back.failed.length > 0)
-      say(`heatpipe: these came back from the machine, but can't be written here: ${listed(back.failed)}`);
+      say(`heatpipe: these files came back but couldn't be written on your laptop: ${listed(back.failed)}`);
     if (o.timing && end) {
       const { pack, wait, apply, verify, command } = end.ms;
       const parts = {
@@ -379,12 +381,13 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
           .join(", ")}`,
       );
     }
-    if (o.keep && code !== 0) say(`heatpipe: its folder is held for an hour. To look: heatpipe shell --run ${job.id}`);
+    if (o.keep && code !== 0)
+      say(`heatpipe: its folder is kept for an hour. To open it: heatpipe shell --run ${job.id}`);
     if (timeUp) throw timeUp;
     return code === 0 && back.failed.length > 0 ? FAILED : code;
   } catch (e) {
     if (e instanceof RunnerError && e.code === "tools" && p.project.file && !routed)
-      throw new Error(`${e.message}\nWhat this project needs is set in ${p.project.file}.`);
+      throw new Error(`${e.message}\nYou can change what this project needs in ${p.project.file}.`);
     throw e;
   } finally {
     process.off("SIGINT", quit);
@@ -414,24 +417,26 @@ async function tellChanges(c: Changes, p: Resolved): Promise<void> {
   const short = (file: string) => (file.startsWith(`${p.root}/`) ? file.slice(p.root.length + 1) : file);
   const because = (why: Changes["left"][number]["why"]) => c.left.filter((l) => l.why === why);
   const names = (why: Changes["left"][number]["why"]) => because(why).map((l) => short(l.path));
-  const brings = `brings under [route] in ${p.project.file}`;
-  if (c.deleted.length > 0) say(`heatpipe: it deleted on the machine, but not here: ${listed(c.deleted.map(short))}`);
+  const brings = `brings in the [route] section of ${p.project.file}`;
+  if (c.deleted.length > 0)
+    say(`heatpipe: deleted on the machine, but kept on your laptop: ${listed(c.deleted.map(short))}`);
   const starters = names("starts something");
   if (starters.length > 0)
     say(
-      `heatpipe: it changed ${listed(starters)} on the machine, but not here: such files can start something by themselves. If you want them back, name them in ${brings}`,
+      `heatpipe: not copied back, because files like this can run code on their own: ${listed(starters)}. To get them, list them under ${brings}`,
     );
   const secrets = names("secret");
   if (secrets.length > 0)
     say(
-      `heatpipe: it made ${listed(secrets)} on the machine, but not here: that looks like a secret. If you want it back, name it in ${brings}`,
+      `heatpipe: not copied back, because it looks like a secret: ${listed(secrets)}. To get it, list it under ${brings}`,
     );
   for (const l of because("too large"))
     say(
-      `heatpipe: what it wrote is ${Math.round(l.bytes! / 1e6)} MB, too much to bring back unasked, so all of it stayed on the machine. The largest is ${short(l.path)}. heatpipe run --out brings what you name.`,
+      `heatpipe: the command wrote ${Math.round(l.bytes! / 1e6)} MB, which is too much to copy back automatically, so it stayed on the machine. The largest file is ${short(l.path)}. To get files back, name them with heatpipe run --out`,
     );
   const ignored = names("ignored").filter((f) => !NOBODY_MISSES.test(f));
-  if (ignored.length > 0) say(`heatpipe: git ignores ${listed(ignored)}, so that stayed on the machine (${brings})`);
+  if (ignored.length > 0)
+    say(`heatpipe: not copied back, because git ignores it: ${listed(ignored)}. To get it, list it under ${brings}`);
 }
 /** Caches that tools leave behind. */
 const NOBODY_MISSES =
@@ -451,6 +456,6 @@ export async function nameOnce(key: string, files: string[], tell: (some: string
 const nameLeftOut = (key: string, files: string[]) =>
   nameOnce(key, files, (some) => {
     say(
-      `heatpipe: not sent: ${some} (likely secrets, git repos of their own, names that aren't UTF-8, or excluded by the project's config)`,
+      `heatpipe: not sent: ${some} (possible secrets, separate git repos, names that aren't UTF-8, or files excluded in the project's configuration)`,
     );
   });

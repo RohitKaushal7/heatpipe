@@ -50,15 +50,18 @@ const seconds = (ms: number) => `${ms < 10_000 ? Math.round(ms / 100) / 10 : Mat
 
 export function decide(f: Facts, r: RouteConfig): Verdict {
   const here = (because: Because, why: string): Verdict => ({ where: "here", because, why });
-  if (f.input === "given") return here("input", "it was given something to read");
+  if (f.input === "given") return here("input", "its input comes from a file or a pipe");
   if (!f.variables)
-    return here("variable", "this shell hasn't read heatpipe's hook, which tells what is set for a command");
+    return here(
+      "variable",
+      "this shell hasn't loaded heatpipe's hook, so heatpipe can't tell which variables were set for the command",
+    );
   if (f.variables.length > 0) {
     const one = f.variables.length === 1;
     const names = f.variables.join(", ").replace(/, ([^,]*)$/, " and $1");
     return here(
       "variable",
-      `${names} ${one ? "is" : "are"} set for it, and env in the project's configuration doesn't name ${one ? "it" : "them"}`,
+      `${names} ${one ? "is" : "are"} set, but ${one ? "isn't" : "aren't"} listed under env in the project's configuration`,
     );
   }
   if (f.named.refused) return here("file", f.named.refused);
@@ -67,14 +70,14 @@ export function decide(f: Facts, r: RouteConfig): Verdict {
   if (f.steady !== null && f.steady < r.alwaysHereUnder)
     return here(
       "quick",
-      `it takes ${seconds(f.steady)}, and what takes less than ${seconds(r.alwaysHereUnder)} stays here`,
+      `it only takes ${seconds(f.steady)}, and commands under ${seconds(r.alwaysHereUnder)} run locally`,
     );
   const { guess } = f;
   const why = !guess
-    ? "it was never run before"
+    ? "it has never run before"
     : guess.of === "same"
       ? `it took ${seconds(guess.ms)} last time`
-      : `commands like it take about ${seconds(guess.ms)}`;
+      : `similar commands take about ${seconds(guess.ms)}`;
   // (as long as nobody knows, it may take minutes, unless the project says that nothing is to wait. Films by hand are mostly short)
   const isShort = guess ? guess.ms < r.hereUnder : f.isRender || r.hereUnder >= NEVER;
   return { where: "there", patience: isShort ? 0 : PATIENCE, why };

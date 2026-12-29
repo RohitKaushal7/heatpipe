@@ -9,7 +9,7 @@ export function suggestSize(sizes: Size[], region: string): Size {
   const all = sizes.filter((s) => s.regions.includes(region) && s.cpus <= 16);
   const best = offered(sizes, region).filter((s) => s.cpus <= 16);
   const found = best.at(-1) ?? all.sort((a, b) => a.cpus - b.cpus || b.price - a.price).at(-1);
-  if (!found) throw new Error(`This account can have no machine in ${region}.`);
+  if (!found) throw new Error(`This account can't have a machine in ${region}.`);
   return found;
 }
 

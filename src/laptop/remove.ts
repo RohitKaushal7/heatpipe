@@ -63,7 +63,7 @@ export async function removeMachine(
   o: { why: string; trustRecentMatch?: boolean; answers?: boolean },
 ): Promise<Removed> {
   const e = d.db.machine(name);
-  if (!e) throw new Error(`${name} isn't in heatpipe's record, so it isn't touched`);
+  if (!e) throw new Error(`${name} isn't in heatpipe's record, so heatpipe won't delete it`);
   if (o.trustRecentMatch) {
     const recent = e.matchedAt !== null && Math.abs(d.clock.now() - e.matchedAt) < RECENT;
     if (!e.id || !recent) return "unreachable";
@@ -126,7 +126,7 @@ function dropIfGone(e: MachineEntry, d: Tools, why: string): Removed {
 
 export async function removeImage(name: string, d: Tools): Promise<"gone" | "mismatch" | "unreachable" | "refused"> {
   const e = d.db.images().find((i) => i.name === name);
-  if (!e) throw new Error(`${name} isn't in heatpipe's record, so it isn't touched`);
+  if (!e) throw new Error(`${name} isn't in heatpipe's record, so heatpipe won't delete it`);
   try {
     const there = (await d.cloud.images()).find((i) => (e.id ? i.id === e.id : i.name === e.name));
     if (there && there.name !== e.name) return "mismatch";

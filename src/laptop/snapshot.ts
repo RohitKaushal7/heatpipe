@@ -94,7 +94,7 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
   const around = await findRepo(real);
   const repo = o.plain ? null : around;
   if (repo && repo.format !== "sha1")
-    throw new UnsupportedRepoError(`This repo uses ${repo.format} hashes, which heatpipe can't carry yet.`);
+    throw new UnsupportedRepoError(`This repo uses ${repo.format} hashes, which heatpipe doesn't support yet.`);
   const root = repo?.root ?? real;
   const key = new Bun.CryptoHasher("sha256")
     .update(repo ? root : `${root}\0plain`)
@@ -392,14 +392,14 @@ async function refuseUnsupported(ctx: GitCtx, root: string, repo: Repo | null): 
   for (const line of await gitList(ctx, ["ls-files", "-s", "-z"])) {
     const file = line.slice(line.indexOf("\t") + 1);
     if (line.startsWith("160000"))
-      throw new UnsupportedRepoError(`${file} is a submodule. heatpipe can't carry those yet.`);
+      throw new UnsupportedRepoError(`${file} is a submodule. heatpipe doesn't support those yet.`);
     if (file === ".gitattributes" || file.endsWith("/.gitattributes")) attributes.push(path.join(root, file));
   }
   for (const file of attributes) {
     const found = (await readText(file)).match(/^[^#\n]*\s((?:filter|working-tree-encoding)=\S+|ident)(?=\s|$)/m);
     if (found)
       throw new UnsupportedRepoError(
-        `${path.relative(root, file)} sets ${found[1]}: git on the machine would see those files as changed, so heatpipe can't carry them yet.`,
+        `${path.relative(root, file)} sets ${found[1]}: git on the machine would show those files as changed, so heatpipe doesn't support this yet.`,
       );
   }
 }

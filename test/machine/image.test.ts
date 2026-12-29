@@ -56,7 +56,7 @@ test.concurrent("the next machine has the base and what the warm-up left, and no
   const [two] = s.names();
   expect(two).not.toBe(one);
   expect(second.stdout).toBe(`${first.stdout.split("\n")[0]}\nfrom main\nw\n`);
-  expect(second.stderr).not.toContain("building");
+  expect(second.stderr).not.toContain("preparing packages");
   expect(second.stderr).not.toContain("minutes");
   // (a run that is going on now has written these words itself, so only what was there before counts)
   const found = await host.sh(

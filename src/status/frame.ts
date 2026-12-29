@@ -80,7 +80,7 @@ export function drawFoot(s: Sheet, v: View, keys: [key: string, what: string][],
   const wide = s.width - 2 * EDGE;
   if (v.asking) {
     const answer = v.asking.what === "stop" ? "y stops it" : "y deletes it";
-    const rest = "any other key goes back";
+    const rest = "any other key cancels";
     const text = cut(clean(v.asking.text), wide - answer.length - 2);
     s.text(text, EDGE, y, C.ink, { bold: true });
     s.text(answer, EDGE + widthOf(text) + 2, y, C.bad);

@@ -98,7 +98,7 @@ const turns = new Map<string, Promise<unknown>>();
 export async function buildBase(...args: Parameters<typeof build>): Promise<BaseInfo> {
   const [p, , , , log] = args;
   const before = turns.get(p.key);
-  if (before) log("a base of this project is already being built, so this waits for it");
+  if (before) log("this project's packages and caches are already being prepared. Waiting for that to finish");
   const mine = (async () => {
     await before?.catch(() => {});
     return build(...args);
@@ -241,8 +241,7 @@ async function prepare(
   const strays = await gitList(ctx, ["ls-files", "-o", "--exclude-standard", "--directory", "-z"]);
   const ignored = await gitList(ctx, ["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"]);
   const named = strays.find((f) => packages.some((g) => g.match(f.replace(/\/$/, ""))));
-  if (named)
-    throw new Error(`git doesn't ignore ${named}, so it can't be one of the project's packages. Add it to .gitignore.`);
+  if (named) throw new Error(`packages lists ${named}, but git doesn't ignore it. Add it to .gitignore.`);
   for (const f of strays) await rm(path.join(root, f), { recursive: true, force: true });
   for (const f of ignored) await prune(root, f.replace(/\/$/, ""), packages);
   await git(ctx, ["read-tree", "--reset", "-u", req.tree]);

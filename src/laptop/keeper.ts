@@ -161,17 +161,17 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   function refuse(): void {
     if (trouble && entries().length > 0)
       throw new Error(
-        `No other machine is made, because the one there is can't be looked after: ${trouble}. ${NEW_TOKEN}`,
+        `heatpipe won't start another machine, because it can't manage the existing one: ${trouble}. ${NEW_TOKEN}`,
       );
     const stuck = entries().find((e) => e.refused);
     if (stuck)
       throw new Error(
-        `${stuck.name} can't be deleted: ${stuck.refused}. It is still billed. Delete it at ${page(stuck)}, or run heatpipe init for a new token. Until then no other machine is made.`,
+        `${stuck.name} can't be deleted: ${stuck.refused}. It still costs money. Delete it at ${page(stuck)}, or run heatpipe init for a new token. Until then, heatpipe won't start another machine.`,
       );
     const spent = d.db.spent(a.name, now());
     if (spent >= a.monthlyLimit)
       throw new Error(
-        `This month's limit of ${dollars(a.monthlyLimit)} for "${a.name}" is reached, so no machine is made. To go on, raise monthly_limit in heatpipe's config.toml.`,
+        `The monthly limit of ${dollars(a.monthlyLimit)} for "${a.name}" is reached, so heatpipe won't start a machine. To continue, raise monthly_limit in heatpipe's config.toml.`,
       );
   }
   function warn(say: (line: string) => void): void {
@@ -180,7 +180,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const spent = d.db.spent(a.name, now());
     if (spent < 0.8 * a.monthlyLimit) return;
     if (d.db.sayOnce(`limit ${a.name} ${new Date(now()).toDateString()}`))
-      say(`$${spent.toFixed(2)} of this month's ${dollars(a.monthlyLimit)} for "${a.name}" is spent`);
+      say(`you have spent $${spent.toFixed(2)} of the monthly limit of ${dollars(a.monthlyLimit)} for "${a.name}"`);
   }
 
   let keys: Promise<string[]> | null = null;
@@ -195,7 +195,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const from = (async () => {
       sizes ??= await d.cloud.sizes();
       const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
-      if (!size) throw new Error(`${d.cloud.title} has no machines of the size ${a.size} in ${a.region}.`);
+      if (!size) throw new Error(`${d.cloud.title} doesn't offer the machine size ${a.size} in ${a.region}.`);
       return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
     })();
     const done = from.then(async ({ size, id }) => {
@@ -213,7 +213,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     });
     const line = from.then(({ id, tooLarge }) => {
       if (id) return "starting a machine, which takes about 40 s";
-      const why = tooLarge ? `the saved image needs a larger disk than ${a.size} has, so this is ` : "";
+      const why = tooLarge ? `the saved image doesn't fit on the disk of ${a.size}, so heatpipe is ` : "";
       return `${why}starting a machine and setting it up, which takes about 3 minutes`;
     });
     return { done, line };
@@ -230,7 +230,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const late = () => now() - start > times().starting;
       const failed = () =>
         new NoAnswerError(
-          `The machine didn't answer within ${Math.round(times().starting / MINUTE)} minutes. It is deleted. Try again.`,
+          `The machine didn't answer within ${Math.round(times().starting / MINUTE)} minutes. It has been deleted. Try again.`,
         );
       const stillWanted = (): MachineEntry => {
         const e = d.db.machine(name);
@@ -238,8 +238,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         if (e && !byPerson) return e;
         throw new Error(
           byPerson || d.db.gone(name)?.why === "asked to"
-            ? "The machine was deleted before it was ready, by heatpipe down. Try again."
-            : "The machine went away before it was ready. Try again.",
+            ? "The machine was deleted with heatpipe down before it was ready. Try again."
+            : "The machine disappeared before it was ready. Try again.",
         );
       };
       try {
@@ -251,7 +251,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           if (seen === "off") throw new Error("The machine was switched off before it was ready. Try again.");
           // Asked for by a daemon that died before the cloud's answer: it may never have been made.
           if (seen === "absent" && now() - start >= times().unanswered)
-            throw new Error("The machine isn't there. Try again.");
+            throw new Error("The machine doesn't exist. Try again.");
           if (late()) throw failed();
           await d.clock.sleep(2000);
         }
@@ -344,7 +344,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         trouble = null;
       }
     }
-    if (cloud === "mismatch") return stuck(e, "its name or tag was changed in the cloud, so it isn't touched");
+    if (cloud === "mismatch") return stuck(e, "its name or tag was changed in the cloud, so heatpipe leaves it alone");
     // One that never got an id may still turn up, whatever became of the process that asked for it.
     if (cloud === "absent" && !e.id && e.state !== "maybe" && now() - e.madeAt >= times().unanswered)
       d.db.changeMachine(name, { state: "maybe" });
@@ -371,7 +371,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     if (cloud === "denied") return "the cloud no longer accepts heatpipe's token";
     // (asked now: what it said last may be from before it went)
     if (cloud === "absent" && r?.silentFor === 0 && (await r.ask()))
-      return "the cloud has no such machine, though it answers. Is the token another team's?";
+      return "the cloud says this machine doesn't exist, but the machine still answers. Is the token from a different team?";
     return null;
   }
   /** Nothing can be deleted then. So the person hears of it, and an idle machine is told to go off by itself: it goes on
@@ -403,7 +403,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     if (r?.use && why === "idle" && isWorthSaving(r.use.holds, d.db.images(a.name)) && (await save(e, r))) return;
     const how = await removeMachine(e.name, d, { why });
     if (how === "gone") forget(e.name);
-    else if (how === "mismatch") stuck(e, "its name or tag was changed in the cloud, so it isn't touched");
+    else if (how === "mismatch") stuck(e, "its name or tag was changed in the cloud, so heatpipe leaves it alone");
     else if (how === "refused") {
       stuck(d.db.machine(e.name)!, d.db.machine(e.name)!.refused!);
       await r?.off().catch(() => {}); // (then the watcher can delete it, with a token of its own)
@@ -433,7 +433,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       reached.delete(e.name);
       if (!(await isOff(e, 30_000))) {
         await d.cloud.off(e.id!);
-        if (!(await isOff(e, 60_000))) throw new Error("it doesn't switch off");
+        if (!(await isOff(e, 60_000))) throw new Error("it doesn't shut down");
       }
       sent = true;
       await d.cloud.save(e.id!, image);
@@ -470,7 +470,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const use = (await reached.get(name)?.ask()) ?? null;
     const inUse = (use ?? d.db.machine(name)?.heard)?.inUse;
     if (!inUse && !d.isWaitedFor(name) && d.db.openRuns(name).length === 0) return { use, busy: null };
-    return { use, busy: use ? `${name} is in use.` : `${name} doesn't answer at the moment, and was in use before.` };
+    return {
+      use,
+      busy: use ? `${name} is in use.` : `${name} doesn't answer at the moment, but it was in use before.`,
+    };
   }
 
   /** What the cloud listed last under this laptop's tag. */
@@ -608,15 +611,15 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         if (going)
           return {
             ok: true,
-            message: `${going.name} may exist: the cloud never answered when it was asked for. heatpipe deletes it if it turns up.`,
+            message: `${going.name} may or may not exist, because the cloud never confirmed that it was created. If it shows up, heatpipe will delete it.`,
           };
         const m = (await d.cloud.list(d.tag)).find((x) => x.name === o.name);
-        if (!m) return { ok: false, message: `There is no machine ${o.name} of this laptop's.` };
+        if (!m) return { ok: false, message: `This laptop has no machine named ${o.name}.` };
         if (!o.stray)
           return {
             ok: false,
             stray: true,
-            message: `${m.name} has this laptop's tag, but isn't in heatpipe's record.`,
+            message: `${m.name} has this laptop's tag, but it isn't in heatpipe's record.`,
           };
         const price = (await d.cloud.sizes()).find((s) => s.slug === m.size)?.price ?? 0;
         d.db.reviveMachine({
@@ -637,11 +640,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const messages = {
         gone: `${name} is deleted`,
         asked: `${name} is being deleted`,
-        unsure: `The cloud was asked to delete ${name}, but its answer was lost. heatpipe goes on until it is gone.`,
+        unsure: `heatpipe asked the cloud to delete ${name}, but got no answer. It will keep trying until the machine is gone.`,
         denied: `The cloud no longer accepts heatpipe's token, so nothing was deleted. ${NEW_TOKEN}`,
-        astray: `The cloud has no machine ${name}, though it answers. Is the token another team's? ${NEW_TOKEN}`,
-        mismatch: `${name} isn't what heatpipe made any more: its name or tag was changed. It isn't touched.`,
-        refused: `The cloud refuses to delete ${name}: ${d.db.machine(name)?.refused}`,
+        astray: `The cloud says that ${name} doesn't exist, but the machine still answers. Is the token from a different team? ${NEW_TOKEN}`,
+        mismatch: `The name or tag of ${name} was changed in the cloud, so heatpipe won't delete it.`,
+        refused: `The cloud refused to delete ${name}: ${d.db.machine(name)?.refused}`,
         unreachable: "The cloud can't be reached, so nothing was deleted.",
       };
       return { ok: how === "gone" || how === "asked" || how === "unsure", message: messages[how] };
@@ -664,7 +667,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         if (how !== "gone")
           return { ok: false, message: `The image ${i.name} couldn't be deleted (${how}). Try again.` };
       }
-      return { ok: true, message: "the next machine is made from plain Ubuntu, in about 3 minutes" };
+      return { ok: true, message: "the next machine will be created from plain Ubuntu, which takes about 3 minutes" };
     },
 
     /** `live`: for someone who goes on looking. The cloud is asked once a minute then, since it only takes so many questions. */
@@ -690,7 +693,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         const use = r?.use ?? null;
         const { name, size, madeAt, state, readyAt, cpus, memory } = e;
         let why: string = state;
-        if (state === "maybe") why = e.id ? GOING : "may exist: the cloud never answered";
+        if (state === "maybe") why = e.id ? GOING : "may exist, cloud didn't confirm";
         let goesAt: number | null = null;
         if (state === "up" && use) {
           if (sentAway.has(name)) why = GOING;
@@ -710,12 +713,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       });
       const needsYou = [
         ...(trouble && all.length > 0
-          ? [`${all.map((e) => e.name).join(", ")} can't be looked after: ${trouble}. ${NEW_TOKEN}`]
+          ? [`${all.map((e) => e.name).join(", ")} can't be managed: ${trouble}. ${NEW_TOKEN}`]
           : listed.isDenied
-            ? [`The cloud no longer accepts heatpipe's token, so no machine can be made or deleted. ${NEW_TOKEN}`]
+            ? [`The cloud no longer accepts heatpipe's token, so machines can't be created or deleted. ${NEW_TOKEN}`]
             : []),
         ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
-        ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. Delete it with: heatpipe down ${n}`),
+        ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. To delete it: heatpipe down ${n}`),
       ];
       const image = d.db.images(a.name).findLast((i) => i.state === "ready");
       return {

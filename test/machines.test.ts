@@ -153,12 +153,12 @@ test("the axis goes by what can be seen, and what the colours mean stands above 
 
 test("the details: what became of it, the most memory it used, and what ran on it, the newest first", () => {
   const says = (why: string) => draw([], { past: { ...EMPTY, machines: [gone({ why })] } }).s.toString();
-  expect(says("idle")).toContain("heatpipe-ghosts went when idle");
-  expect(says("asked to")).toContain("was deleted by hand");
-  expect(says("the laptop left")).toContain("went when the laptop left");
-  expect(says("the cloud doesn't know it any more")).toContain("isn't known to the cloud any more");
-  expect(says("off")).toContain("was found switched off");
-  expect(says("silent")).toContain("had stopped answering");
+  expect(says("idle")).toContain("heatpipe-ghosts deleted when idle");
+  expect(says("asked to")).toContain("deleted by hand");
+  expect(says("the laptop left")).toContain("deleted, laptop was away");
+  expect(says("the cloud doesn't know it any more")).toContain("no longer in the cloud");
+  expect(says("off")).toContain("found switched off");
+  expect(says("silent")).toContain("stopped answering");
   expect(says("no capacity in blr1")).toContain("no capacity in blr1");
 
   const { s, spots } = draw(FLEETS.one);
@@ -248,7 +248,7 @@ test("a long list goes along with the choice, down to the first machine there ev
 test("nothing yet: it says how there will be something", () => {
   for (const size of SIZES)
     expect(draw([], { size, past: EMPTY, status: { accounts: [] } }).s.toString()).toContain(
-      "No machine yet. The first heavy command makes one.",
+      "No machine yet. The first heavy command starts one.",
     );
 });
 
@@ -300,7 +300,7 @@ test("one that is being deleted says so, and isn't offered to be deleted again",
   for (const [state, why, words] of [
     ["up", "being deleted", "heatpipe-kvqmna is being deleted"],
     ["maybe", "being deleted", "heatpipe-kvqmna is being deleted"],
-    ["maybe", "may exist: the cloud never answered", "heatpipe-kvqmna may exist: the cloud never answered"],
+    ["maybe", "may exist, cloud didn't confirm", "heatpipe-kvqmna may exist, cloud didn't confirm"],
   ]) {
     const status = statusOf(FLEETS.one, NOW);
     Object.assign((status.accounts[0]! as { machines: object[] }).machines[0]!, { state, why });

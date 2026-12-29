@@ -29,7 +29,7 @@ const prompt = `<span class="d">~/code/${SHOP.name} $</span>`;
 const failed = `${prompt} <b>pnpm test</b>
  <span class="text-good">✓</span> src/cart.test.ts      <span class="d">14 tests</span>
  <span class="text-bad">✗</span> src/refunds.test.ts   <span class="d"> 1 of 9 failed</span>
-<span class="h">heatpipe: this ran on the machine. HEATPIPE=off in front of it runs it here.</span>
+<span class="h">heatpipe: this ran on the machine. To run it on your laptop, put HEATPIPE=off in front of it.</span>
 ${prompt} <b>HEATPIPE=off pnpm test</b>   <span class="d"># run this one locally</span>
 ${prompt} <b>heatpipe route off</b>       <span class="d"># run everything locally</span>`;
 ---

@@ -36,7 +36,7 @@ const STAND_INS = new Set([
 ]);
 /** What starts others, and finds them as a shell does: by the stand-ins. */
 const STARTS_OTHERS = /^(bash|sh|zsh|fish|make|just|xargs|watch)$/;
-const NO_RULE = `here: none of ${SHOP.name}'s rules is about it, or it is one that always stays here`;
+const NO_RULE = `on your laptop: no rule of ${SHOP.name} matches it, or it is a form that always runs locally, such as --watch`;
 const HERE = "Runs on your laptop";
 const THERE = "Runs on the machine";
 
@@ -102,7 +102,7 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   }
   const rule = `rule: ${match.rule}, in ${SHOP.config}`;
   if (set.includes("HEATPIPE=off"))
-    return end(false, "HEATPIPE=off skips all of this", ["here: HEATPIPE=off is set", rule]);
+    return end(false, "HEATPIPE=off skips all of this", ["on your laptop: HEATPIPE=off is set", rule]);
   const isAsTyped = plainForm(argv).join(" ") === argv.join(" ");
   pass(isAsTyped ? "Yes" : `Yes, it counts as ${match.rule}`);
 
@@ -111,9 +111,9 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   const secret = named.find((w) => w !== "" && looksSecret(w));
   const away = named.find((w) => /^(\.\.|~|)\/./.test(w) && !/^\/(tmp\/|dev\/null$)/.test(w));
   const refused = secret
-    ? `${secret} looks like a secret, and those stay on the laptop`
+    ? `${secret} looks like a secret, and heatpipe never sends those`
     : away
-      ? `${away} lies outside the project, in no folder that the account lists`
+      ? `${away} is outside the project, and the account doesn't list its folder`
       : null;
   const variables = set.map((w) => w.split("=")[0]!).filter(isAsked);
   const verdict = decide(
@@ -125,20 +125,21 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
     ROUTE,
   );
   const { why } = verdict;
-  if (verdict.where === "here" && verdict.because !== "quick") return end(false, `No: ${why}`, [`here: ${why}`, rule]);
+  if (verdict.where === "here" && verdict.because !== "quick")
+    return end(false, `No: ${why}`, [`on your laptop: ${why}`, rule]);
   pass("Yes, it only needs the project folder");
-  if (verdict.where === "here") return end(false, `No: ${why}`, [`here: ${why}`, rule]);
+  if (verdict.where === "here") return end(false, `No: ${why}`, [`on your laptop: ${why}`, rule]);
   pass(o.ms === null ? "Probably. It hasn't run before, so there is no time to go by" : `Yes, ${why}`);
   if (o.up) return end(true, "Yes, so it starts right away", ["on the machine: one is up", rule]);
   if (verdict.patience === 0)
     return end(
       false,
       "No, and this is too quick to wait for one. heatpipe boots one in the background for the next command",
-      [`here, while a machine starts: none is up, and ${why}`, rule],
+      [`on your laptop, while a machine starts: none is up, and ${why}`, rule],
     );
   const seconds = verdict.patience / 1000;
   return end(true, `No, so heatpipe boots one. If that takes more than ${seconds} s, the command runs on your laptop`, [
-    `on the machine, if one is ready within ${seconds} s, else here: none is up, and ${why}`,
+    `on the machine, if one is ready within ${seconds} s, otherwise on your laptop: none is up, and ${why}`,
     rule,
   ]);
 }

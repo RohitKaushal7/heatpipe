@@ -55,14 +55,14 @@ test.concurrent("two commands at once on a machine without a base: both hear of 
   expect([a.code, b.code, a.stdout]).toEqual([0, 0, b.stdout]);
   expect(a.stdout).toMatch(/^\d+\n$/);
   for (const r of [a, b])
-    expect(r.stderr).toMatch(/building a base of main at \w+, which is needed once[\s\S]*is ready/);
+    expect(r.stderr).toMatch(/preparing packages and caches for main at \w+\. This happens once[\s\S]*are ready/);
   expect(await bases(s)).toBe("1");
 }, 60_000);
 
 test.concurrent("a command that is killed while a base is built doesn't stop the build", async () => {
   const s = await start("sleep 2");
   const r = await s.l.start(s.dir, "true");
-  await r.until("building a base", "err");
+  await r.until("preparing packages", "err");
   await Bun.sleep(500);
   r.proc.kill("SIGKILL");
   expect(await until(async () => (await bases(s)) === "1")).toBe(true);
@@ -72,7 +72,7 @@ test.concurrent("a base that can't be built is no reason to wait, and the comman
   const s = await start("echo the registry is down; exit 3");
   const r = await s.l.heatpipe(s.dir, ["run", "--", "echo", "ran"]);
   // (its own install fails in the same way: what matters is that it was tried)
-  expect(r.stderr).toContain("so this runs without a base");
+  expect(r.stderr).toContain("so this runs without prepared packages and caches");
   const now = await impatient(s, 0);
   expect([now.got, now.lines]).toEqual(["a machine, without a base", []]);
 }, 60_000);

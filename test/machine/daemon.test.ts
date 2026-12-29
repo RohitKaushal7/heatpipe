@@ -132,7 +132,7 @@ test("one that says other things waits for the old one's run and says for which,
   await old.until("up");
   const first = l.daemon();
   const next = await l.start(dir, "echo new", { env: { HEATPIPE_VERSION: "2", HEATPIPE_SPEAKS: "99" } });
-  await next.until("waits for", "err");
+  await next.until("Waiting for it to finish", "err");
   expect(next.said.err).toContain("sleep 1.5");
   expect((await old.end()).stdout).toBe("up\nold done\n");
   expect(await next.end()).toMatchObject({ code: 0, stdout: "new\n" });
@@ -169,7 +169,7 @@ test("a runner of another version is replaced when nothing runs on it", async ()
   await again.until("up");
   const odd = await laptop({ config: byHand(m), env: { HEATPIPE_SPEAKS: "99" } });
   const waited = await odd.heatpipe(dir, ["run", "--", "echo", "odd"]);
-  expect([waited.stdout, waited.stderr]).toEqual(["odd\n", expect.stringContaining("This waits for it to end")]);
+  expect([waited.stdout, waited.stderr]).toEqual(["odd\n", expect.stringContaining("Waiting for it to finish")]);
   expect(await version()).toBe(before);
 }, 30_000);
 
@@ -188,7 +188,7 @@ test("a machine of one's own can't be deleted", async () => {
   await l.heatpipe(dir, ["run", "--", "true"]);
   const r = await l.heatpipe(dir, ["down", "--force"]);
   expect(r.code).toBe(125);
-  expect(r.stderr).toContain("is a machine of your own, so it stays");
+  expect(r.stderr).toContain("is your own machine, so there is nothing to delete");
   expect(await m.sh("echo here")).toBe("here");
 });
 

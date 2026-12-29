@@ -102,10 +102,12 @@ async function onHost(a: HandAccount, script: string, args: string[] = [], o: Hu
   const said = r.stderr.trim();
   if (signal.aborted)
     throw new AwayError(
-      `${a.host} can't be used: it, or Docker on it, didn't answer for ${Math.round(within / 1000)} s`,
+      `${a.host} can't be used, because it or its Docker didn't answer for ${Math.round(within / 1000)} s`,
     );
   if (r.code === 255)
-    throw new AwayError(`${a.host} can't be reached: ${said.split("\n").at(-1) || "ssh ended without a word"}`);
+    throw new AwayError(
+      `${a.host} can't be reached: ${said.split("\n").at(-1) || "ssh ended without an error message"}`,
+    );
   if (r.code !== 0)
     throw new BoxError(`${a.host}: ${said.split("\n").slice(-15).join("\n") || `exit ${r.code}`}`, r.code === FINAL);
   return Buffer.from(r.stdout).toString();
@@ -114,7 +116,7 @@ async function onHost(a: HandAccount, script: string, args: string[] = [], o: Hu
  * stopped says "no such file" of its socket. And what it warns of is no answer. */
 const ASK = `
 PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin" # (an SSH that isn't a person's login may have less)
-command -v docker >/dev/null || { echo "Docker isn't installed there" >&2; exit ${FINAL}; }
+command -v docker >/dev/null || { echo "Docker isn't installed on that machine" >&2; exit ${FINAL}; }
 ask() {
   if said=$(docker inspect --type container -f "$1" "$2" 2>/dev/null); then echo "$said"; return 0; fi
   why=$(docker inspect --type container -f x "$2" 2>&1 >/dev/null) || true
@@ -155,13 +157,13 @@ else echo "refused $(docker version -f x 2>&1 >/dev/null | tail -1)"; fi`,
   );
   const [system, arch] = [got.get("system") ?? "", got.get("arch") ?? ""];
   if (system !== "Linux")
-    throw new BoxError(`${a.host} runs ${system || "something"}, and heatpipe needs Linux there.`);
+    throw new BoxError(`${a.host} runs ${system || "an unknown system"}, but heatpipe needs Linux.`);
   if (arch !== "x86_64")
-    throw new BoxError(`${a.host} has an ${arch} processor, and heatpipe only works on x64 ones (x86_64).`);
+    throw new BoxError(`${a.host} has an ${arch} processor, but heatpipe only supports x64 (x86_64).`);
   const refused = got.get("refused");
   if (refused !== undefined)
     throw new BoxError(
-      `heatpipe needs Docker on ${a.host}, and a login there that may use it. "docker version" says: ${refused || "nothing"}`,
+      `heatpipe needs Docker on ${a.host}, and a login that is allowed to use it. "docker version" says: ${refused || "nothing"}`,
     );
   return {
     ...{ system, arch, name: got.get("name") ?? system, docker: got.get("docker") ?? "" },
@@ -199,7 +201,7 @@ said=$(ask '${INSPECT}' "$1") || exit $?
 echo "box $said"
 case $said in *"|box|true|"*) ;; *) exit 0 ;; esac
 own=$(ip -o addr show scope global 2>/dev/null | awk '{ print $4 }'); [ -n "$own" ] || own=$(hostname -I 2>/dev/null)
-[ -n "$own" ] || { echo "its network addresses can't be read, so commands there couldn't be kept from its own services" >&2; exit ${FINAL}; }
+[ -n "$own" ] || { echo "heatpipe can't read that machine's network addresses, so it couldn't block access to the machine's own services" >&2; exit ${FINAL}; }
 docker exec -i "$1" sh -s -- "$2" "$own" <<'INSIDE'
 umask 077
 lib=/usr/local/lib/heatpipe
@@ -230,7 +232,7 @@ if [ ! -f ${ADDRESSES} ] || [ "$new" != "$(cat ${ADDRESSES})" ]; then
   ${BOOTED}
     if ! systemctl restart heatpipe-firewall 2>/dev/null; then
       rm -f ${ADDRESSES} # (which keeps the runner from starting, and has the next look try again)
-      echo "the firewall in heatpipe's container doesn't load, so nothing runs there" >&2
+      echo "the firewall in heatpipe's container didn't load, so heatpipe doesn't run anything there" >&2
       exit 1
     fi
     [ ! -e /var/lib/heatpipe/runner.js ] || systemctl start heatpipe-runner
@@ -250,7 +252,7 @@ INSIDE`,
   const [id, label, running, memory, cpus] = said as [string, string, string, string, string];
   if (label !== "box")
     throw new BoxError(
-      `There is a container named ${boxName()} on ${a.host} that heatpipe didn't make, so heatpipe leaves it alone. Rename or remove it first.`,
+      `There is a container named ${boxName()} on ${a.host} that heatpipe didn't create, so heatpipe won't touch it. Rename or remove it first.`,
     );
   const to = /^0-(\d+)$/.exec(cpus)?.[1];
   return {
@@ -331,7 +333,7 @@ undo() { # (only what was made just now, by the id or in the moment it was made)
 trap 'undo' EXIT
 if docker volume inspect "$data" >/dev/null 2>&1; then
   [ "$(docker volume inspect -f '{{index .Labels "dev.heatpipe"}}' "$data" 2>/dev/null)" = box ] ||
-    { echo "there is a volume named $data that heatpipe didn't make" >&2; exit 1; }
+    { echo "there is a volume named $data that heatpipe didn't create" >&2; exit 1; }
 else docker volume create --label ${LABEL} "$data" >/dev/null; made=yes; fi
 id=$(docker create --name "$name" --hostname heatpipe --label ${LABEL} --stop-signal SIGRTMIN+3 --restart unless-stopped "$@" \\
   --memory "$memory" --memory-swap "$memory" --cpuset-cpus "$cpus" --pids-limit -1 \\
@@ -363,10 +365,13 @@ export async function useBox(
   },
 ): Promise<Box> {
   const { box, host } = await lookAtBox(a, key.public, { patience: o.patience });
-  if (!box) throw new BoxError(`heatpipe isn't on ${a.host}. A person can put it there: heatpipe init, in a terminal.`);
+  if (!box)
+    throw new BoxError(
+      `heatpipe isn't installed on ${a.host}. A person can install it by running heatpipe init in a terminal.`,
+    );
   if (!box.running)
     throw new BoxError(
-      `heatpipe's container on ${a.host} is stopped. To start it there: docker start ${boxName()}`,
+      `heatpipe's container on ${a.host} is stopped. To start it, run this on ${a.host}: docker start ${boxName()}`,
       false,
     );
   const limits = limitsOf(a, host, box);
@@ -400,7 +405,7 @@ export async function removeBox(a: HandAccount, id: string): Promise<void> {
     `set -e
 ${ASK}
 said=$(ask '{{.Id}} {{index .Config.Labels "dev.heatpipe"}}' "$1")
-[ -n "$said" ] || { echo "it isn't there any more" >&2; exit 3; }
+[ -n "$said" ] || { echo "it no longer exists" >&2; exit 3; }
 [ "$said" = "$1 box" ] || { echo "that container isn't heatpipe's" >&2; exit 1; }
 data=$(ask '{{range .Mounts}}{{if eq .Destination "/var/lib/heatpipe"}}{{.Name}}{{end}}{{end}}' "$1")
 image=$(ask '{{.Image}}' "$1")

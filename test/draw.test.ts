@@ -69,7 +69,7 @@ test("each screen is drawn, with its name open in the frame", () => {
   const account = { ...x.status!.accounts[0]!, idleMinutes: 20 } as Status["accounts"][number];
   const patient = { ...x, status: { ...x.status!, accounts: [account] } };
   expect(on("settings", patient).toString()).toMatch(/20 min +fits you/);
-  expect(on("history", patient).toString()).toContain("the 20 min a machine waits suit you");
+  expect(on("history", patient).toString()).toContain("an idle time of 20 min suits you");
 });
 
 test("every screen says when the daemon doesn't answer, and nothing on it looks like now until it does", () => {

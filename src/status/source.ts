@@ -45,17 +45,17 @@ export function askToStop(r: RunRow): { asked: boolean; text: string } {
   const where = whereIs(r.pid, r.pidStart);
   const name = `"${cut(clean(gist(r.command)), 40)}"`;
   const no = (text: string) => ({ asked: false, text });
-  if (where === "elsewhere") return no(`${name} was started in a sandbox, so it can only be stopped there.`);
-  if (where !== "running") return no(`The command that waited for ${name} isn't there any more.`);
+  if (where === "elsewhere") return no(`${name} was started in a sandbox, so you can only stop it from there.`);
+  if (where !== "running") return no(`The terminal that started ${name} no longer exists.`);
   process.kill(r.pid, "SIGTERM");
-  return { asked: true, text: `${name} is asked to stop.` };
+  return { asked: true, text: `${name} has been asked to stop.` };
 }
 export const stopCommand = (r: RunRow): string => askToStop(r).text;
 
 /** With whatever the system opens such a file with. */
 export async function openFile(file: string): Promise<string> {
   const program = Bun.which(process.platform === "darwin" ? "open" : "xdg-open", { PATH: process.env.PATH });
-  const failed = `Nothing here could open it: ${tilde(file)}`;
+  const failed = `Couldn't open ${tilde(file)}`;
   if (!program) return failed;
   // (in a session of its own, so that the window outlives this terminal)
   const proc = Bun.spawn([program, file], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
@@ -86,7 +86,7 @@ export function fromDaemon(): Source {
           if (got.t === "refused") throw new Error(got.message);
         }
       hangUp();
-      throw new Error("heatpipe's daemon ended");
+      throw new Error("heatpipe's daemon stopped");
     },
     past: (since) => db.past(since),
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),

@@ -103,7 +103,7 @@ test("close is agreed to only when nothing is in use, and then a new command is 
   await l.wire.send({ t: "done" });
   await Bun.sleep(100);
   expect(await d.close_()).toBe(true);
-  await expect(openProject(socket, newProject())).rejects.toThrow("closing");
+  await expect(openProject(socket, newProject())).rejects.toThrow("shutting down");
   const late = await openLink(socket);
   await late.wire.send({ t: "attach", id: "ffffff", from: 0 });
   expect((await hear(late, "unknown"))?.t).toBe("unknown"); // (asking after a run is still fine)

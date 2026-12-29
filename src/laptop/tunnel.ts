@@ -93,7 +93,9 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
   const signal = to.via ? AbortSignal.timeout(times().change) : undefined;
   const inTime = <T>(r: T): T => {
     if (!signal?.aborted) return r;
-    throw new Error(`${nameOf(to)} let heatpipe in, and then didn't answer for ${times().change / 1000} s`);
+    throw new Error(
+      `${nameOf(to)} accepted heatpipe's connection, but then didn't answer for ${times().change / 1000} s`,
+    );
   };
   const seen = inTime(await onMachine(to, look, undefined, undefined, signal));
   if (seen.code === NOT_SET_UP) throw new Error(`${nameOf(to)} isn't set up for heatpipe yet.`);
@@ -111,7 +113,7 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
     `for i in $(seq 100); do [ -S ${RUNNER_SOCKET} ] && exit 0; sleep 0.05; done; ` +
     "journalctl -u heatpipe-runner -n 5 -o cat >&2; exit 1";
   const r = inTime(await onMachine(to, put, runner, undefined, signal));
-  if (r.code !== 0) throw new Error(`The runner on ${nameOf(to)} didn't start: ${r.stderr.trim()}`);
+  if (r.code !== 0) throw new Error(`heatpipe's service on ${nameOf(to)} didn't start: ${r.stderr.trim()}`);
   return "installed";
 }
 /** Opens the one connection that all talk with a machine goes over. It makes the runner's socket appear at `socket`. */

@@ -163,11 +163,11 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     try {
       if ("open" in what) {
         const file = source.config();
-        return say(file ? await source.open(file) : "There is no config.toml any more.");
+        return say(file ? await source.open(file) : "config.toml no longer exists.");
       }
       if ("stop" in what) {
         const run = shown.status?.running.find((r) => r.id === what.stop);
-        return say(run ? source.stop(run) : "It is over already.");
+        return say(run ? source.stop(run) : "It has already finished.");
       }
       say(`${what.down} is being deleted …`, true);
       const got = await source.down(what.down, what.force);

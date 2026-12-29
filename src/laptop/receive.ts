@@ -79,13 +79,13 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     // (two commands at once both wrote it: here too, the last one would have won)
     if (!s || o.wrote?.isOurs(file, s)) return null;
     const was = await sentAs(file);
-    const changed = "changed here during the run";
+    const changed = "was changed on your laptop during the run";
     if (was)
       return was === blobId(s.isSymbolicLink() ? Buffer.from(await readlink(file)) : await readFile(file))
         ? null
         : changed;
     if (s.mtimeMs >= began) return changed;
-    return isAsked ? null : "is here and was never sent";
+    return isAsked ? null : "already exists on your laptop and was never sent";
   };
 
   const packages = (o.packages ?? []).map((g) => new Bun.Glob(g));
@@ -99,7 +99,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     if (names.some((p, n) => p === "node_modules" || packages.some((g) => g.match(names.slice(0, n + 1).join("/")))))
       return "belongs to a package";
     if (startsSomething(own) || (root === within[0] && starts.some((s) => isIn(own, s))))
-      return "can start something by itself";
+      return "can run code on its own";
     if (await sentAs(file)) return null;
     if (looksSecret(own)) return "looks like a secret";
     return (await isIgnored(file)) ? "git ignores" : null;
@@ -145,22 +145,24 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     };
     const top = isNamed(f.path) ? tops.find((a) => isIn(f.path, a)) : undefined;
     const root = top ?? within.find((w) => f.path.startsWith(`${w}/`));
-    if (!root || path.normalize(f.path) !== f.path || f.path.includes("\0")) return refuse("which you didn't ask for");
-    if (isGit(f.path)) refuse("but nothing goes into a .git");
+    if (!root || path.normalize(f.path) !== f.path || f.path.includes("\0")) return refuse("which wasn't requested");
+    if (isGit(f.path)) refuse("but heatpipe never writes to .git");
     const isAsked = top !== undefined || isBrought(f.path);
     await refuseLinks(root, f.path, refuse);
-    if ((await lstat(f.path).catch(() => null))?.isDirectory()) refuse("but there is a folder");
+    if ((await lstat(f.path).catch(() => null))?.isDirectory()) refuse("but there is a folder with that name");
     const why = isAsked ? null : await refusal(f.path, root);
     if (why) refuse(`which ${why}`);
     if (!top) unasked += f.bytes.length;
-    if (unasked > (o.maxBytes ?? Number.POSITIVE_INFINITY)) refuse("which is more than comes back unasked");
+    if (unasked > (o.maxBytes ?? Number.POSITIVE_INFINITY))
+      refuse("which is more than heatpipe copies back automatically");
 
     // Under a name that the machine doesn't know, and all of it through the handle that was opened first: by its name, a link
     // that it had put there would be followed.
     const part = parts.get(f.path);
     if (f.kind === "link" && (part || f.more)) return refuse("a link in several parts");
     const wrong = f.kind === "link" ? await wrongLink(f) : null;
-    if (wrong) throw new RefusedError(`the machine sent ${f.path}, a link to ${wrong}, so it isn't here`, true);
+    if (wrong)
+      throw new RefusedError(`the machine sent ${f.path}, a link to ${wrong}, so heatpipe didn't copy it`, true);
     await mkdir(path.dirname(f.path), { recursive: true });
     const file = part?.file ?? path.join(path.dirname(f.path), `.heatpipe-${crypto.randomUUID().slice(0, 8)}`);
     if (f.kind === "link") {
@@ -179,7 +181,8 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
       await rename(file, as);
       parts.delete(f.path);
       came.push(f.path);
-      if (kept) notes.push(`${f.path} ${kept}, so it was kept. The run's version is ${path.basename(as)}.`);
+      if (kept)
+        notes.push(`${f.path} ${kept}, so your version was kept. The one from the run is ${path.basename(as)}.`);
       else o.wrote?.add(f.path, await lstat(f.path));
     } catch (e) {
       await rm(file, { force: true }).catch(() => {});

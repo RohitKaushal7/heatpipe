@@ -348,10 +348,10 @@ const REASONS: Record<string, [one: string, several: string]> = {
   late: ["had no machine ready", "had no machine ready"],
   "no-machine": ["had no machine ready", "had no machine ready"],
   file: ["needed an ignored file", "needed an ignored file"],
-  variable: ["had a variable of its own", "had a variable of their own"],
+  variable: ["set a variable that isn't listed", "set variables that aren't listed"],
   ffmpeg: ["needed the same ffmpeg", "needed the same ffmpeg"],
   input: ["was given input", "were given input"],
-  font: ["drew text in a font of the laptop's", "drew text in fonts of the laptop's"],
+  font: ["used a font from the laptop", "used fonts from the laptop"],
 };
 const OTHER: [string, string] = ["for another reason", "for another reason"];
 
@@ -452,7 +452,7 @@ function idleTime(share: number, idle: Learned<number> | null): Sentence {
     advice?.is === "better"
       ? `${advice.value} min instead of ${now} would suit you better, see Settings`
       : advice?.is === "fits"
-        ? `the ${now} min a machine waits suit you`
+        ? `an idle time of ${now} min suits you`
         : "";
   return { lead: `${percent(share)} of the bill is idle time`, rest, weight: 0.3 + 0.5 * share };
 }

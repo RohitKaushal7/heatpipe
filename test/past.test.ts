@@ -233,7 +233,7 @@ test("it says what idle time costs, and leaves what would suit better to Setting
   const learned = (advice: Advice<number>): Learned<number> => ({ now: 10, options: [], days: 7, advice });
   for (const [advice, rest] of [
     [{ is: "better", value: 20, sure: "likely" }, "20 min instead of 10 would suit you better, see Settings"],
-    [{ is: "fits", from: 7, to: 15 }, "the 10 min a machine waits suit you"],
+    [{ is: "fits", from: 7, to: 15 }, "an idle time of 10 min suits you"],
     [{ is: "learning", days: 3 }, ""],
   ] as [Advice<number>, string][])
     expect(sentences(p, NOW, 7, learned(advice)).find((x) => x.lead === lead)!.rest).toBe(rest);
@@ -352,7 +352,7 @@ test("how much of the heavy work left the laptop is counted in time, and what no
     NOW,
     7,
   )!;
-  expect(odd.reasons).toEqual([["had a variable of its own", 1], ["needed the same ffmpeg", 1], ["was given input", 1]]); // biome-ignore format: a table
+  expect(odd.reasons).toEqual([["set a variable that isn't listed", 1], ["needed the same ffmpeg", 1], ["was given input", 1]]); // biome-ignore format: a table
   expect(odd.share).toBe(0);
 });
 

@@ -41,11 +41,12 @@ type Plan = {
 async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | string> {
   const p = await resolveProject(cwd, configDir());
   const { route } = p.project;
-  if (!route) return `${p.project.name} has no [route] in its configuration`;
+  if (!route) return `${p.project.name} has no [route] section in its configuration`;
   const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const script = await scriptsAt(cwd, p.root);
   const match = matchRule(argv, route, { cwd: path.relative(p.root, cwd), isTerminal, script });
-  if (!match) return `none of ${p.project.name}'s rules is about it, or it is one that always stays here`;
+  if (!match)
+    return `no rule of ${p.project.name} matches it, or it is a form that always runs locally, such as --watch`;
   const db = openDb(stateRoot());
   const plain = plainForm(argv);
   const isFfmpeg = plain[0] === "ffmpeg";
@@ -116,7 +117,7 @@ const SLACK = 3000;
  * machine, it runs here. */
 export async function caughtCommand(argv: string[]): Promise<number> {
   const plan = await planFor(argv).catch((e: Error) => {
-    if (!(e instanceof NoAccountError)) say(`heatpipe: ${e.message}\nheatpipe: so this runs here`);
+    if (!(e instanceof NoAccountError)) say(`heatpipe: ${e.message}\nheatpipe: running it on your laptop instead`);
     return null;
   });
   if (!plan || typeof plan === "string") return runHere(argv);
@@ -126,9 +127,9 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     const isLate = because === "late" || because === "no-machine";
     const day = new Date().toDateString();
     const isNew = () => quietly(() => db.sayOnce(`here ${p.key} ${because} ${reason} ${day}`)) ?? true;
-    if (isLate) say(`heatpipe: ${reason}, so this runs here`);
+    if (isLate) say(`heatpipe: ${reason}, so this runs on your laptop`);
     else if (!["short", "quick", "input"].includes(because) && isNew())
-      say(`heatpipe: ${reason}, so this runs here (said once a day)`);
+      say(`heatpipe: ${reason}, so this runs on your laptop (shown once a day)`);
     const at = Date.now();
     const code = await runHere(argv, { low: isLate });
     const command = asTyped(argv);
@@ -178,7 +179,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     const code = await Promise.race([job, tooLong()]);
     await tellIgnored(p, await ignored);
     if (code !== 0 && code !== 130 && code !== 143)
-      say("heatpipe: this ran on the machine. HEATPIPE=off in front of it runs it here.");
+      say("heatpipe: this ran on the machine. To run it on your laptop, put HEATPIPE=off in front of it.");
     return code;
   } catch (e) {
     // With `ran`, or without a word from the machine, the command may have done something there already.
@@ -195,13 +196,13 @@ export async function caughtCommand(argv: string[]): Promise<number> {
   }
 }
 const tooLarge = (e: LargePackError, route: RouteConfig) =>
-  `it needs ${Math.ceil(e.bytes / 1e6)} MB that the machine lacks, most of it ${e.largest[0]?.path}, and max_send is ${route.maxSend / 1e6} MB`;
+  `it needs ${Math.ceil(e.bytes / 1e6)} MB that the machine doesn't have, mostly ${e.largest[0]?.path}, and max_send is ${route.maxSend / 1e6} MB`;
 
 /** A test may read a file that git ignores without naming it. Those that weren't there are said once. */
 const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
   nameOnce(`${p.key}.ignored`, files, (some) =>
     say(
-      `heatpipe: git ignores ${some}, so commands on the machine don't have that. What they need goes in needs under [route] in ${p.project.file}`,
+      `heatpipe: git ignores ${some}, so the machine doesn't have it. If a command needs it, list it under needs in the [route] section of ${p.project.file}`,
     ),
   );
 
@@ -240,23 +241,23 @@ export async function whyCommand(args: string[]): Promise<number> {
   if (typeof plan !== "string") await refresh(undefined, { carried: carriedBy(plan.p) });
   const tell = (line: string) => void process.stdout.write(`${line}\n`);
   if (typeof plan === "string") {
-    tell(`here: ${plan}`);
+    tell(`on your laptop: ${plan}`);
     return 0;
   }
   const { p, match, verdict, db } = plan;
   const ready = await whoIsReady(p, db);
   const may = mayGoTo(p).map((a) => a.name);
   const before = may.slice(0, may.indexOf(ready ?? "")).map((n) => `"${n}"`);
-  const not = before.length > 0 ? `. ${before.join(" and ")} would come first, but isn't` : "";
-  if (await isOff()) tell("here: routing is switched off (heatpipe route on)");
-  else if (process.env.HEATPIPE === "off") tell("here: HEATPIPE=off is set");
-  else if (verdict.where === "here") tell(`here: ${verdict.why}`);
+  const not = before.length > 0 ? `. ${before.join(" and ")} would be tried first, but isn't up` : "";
+  if (await isOff()) tell("on your laptop: routing is off. Turn it on with heatpipe route on");
+  else if (process.env.HEATPIPE === "off") tell("on your laptop: HEATPIPE=off is set");
+  else if (verdict.where === "here") tell(`on your laptop: ${verdict.why}`);
   else if (ready !== null)
     tell(may.length > 1 ? `on the machine of "${ready}", which is up${not}` : "on the machine: one is up");
-  else if (verdict.patience === 0) tell(`here, while a machine starts: none is up, and ${verdict.why}`);
+  else if (verdict.patience === 0) tell(`on your laptop, while a machine starts: none is up, and ${verdict.why}`);
   else
     tell(
-      `on the machine, if one is ready within ${verdict.patience / 1000} s, else here: none is up, and ${verdict.why}`,
+      `on the machine, if one is ready within ${verdict.patience / 1000} s, otherwise on your laptop: none is up, and ${verdict.why}`,
     );
   tell(`rule: ${match.rule}, in ${p.project.file}`);
   return 0;
@@ -268,12 +269,12 @@ export async function routeCommand(args: string[]): Promise<number> {
   if ((what !== "on" && what !== "off") || more) throw new UsageError("heatpipe route on|off");
   if (what === "off") {
     await turn(false);
-    say("heatpipe: every command runs here from now on. heatpipe route on switches it on again.");
+    say("heatpipe: routing is off. Every command runs on your laptop until you run heatpipe route on.");
     return 0;
   }
   const p = await resolveProject(process.cwd(), configDir()).catch(() => null);
   await switchOn(p);
-  say("heatpipe: commands that a project calls heavy go to the machine by themselves.");
+  say("heatpipe: routing is on. Commands on a project's list go to the machine automatically.");
   const asker = openAsker();
   await offerHooks(asker);
   asker?.close();
@@ -288,17 +289,17 @@ export async function switchOn(p: Resolved | null): Promise<void> {
 export async function offerHooks(asker: Asker | null, line: (text: string) => void = (t) => say(t)): Promise<void> {
   const missing = (await hookPlaces()).filter((h) => !h.isThere);
   for (const h of missing) {
-    line(`   For ${h.what}, this goes in ${tilde(h.file)}:`);
+    line(`   For ${h.what}, heatpipe adds this to ${tilde(h.file)}:`);
     line(`      ${h.shown}`);
     if (!asker) continue;
-    if (!(await asker.yes("   Add it?"))) line("   Not added. heatpipe route on asks again.");
+    if (!(await asker.yes("   Add it?"))) line("   Not added. Run heatpipe route on to be asked again.");
     else
       await h.add().then(
         () => line("   ✓ added"),
         (e: Error) => line(`   ${e.message}`),
       );
   }
-  if (missing.length > 0 && !asker) line("   heatpipe route on in a terminal adds them.");
+  if (missing.length > 0 && !asker) line("   To add them, run heatpipe route on in a terminal.");
   if (missing.length > 0 && asker)
-    line("   Shells and agents that are open already go on as before. New ones have it.");
+    line("   Shells and agents that are already open don't change. New ones will use it.");
 }

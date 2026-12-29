@@ -17,63 +17,63 @@ import { runDaemon } from "./laptop/daemon.ts";
 import { leave } from "./laptop/here.ts";
 import { refresh } from "./laptop/stand-ins.ts";
 
-const HELP = `heatpipe runs a command on another machine, in an exact copy of the folder you're in.
+const HELP = `heatpipe runs a command on another machine, in an exact copy of your current folder.
 
   heatpipe init [--host NAME]
-      set up a cloud account or a Linux machine of your own, and this project, and prove it with one of its own commands.
-      NAME is your machine's in ~/.ssh/config
+      set up a cloud account or your own Linux machine, set up this project, and test it with one of its commands.
+      NAME is your machine's name in ~/.ssh/config
 
   heatpipe run [options] -- <command...>
-      --with PATH      send another folder too; it is at the same path there (can be repeated)
-      --out PATH       bring this file or folder back afterwards (can be repeated)
+      --with PATH      also send this folder; it has the same path on the machine (can be repeated)
+      --out PATH       copy this file or folder back afterwards (can be repeated)
       --cpus N         give the command N CPUs
-      --raw            leave the machine's own paths in the output
-      --allow-large    send more than 50 MB
-      --timing         say where the time went
-      --keep           if it fails, hold its folder on the machine for an hour, for heatpipe shell --run
-      --max TIME       let it take this long, as 12h or 90m (6 hours, unless the account says otherwise)
+      --raw            don't replace the machine's own paths in the output
+      --allow-large    allow sending more than 50 MB
+      --timing         show where the time went
+      --keep           if the command fails, keep its folder on the machine for an hour. Open it with heatpipe shell --run
+      --max TIME       longest time the command may take, such as 12h or 90m (default: 6 hours, or what the account says)
 
   heatpipe shell [--with PATH] [--out PATH] [--cpus N]
-      a terminal on the machine, in an exact copy of the folder you're in. It closes after ten quiet minutes
+      open a terminal on the machine, in an exact copy of your current folder. It closes after ten minutes without activity
   heatpipe shell --run RUN
-      the same in the folder that a failed run with --keep left
+      open a terminal in the folder of a failed run that was started with --keep
 
   heatpipe route on|off
-      have the commands that a project calls heavy go to the machine by themselves, or no longer. HEATPIPE=off in front of
-      one runs it here
+      turn routing on or off. With routing on, the commands on a project's list go to the machine automatically.
+      To run one of them on your laptop, put HEATPIPE=off in front of it
   heatpipe why -- <command...>
-      where that command would run, and because of what
+      show where a command would run, and why
 
   heatpipe status [--json]
-      a live page: what runs where, each machine there was, and what the last 30 days say; q leaves it.
-      In a pipe, a short text: the machine, what runs, what this month has cost, and anything that needs you
+      open a live page with running commands, your machines and the last 30 days. Press q to quit.
+      In a pipe it prints a short text: the machine, what is running, this month's cost, and what needs your attention
 
   heatpipe status --follow
-      for a program that shows it: all of it in one line of JSON, and another whenever something has changed
+      for other programs: print everything as one line of JSON, and a new line whenever something changes
 
   heatpipe stop RUN
-      stop a command, as Ctrl-C where it was started
+      stop a command, like pressing Ctrl-C where it was started
 
   heatpipe down [--force] [MACHINE]
       delete the machine now
 
   heatpipe remove [--force] ACCOUNT
-      take heatpipe off a machine of your own again
+      remove heatpipe from your own machine
 
   heatpipe allow [ACCOUNT]
-      let this one repo, whose owner no account lists, run in an account you have
+      allow this one repo to run in one of your accounts, although no account lists its owner
 
   heatpipe watcher on|off [ACCOUNT]
-      a small program on your own Cloudflare that deletes a machine this laptop left behind, also while it stays off.
-      It looks every 30 minutes. "on" once more brings it up to date
+      set up or remove a small program in your own Cloudflare account that deletes machines your laptop left behind,
+      even while the laptop is off. It checks every 30 minutes. Run "on" again to update it
 
   heatpipe base build
-      pack the project's main branch, packages and caches on the machine
+      prepare the project's main branch, packages and caches on the machine
 
   heatpipe image rebuild [ACCOUNT]
-      have the next machine made from plain Ubuntu instead of the saved image
+      create the next machine from plain Ubuntu instead of the saved image
 
-The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
+The exit code is the command's own, or 125 if heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;

@@ -27,7 +27,7 @@ export class RunnerError extends Error {
 /** Enough to pick up a run, which needs nothing but its name. */
 export async function openLink(socket: string): Promise<Link> {
   const wire = await connectWire<ToLaptop, ToMachine>(socket).catch((e) => {
-    throw new LinkLostError(`no connection to the machine (${(e as Error).message})`);
+    throw new LinkLostError(`lost the connection to the machine (${(e as Error).message})`);
   });
   return { wire, frames: wire.frames(), close: () => wire.close() };
 }

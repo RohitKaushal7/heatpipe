@@ -23,14 +23,14 @@ test("a render needs the laptop's ffmpeg on the machine, and is told what to set
   expect(await wrong("9.1")).toBeNull();
   expect(await wrong("9.10.0")).toContain("ffmpeg 9.10");
   expect(await wrong("6.1.1")).toBe(
-    'the machine has ffmpeg 6.1 and this laptop 9.1 (ffmpeg = "9.1" under [tools] in app.toml makes them the same)',
+    'the machine has ffmpeg 6.1, but this laptop has 9.1 (to use the same version, set ffmpeg = "9.1" under [tools] in app.toml)',
   );
-  expect(await wrong(undefined)).toContain("app.toml doesn't say which ffmpeg the machine has");
+  expect(await wrong(undefined)).toContain("app.toml doesn't say which ffmpeg version the machine should have");
   expect(await wrong("latest")).toContain("doesn't say which");
   expect(await wrong(undefined, null)).toBeNull(); // (there is none here that it could differ from)
   const odd = await tempDir({ ffmpeg: "#!/bin/sh\necho 'ffmpeg version N-118234-gabc Copyright'\n" });
   await executable(path.join(odd, "ffmpeg"));
-  expect(await wrong("9.1.0", path.join(odd, "ffmpeg"))).toContain("doesn't say its version");
+  expect(await wrong("9.1.0", path.join(odd, "ffmpeg"))).toContain("doesn't report its version");
 });
 
 test("the time zone and the language that a command has here", () => {

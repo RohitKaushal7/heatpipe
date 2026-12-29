@@ -108,7 +108,7 @@ test("--with sends another folder of the same account, and refuses one of nobody
   const private_ = await tempDir({ "diary.txt": "x\n" });
   const r = await heatpipe(dir, ["run", "--with", private_, "--", "echo", "ran"]);
   expect([r.code, r.stdout]).toEqual([125, ""]);
-  expect(r.stderr).toContain("No account may run");
+  expect(r.stderr).toContain("No account lists");
 });
 
 test("files that were left out are named once", async () => {
@@ -176,7 +176,7 @@ test("--timing says where the time went, on one line of stderr", async () => {
 test("mistakes in how it's called are explained, with exit code 125", async () => {
   for (const [args, want] of [
     [[], "heatpipe run"],
-    [["run"], "What should it run?"],
+    [["run"], "No command given"],
     [["run", "--nope", "--", "x"], "--nope"],
     [["run", "--cpus", "many", "--", "x"], "--cpus"],
   ] as const) {
@@ -339,8 +339,8 @@ test("a longer loss is said once, and so is the return", async () => {
   await u.back();
   const { stdout, stderr, code } = await r.end();
   expect([code, stdout]).toEqual([0, "up\ndone\n"]);
-  expect(stderr.match(/connection to the machine is gone/g)?.length).toBe(1);
-  expect(stderr.match(/connected again/g)?.length).toBe(1);
+  expect(stderr.match(/lost the connection to the machine/g)?.length).toBe(1);
+  expect(stderr.match(/heatpipe: reconnected/g)?.length).toBe(1);
 });
 
 test("when it stays away for longer than the machine waits, the command ends with 125 and says why", async () => {
@@ -351,7 +351,7 @@ test("when it stays away for longer than the machine waits, the command ends wit
   const { stderr, code } = await r.end();
   expect(code).toBe(125);
   expect(stderr).toContain(
-    "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
+    "Your laptop was away for more than an hour, so the machine and the result are gone. Run the command again.",
   );
 });
 

@@ -110,7 +110,7 @@ test("a copy that can't be made right never starts the command, and the differen
   try {
     const run = go(newProject(), dir, ["sh", "-c", "echo x > /w/app/ran; echo ran"], { out: [`${dir}/ran`] });
     const e = await run.catch((e) => e);
-    expect(e.message).toContain("isn't what's on your laptop");
+    expect(e.message).toContain("doesn't match your laptop");
     expect(e.message).toContain("stray.txt");
   } finally {
     await m.sh("rm /var/lib/heatpipe/empty/stray.txt");
@@ -251,7 +251,7 @@ test("changed packages are installed first, for this run only", async () => {
   await write(p.dir, { "lock.yaml": "2\n" });
   const r = await go(p.project, p.dir, ["cat", "node_modules/installed"], { spec: SPEC, depsKey: "another" });
   expect(r.stdout).toBe("2\n");
-  expect(r.log).toEqual(["the packages differ from the base's, so they are installed first"]); // (not the install's own chatter)
+  expect(r.log).toEqual(["the project's packages have changed, so heatpipe installs them first"]); // (not the install's own chatter)
   const e = await go(p.project, p.dir, ["echo", "ran"], {
     spec: { ...SPEC, install: "echo broken; exit 4" },
     depsKey: "another",

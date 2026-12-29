@@ -57,7 +57,7 @@ export async function refuseHidden(
     const [file] = await gitList(ctx, ["ls-tree", "-r", "-z", "--name-only", tree, ...(rel ? ["--", rel] : [])]);
     if (file)
       throw new Error(
-        `kept = "${kept}" would hide ${file}, which is a file of the project: the command wouldn't see yours. Name a folder that holds only a cache.`,
+        `kept = "${kept}" would hide ${file}, which is part of the project, so the command wouldn't see it. Use a folder that only contains a cache.`,
       );
   }
 }
@@ -105,9 +105,9 @@ export async function buildBaseOn(
 }
 
 export const aboutBase = (p: Resolved, want: MainBase) =>
-  `building a base of ${p.project.branch} at ${want.commit.slice(0, 9)}`;
+  `preparing packages and caches for ${p.project.branch} at ${want.commit.slice(0, 9)}`;
 export const readyBase = (info: BaseInfo, ms: number) =>
-  `base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${(ms / 1000).toFixed(1)} s`;
+  `packages and caches are ready (base ${info.id}, ${Math.ceil(info.bytes / 1e6)} MB), after ${(ms / 1000).toFixed(1)} s`;
 
 /** GitHub's short-lived link to a commit's files. With it the machine needs no login, and the laptop sends nothing. */
 export async function archiveLink(origin: string | null, commit: string): Promise<string | undefined> {
@@ -135,7 +135,7 @@ export async function requestBase(
   const answer = async (): Promise<BaseInfo | string> => {
     for (;;) {
       const next = await c.frames.next();
-      if (next.done) throw new LinkLostError("the machine went away while building the base");
+      if (next.done) throw new LinkLostError("the machine disappeared while the base was being built");
       const { msg } = next.value;
       if (msg.t === "log") log(msg.line);
       else if (msg.t === "base") return msg.info;

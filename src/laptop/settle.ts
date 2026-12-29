@@ -49,7 +49,7 @@ echo ${setupVersion} > ${mark}
 `;
   const r = await onMachine(to, "sh -s", script, undefined, to.via ? giveUp : undefined);
   if (giveUp.aborted)
-    throw new Error(`Setting heatpipe up on ${to.called ?? "the machine"} took too long, so it was given up.`);
+    throw new Error(`Setting heatpipe up on ${to.called ?? "the machine"} took too long, so heatpipe stopped trying.`);
   if (r.code !== 0) {
     const said = `${Buffer.from(r.stdout)}${r.stderr}`.trim().split("\n").slice(-15).join("\n");
     throw new Error(`${to.called ?? "The new machine"} couldn't be set up:\n${said}`);

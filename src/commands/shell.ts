@@ -14,18 +14,20 @@ export async function shellCommand(args: string[]): Promise<number> {
   const id = at === -1 ? null : (args[at + 1] ?? raise("--run needs the name of a run"));
   if (id !== null && args.length > 2) raise("heatpipe shell --run RUN takes no other options");
   const o = id === null ? parseRun(args, "shell") : null;
-  if (o && o.command.length > 0) raise("heatpipe shell takes no command. For one, use: heatpipe run -- <command...>");
-  if (!hasTerminal()) raise("heatpipe shell needs a terminal. For a single command use: heatpipe run -- <command...>");
+  if (o && o.command.length > 0)
+    raise("heatpipe shell doesn't take a command. To run one, use: heatpipe run -- <command...>");
+  if (!hasTerminal())
+    raise("heatpipe shell needs a terminal. To run a single command, use: heatpipe run -- <command...>");
   return id === null ? inFolder({ ...o!, command: SHELL }, true) : lookInto(id);
 }
 
 /** A shell in the folder that a failed run left. */
 async function lookInto(id: string): Promise<number> {
-  const none = `There is no folder of a run ${id}. One is held for an hour after a run with --keep has failed.`;
+  const none = `There is no folder for run ${id}. Folders are kept for an hour after a run with --keep has failed.`;
   const row = openDb(stateRoot()).run(id);
   if (!row) throw new Error(none);
   const project = { key: row.project, name: row.project.replace(/-[0-9a-f]{8}$/, "") };
-  const link = losses("The shell is still there. Ctrl-C ends it.");
+  const link = losses("The shell is still open. Press Ctrl-C to end it.");
   const maxMs = times().maxRun;
   const machine = needMachine({
     ...{ account: "", project, dir: process.cwd(), base: false, maxMs, on: row.machine },

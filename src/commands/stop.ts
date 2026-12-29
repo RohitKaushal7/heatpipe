@@ -10,7 +10,8 @@ export async function stopRun(args: string[]): Promise<number> {
   const run = openDb(stateRoot())
     .openRuns()
     .find((r) => r.id === id);
-  if (!run) throw new Error(`No run called ${id} is going. heatpipe status names those that are.`);
+  if (!run)
+    throw new Error(`There is no running command named ${id}. heatpipe status lists the ones that are running.`);
   const { asked, text } = askToStop(run);
   if (!asked) throw new Error(text);
   say(`heatpipe: ${text}`);

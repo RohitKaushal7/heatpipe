@@ -60,7 +60,7 @@ export function drawHistory(s: Sheet, v: View, h: HistoryView, now: number): Spo
   for (const [i, range] of [7, 30].entries())
     s.text(`${range} days`, EDGE + i * 9, 3, range === h.range ? C.ink : C.dim, { bold: range === h.range });
   if (h.since === null) {
-    s.text("Nothing has run yet. Come back after a day's work.", EDGE, TOP + 1, C.soft);
+    s.text("Nothing has run yet. This fills up after a day of work.", EDGE, TOP + 1, C.soft);
     drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
@@ -149,7 +149,7 @@ function drawSum(pen: Pen, now: number): void {
     ...[count(runs, "run"), `${hoursOf(work)} of work`, count(starts, "cold start")],
     dollars(running + idle + starting + image),
   ];
-  if (day !== undefined && day < h.since!) parts.splice(0, 4, "nothing is recorded of that day");
+  if (day !== undefined && day < h.since!) parts.splice(0, 4, "nothing was recorded on that day");
   // In a small window the least telling goes first.
   while (parts.length > 1 && widthOf(parts.join(", ")) > s.width - EDGE - x - who.length) parts.splice(-2, 1);
   s.text(parts.join(", "), x + who.length, 3, C.soft);

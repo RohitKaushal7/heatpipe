@@ -173,7 +173,7 @@ test("what only starts another command is looked through, as a shell would find 
       true,
       expect.stringMatching(/heatpipe why -- pnpm test$/),
     ]);
-  expect(says("env API_URL=1 pnpm test").why[0]).toStartWith("here: API_URL is set for it");
+  expect(says("env API_URL=1 pnpm test").why[0]).toStartWith("on your laptop: API_URL is set, but isn't listed");
   expect(says("bash -c 'pnpm test'")).toMatchObject({ verdict: "Depends on what it runs", why: [] });
 });
 

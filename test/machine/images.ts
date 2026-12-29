@@ -46,7 +46,7 @@ export const machineArgs = (name: string) => [
   ...["-v", "/dev:/dev", "-v", `${name}:/var/lib/heatpipe`],
   ...HIDDEN.filter((d) => existsSync(`/dev/${d}`)).flatMap((d) => ["-v", `/dev/null:/dev/${d}`]),
 ];
-/** The same for one on a machine of somebody's own, with the rights heatpipe gives those and nothing of this laptop's. */
+/** The same for one on a machine of somebody's own, with the rights heatpipe gives those and nothing. */
 export const boxArgs = (name: string) => [
   ...["--name", name, "--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", `${name}:/var/lib/heatpipe`, ...RIGHTS],
 ];

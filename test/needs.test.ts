@@ -290,8 +290,8 @@ test("ffmpeg: its inputs, its last word, and what its lists, sequences and filte
 
 test("ffmpeg: where it would ask before it replaces a file, it stays here", async () => {
   const { ffmpeg, repo } = await place();
-  expect((await ffmpeg("-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("out/clip.mp4 is there already");
-  expect((await ffmpeg("-n", "-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("is there already");
+  expect((await ffmpeg("-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("out/clip.mp4 already exists");
+  expect((await ffmpeg("-n", "-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("already exists");
   for (const flag of ["-y", "-nostdin"]) {
     const { refused, outs } = await ffmpeg("-i", "src/a.test.ts", flag, "out/clip.mp4");
     expect([flag, refused === null, outs]).toEqual([
@@ -321,7 +321,7 @@ test("ffmpeg: of an output that becomes many files, the folder comes back", asyn
   expect((await ffmpeg("-i", "src/a.test.ts", `${scratch}/in/%d.png`)).folders).toEqual([`${scratch}/in`]);
   // Everything in these would be taken for one of them.
   expect((await ffmpeg("-i", "src/a.test.ts", "/tmp/%d.png")).refused).toContain("/tmp/%d.png");
-  expect((await ffmpeg("-i", "src/a.test.ts", "%d.png")).outs).toEqual([]); // (what git doesn't ignore comes back anyway)
+  expect((await ffmpeg("-i", "src/a.test.ts", "%d.png")).outs).toEqual([]); // (what packages lists comes back anyway)
 });
 
 test("ffmpeg: a text in a font that is only known by its name keeps it here; one whose file goes along doesn't", async () => {

@@ -52,7 +52,7 @@ export type Contact = {
 /** Nobody keeps in touch with this machine any more. */
 export class StoppedError extends Error {
   constructor() {
-    super("heatpipe's daemon is ending. Try again.");
+    super("heatpipe's daemon is shutting down. Try again.");
   }
 }
 
@@ -108,12 +108,12 @@ export function contact(
     patience = 8000,
   ): Promise<Extract<ToLaptop, { t: T }>> {
     const answer = turn.then(async () => {
-      if (!(await l.wire.send(msg))) throw new Error("the connection is gone");
+      if (!(await l.wire.send(msg))) throw new Error("the connection was lost");
       const late = Bun.sleep(patience).then(() => {
         throw new Error("the runner doesn't answer");
       });
       const next = await Promise.race([l.frames.next(), late]);
-      if (next.done) throw new Error("the connection is gone");
+      if (next.done) throw new Error("the connection was lost");
       const got = next.value.msg;
       if (got.t === "error") throw new Error(got.message);
       if (got.t !== kind) throw new Error(`expected ${kind}, but got ${got.t}`);
@@ -311,7 +311,9 @@ export function contact(
         if (!outdated || fits(use!)) return;
         if (!told && isBusy(use!)) {
           told = true;
-          say("the machine has a run of another version of heatpipe. This waits for it to end, then replaces it.");
+          say(
+            "the machine is still running a command from another version of heatpipe. Waiting for it to finish, then updating the machine.",
+          );
         }
         await changed.promise;
       }

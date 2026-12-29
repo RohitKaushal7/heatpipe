@@ -94,7 +94,7 @@ test("what has been confirmed is deleted from the disk, what hasn't never is", a
   expect(await bytesIn(dir)).toBeLessThan(j.size - ends[70]! + 11_000);
   j.end();
   expect(Buffer.compare(await collect(j, ends[70]!), all.subarray(ends[70]!))).toBe(0);
-  expect(await collect(j, 0).catch((e) => e.message)).toContain("no longer here");
+  expect(await collect(j, 0).catch((e) => e.message)).toContain("no longer available");
 });
 
 test("with too much unread the writer waits, and goes on when some is confirmed", async () => {

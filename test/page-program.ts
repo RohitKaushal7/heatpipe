@@ -14,7 +14,7 @@ if (!WAYS.includes(what ?? "")) throw new Error(`this program is for a test, and
 const done = (line: string) => appendFileSync(process.argv[3]!, `${line}\n`);
 const acts: Source = {
   async status() {
-    if (what === "mute") throw new Error("heatpipe's daemon doesn't start. What it said last is in /there/daemon.log.");
+    if (what === "mute") throw new Error("heatpipe's daemon didn't start. Its log is in /there/daemon.log.");
     const { runs } = pastOf(FLEETS.one, Date.now(), 7);
     const kept = what === "stays" ? runs.map((r) => ({ id: r.id, command: r.command, for: 1000 })) : [];
     return statusOf(FLEETS.one, Date.now(), { kept });
@@ -33,7 +33,7 @@ const acts: Source = {
   },
   stop(r) {
     done(`stop ${r.id}`);
-    return `"${r.command}" is asked to stop`;
+    return `"${r.command}" has been asked to stop`;
   },
   async down(name, force) {
     done(`down ${name} ${force}`);

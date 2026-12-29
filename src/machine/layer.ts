@@ -73,7 +73,7 @@ export async function openLayer(
     return { root: ctx.workTree!, ctx, base, ms: { apply: applied - start, verify: performance.now() - applied } };
   }
   throw new MismatchError(
-    `The machine's copy of ${sent.laptopPath} isn't what's on your laptop, so the command didn't start. Different: ${differs}`,
+    `The machine's copy of ${sent.laptopPath} doesn't match your laptop, so the command wasn't started. Files that differ: ${differs}`,
   );
 }
 

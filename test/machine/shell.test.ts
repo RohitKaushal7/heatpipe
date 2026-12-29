@@ -110,11 +110,11 @@ test.concurrent("nothing typed or printed for a while: a warning, then it closes
   await t.until("$ ");
   t.type("for i in 1 2 3 4 5 6 7 8; do echo busy $i; sleep 1; done\r");
   await t.until("busy 8", 20_000); // (longer than it may be quiet: what prints isn't quiet)
-  expect(t.seen()).not.toContain("closes in");
-  await t.until("closes in", 10_000);
+  expect(t.seen()).not.toContain("will close in");
+  await t.until("will close in", 10_000);
   t.type("echo typed\r");
   await t.until(/^typed\r?$/m);
-  await t.until(/closes in[\s\S]*closes in/, 10_000);
+  await t.until(/will close in[\s\S]*will close in/, 10_000);
   const end = await t.end();
   expect(end.sameTerminal).toBe(true);
   expect(t.seen()).toContain("nothing was typed or printed");
@@ -182,7 +182,7 @@ test.concurrent("and while its packages are installed, before there is a shell",
   const [l, dir] = [await own(), await repo({ "heatpipe.toml": '[base]\ninstall = "sleep 4062"\n' }, "slow")];
   sh(dir, "git", "update-ref", "-d", "refs/remotes/origin/main"); // (so there is no base to build)
   const t = terminal(l.env, dir, ["shell"]);
-  await t.until("installed first");
+  await t.until("installs them first");
   t.type("\x03");
   expect(await Promise.race([t.end(), Bun.sleep(5000)])).toEqual({ code: 130, sameTerminal: true });
   for (let i = 0; i < 100 && (await m.sh("pgrep -fxc 'sleep 4062' || true")) !== "0"; i++) await Bun.sleep(50);
@@ -204,7 +204,7 @@ test.concurrent("a run stopped by its time limit still brings back --out, and sa
   const args = ["run", "--max", "0.03m", "--keep", "--out", "report.txt", "--"];
   const r = await l.heatpipe(dir, [...args, "sh", "-c", "echo result > report.txt; echo said; sleep 60"]);
   expect([r.code, r.stdout, await Bun.file(`${dir}/report.txt`).text()]).toEqual([125, "said\n", "result\n"]);
-  expect(r.stderr).toContain("longest it may take");
+  expect(r.stderr).toContain("which is the time limit");
   const id = r.stderr.match(/heatpipe shell --run (\w+)/)?.[1];
   const status = (await l.heatpipe(dir, ["status"])).stdout;
   expect(status).toContain(`heatpipe shell --run ${id}`);

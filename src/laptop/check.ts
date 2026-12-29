@@ -34,7 +34,8 @@ export async function check(d: CheckTools): Promise<string[]> {
 }
 
 const NO_TOKEN = "the cloud no longer accepts heatpipe's token.";
-const OTHER_TEAM = "the cloud has no such machine, though it answers. Is the token another team's?";
+const OTHER_TEAM =
+  "the cloud says this machine doesn't exist, but the machine still answers. Is the token from a different team?";
 
 /** Ends the runs whose command on this laptop is gone, as after a restart. Nobody will fetch their results, and the machine would
  * hold on to them. True if there were any. */
@@ -50,7 +51,7 @@ async function endLeftRuns(machine: string, asked: Asked, d: CheckTools): Promis
   for (const { id } of left) {
     if (!(await asked.cancel(id))) continue; // (the next check tries again)
     d.db.endRun(id, { code: null, at: d.clock.now() });
-    console.error(`${machine}: ended run ${id}, whose command is gone`);
+    console.error(`${machine}: ended run ${id}, whose command no longer exists`);
   }
   return left.length > 0;
 }
@@ -58,7 +59,7 @@ async function endLeftRuns(machine: string, asked: Asked, d: CheckTools): Promis
 async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | null> {
   const { name } = first;
   const account = await d.cloudFor(first.account);
-  if (!account) return `${name} can't be looked after: there is no cloud token for "${first.account}"`;
+  if (!account) return `${name} can't be managed, because there is no cloud token for "${first.account}"`;
   const tools = { cloud: account.cloud, db: d.db, clock: d.clock };
   const entry = () => d.db.machine(name);
 
@@ -82,7 +83,7 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
     }
     const e = entry();
     if (!e || cloud === "unreachable" || cloud === "fading") return null;
-    if (cloud === "mismatch") return `${name} isn't touched: its name or tag was changed in the cloud`;
+    if (cloud === "mismatch") return `${name} is left alone, because its name or tag was changed in the cloud`;
     if (asked && (await endLeftRuns(name, asked, d))) return null; // (it has been in use until now, then)
     const seen = {
       cloud,
@@ -96,14 +97,14 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
       // It can't be deleted, but it can go off, and then the watcher deletes it.
       const idle = asked && verdict(e, { ...seen, cloud: "on" }, d.clock.now(), o) === "delete";
       if (idle && (await asked!.close())) await asked!.off();
-      return `${name} can't be looked after: ${odd} Run heatpipe init for a new token.`;
+      return `${name} can't be managed: ${odd} Run heatpipe init for a new token.`;
     }
     const what = verdict(e, seen, d.clock.now(), o);
     if (what === "forget") d.db.dropMachine(name, "the cloud doesn't know it any more", d.clock.now());
     if (what !== "delete") return null;
     if (asked && !(await asked.close())) return null; // (a run has reached it)
     const how = await removeMachine(name, tools, { why: "check" });
-    if (how === "gone" || how === "asked") return `${name} was left behind, and is deleted`;
+    if (how === "gone" || how === "asked") return `${name} was left behind, so it is being deleted`;
     if (how === "unreachable" || how === "denied") await asked?.reopen(); // (nothing was sent)
     if (how === "refused") return `${name} can't be deleted: ${entry()?.refused}`;
     return null;

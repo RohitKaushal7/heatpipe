@@ -9,7 +9,7 @@ const last = (text: string) => text.trim().split("\n").at(-1)!;
 export const watcherTrouble = (a: Account): string | null =>
   a.watcher?.ok === false ? `the watcher doesn't work: ${a.watcher.message}` : null;
 export const brokenBase = (b: Status["broken"][number]): string =>
-  `the base of ${projectName(b.project)} can't be built, so an older one or none is used: ${last(b.error)}`;
+  `the base of ${projectName(b.project)} can't be built, so heatpipe uses an older one or none: ${last(b.error)}`;
 
 /** What costs money while nobody does something about it, or keeps heatpipe from working at all. */
 export const pressing = (s: Status): string[] => [

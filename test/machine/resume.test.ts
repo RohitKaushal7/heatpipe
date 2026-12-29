@@ -176,7 +176,7 @@ test("a runner that was started again has lost the run, and it isn't run a secon
   });
   const e = await run.catch((e) => e);
   expect(e).toBeInstanceOf(GoneError);
-  expect(e.message).toContain("Run it again");
+  expect(e.message).toContain("Run the command again");
   expect(await m.sh(`cat ${counter}/n; rm -r ${counter}`)).toBe("ran");
 }, 20_000);
 
@@ -187,7 +187,7 @@ test("when the machine is given up, the waiting command says what happened", asy
   const e = await go(dial, ["sh", "-c", "echo one; sleep 5"], { saw: () => p.cut() }).catch((e) => e);
   expect(e).toBe(gone);
   expect(e.message).toBe(
-    "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
+    "Your laptop was away for more than an hour, so the machine and the result are gone. Run the command again.",
   );
 });
 

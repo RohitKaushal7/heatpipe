@@ -174,12 +174,12 @@ test("what needs you is at the top, in red, above the machines", () => {
   const watcher = { url: "", ok: false, message: "it says 403", askedAt: 0 };
   const status: Partial<Status> = {
     accounts: [
-      { ...account, watcher, needsYou: ["heatpipe-kvqmna can't be looked after: no token", "heatpipe-kvqmna can't be deleted: forbidden", "heatpipe-stray has this laptop's tag, but isn't in the record. Delete it with: heatpipe down heatpipe-stray"] } as Status["accounts"][number], // biome-ignore format: a line
+      { ...account, watcher, needsYou: ["heatpipe-kvqmna can't be managed: no token", "heatpipe-kvqmna can't be deleted: forbidden", "heatpipe-stray has this laptop's tag, but isn't in the record. To delete it: heatpipe down heatpipe-stray"] } as Status["accounts"][number], // biome-ignore format: a line
       { account: "config.toml", error: "keep_output should be true or false" },
     ],
     broken: [{ project: "shop-0123abcd", error: "x\nthe registry is down" }],
   };
-  const wants = ["config.toml: keep_output", "can't be looked after", "can't be deleted", "isn't in the record", "the watcher doesn't work: it says 403", "the base of shop can't be built"]; // biome-ignore format: a line
+  const wants = ["config.toml: keep_output", "can't be managed", "can't be deleted", "isn't in the record", "the watcher doesn't work: it says 403", "the base of shop can't be built"]; // biome-ignore format: a line
   const { s } = draw(FLEETS.one, { status, size: [180, 50] });
   for (const want of wants) {
     const at = s.find(want)!;
@@ -219,8 +219,8 @@ test("a chosen run's output takes the place of the finished ones", () => {
   );
   const over = (output: string[] | null) =>
     draw(FLEETS.one, { past, view: { run: last.id, open: true }, output }).s.toString();
-  expect(over(null)).toContain("nothing was kept");
-  expect(over([])).toContain("It has printed nothing.");
+  expect(over(null)).toContain("the output wasn't stored");
+  expect(over([])).toContain("It didn't print anything.");
 });
 
 test("with an output open, the keys do the same as without: the next run, or a shell in its folder", () => {
@@ -318,7 +318,7 @@ test("a machine that doesn't answer, one that is saved and one that goes say so"
   expect(says({ state: "saving" })).toContain("being saved");
   expect(says({ state: "maybe" })).toContain("being deleted");
   expect(says({ building: true })).toContain("building a base");
-  expect(says({ idleFor: 4 * MINUTE })).toContain("idle, goes in 6 min 0 s");
+  expect(says({ idleFor: 4 * MINUTE })).toContain("idle, deleted in 6 min 0 s");
   expect(says({ state: "starting", ago: 12 * SECOND })).toMatch(/starting, 12 s of about 4\d s/);
   expect(draw([{ ...FLEETS.three[2]!, silentFor: 7000 }]).s.toString()).toContain("can't be reached");
 });
@@ -337,7 +337,7 @@ test("every run can be chosen, in the order it is seen, and every core pointed a
   // What came of something is at the foot for a while, and the core under the mouse again after that.
   const after = (ago: number) => {
     const over = { x: 0, y: 0, machine: "heatpipe-kvqmna", core: 4 };
-    return draw(FLEETS.one, { view: { over, said: { text: "It is over already.", at: NOW - ago } } }).s.toString();
+    return draw(FLEETS.one, { view: { over, said: { text: "It has already finished.", at: NOW - ago } } }).s.toString();
   };
   expect(after(1000)).not.toContain("core 5 of kvqmna");
   expect(after(10_000)).toContain("core 5 of kvqmna");
@@ -448,7 +448,7 @@ test("only what can be done is offered: to stop a run that runs, to look into on
   expect(keys("7be2f4")).toMatch(/x stop it/);
   expect(keys(held.id)).toMatch(/s shell in its folder/);
   for (const other of [null, over.id]) expect(keys(other)).not.toMatch(/x stop|s shell/);
-  expect(at(held.id).s.toString()).toContain("held for a look");
+  expect(at(held.id).s.toString()).toContain("folder kept");
   // One that waits has nothing to stop from here.
   const waits = draw(FLEETS.three);
   expect(waits.spots.filter((x) => "run" in x.is && x.is.run.startsWith("waits") && "stop" in x.is)).toEqual([]);

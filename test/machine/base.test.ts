@@ -143,7 +143,7 @@ test("the same base isn't built twice, and only the last three are kept", async 
   expect(await m.sh(`test -e ${first.dir}/bases/${first.info.id}.sqfs; echo $?`)).toBe("1");
 });
 
-test("packages that git doesn't ignore are refused, since every run would differ", async () => {
+test("packages that packages lists are refused, since every run would differ", async () => {
   const e = await build(await tempRepo({ ...FILES, ".gitignore": "" })).catch((e) => e);
   expect(e.message).toContain("node_modules");
   expect(e.message).toContain("ignore");
@@ -159,7 +159,7 @@ test("two builds of one project at the same moment: one is built, and both get i
   expect(one.info).toEqual(two.info);
   expect(await one.kept("times")).toBe("x");
   expect([...one.log, ...two.log].filter((l) => l.startsWith("install:")).length).toBe(1);
-  expect([...one.log, ...two.log].join("\n")).toContain("already being built");
+  expect([...one.log, ...two.log].join("\n")).toContain("already being prepared");
 });
 
 test("the one that was first goes away: the other builds it itself", async () => {

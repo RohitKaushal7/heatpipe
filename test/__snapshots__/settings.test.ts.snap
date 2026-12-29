@@ -13,11 +13,11 @@ exports[`one at 80 by 24 1`] = `
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 
@@ -40,11 +40,11 @@ exports[`none at 80 by 24 1`] = `
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 
@@ -75,11 +75,11 @@ exports[`one at 97 by 29 1`] = `
                         c-8   ███████████████████████  $24
                      › c-16   ██████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
     e open config.toml   tab next screen   q quit
@@ -107,11 +107,11 @@ exports[`none at 97 by 29 1`] = `
                         c-8   ████████████████████████  $24
                      › c-16   ██████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
     e open config.toml   tab next screen   q quit
@@ -142,11 +142,11 @@ exports[`one at 123 by 38 1`] = `
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 
@@ -183,11 +183,11 @@ exports[`none at 123 by 38 1`] = `
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 
@@ -224,11 +224,11 @@ exports[`one at 180 by 50 1`] = `
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 
@@ -277,11 +277,11 @@ exports[`none at 180 by 50 1`] = `
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
                    size = "c-8" under [accounts.work] in config.toml
-                   The next start is from plain Ubuntu, which takes minutes
+                   The next start is from plain Ubuntu (3 minutes)
 
-    Monthly limit  $50     this month comes to about $38
+    Monthly limit  $50     this month will cost about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing often enough to change a setting for
+    Ran locally    nothing happened often enough to suggest a change
     Config file    ~/.config/heatpipe/config.toml
 
 

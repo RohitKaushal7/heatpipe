@@ -41,8 +41,8 @@ test.concurrent("a base that isn't there is built before the first run, which sa
   const p = await start();
   const first = await p.run("cat", "node_modules/of");
   expect([first.code, first.stdout]).toEqual([0, "main\n"]);
-  expect(first.stderr).toContain("building");
-  expect(first.stderr).not.toContain("installed first");
+  expect(first.stderr).toContain("preparing packages");
+  expect(first.stderr).not.toContain("installs them first");
   expect(await p.run("cat", "node_modules/of")).toEqual({ code: 0, stdout: "main\n", stderr: "" });
   expect(await p.bases()).toBe(1);
 }, 60_000);

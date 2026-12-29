@@ -36,7 +36,7 @@ export async function makeMachine(d: Tools, o: Wanted): Promise<MachineEntry> {
 }
 function raise(cloud: string): never {
   throw new CloudUnreachable(
-    `${cloud} was asked for a machine twice, and neither has turned up. Try again in a minute.`,
+    `heatpipe asked ${cloud} for a machine twice, but neither was created. Try again in a minute.`,
   );
 }
 

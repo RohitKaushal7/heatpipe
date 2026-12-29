@@ -13,11 +13,11 @@ export async function wrongFfmpeg(o: {
   if (!o.program) return null; // (there is none that it could differ from)
   const r = await run([o.program, "-version"], { allowFail: true }).catch(() => null);
   const here = r && ffmpegVersion(Buffer.from(r.stdout).toString());
-  if (!here) return "this laptop's ffmpeg doesn't say its version, so the machine's can't be compared with it";
+  if (!here) return "this laptop's ffmpeg doesn't report its version, so heatpipe can't compare it with the machine's";
   const there = o.version?.match(/^\d+\.\d+/)?.[0];
   if (there === here) return null;
   const set = `ffmpeg = "${here}" under [tools] in ${o.file}`;
   return there
-    ? `the machine has ffmpeg ${there} and this laptop ${here} (${set} makes them the same)`
-    : `${o.file} doesn't say which ffmpeg the machine has, and this laptop has ${here} (${set} makes them the same)`;
+    ? `the machine has ffmpeg ${there}, but this laptop has ${here} (to use the same version, set ${set})`
+    : `${o.file} doesn't say which ffmpeg version the machine should have, and this laptop has ${here} (to use the same version, set ${set})`;
 }

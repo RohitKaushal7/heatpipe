@@ -123,7 +123,7 @@ test("a folder that can't be written doesn't disturb the command", async () => {
 test("after 7 days it is gone, and all of it at once when none is to be kept", async () => {
   const stateRoot = await tempDir();
   const now = Date.now();
-  await sweepOutput({ stateRoot, now, keep: true }); // (there is no such folder yet)
+  await sweepOutput({ stateRoot, now, keep: true }); // (no such folder yet)
   for (const id of ["old001", "new001"]) await keepOutput(id, { stateRoot }).end();
   const old = new Date(now - 7 * DAY - 1000);
   writeFileSync(path.join(stateRoot, "output/old002.part"), "left by a crash");

@@ -26,8 +26,8 @@ export class LargePackError extends Error {
   ) {
     const largest = files.toSorted((a, b) => b.bytes - a.bytes).slice(0, 5);
     super(
-      `This would send ${size(bytes)} from your laptop. The largest: ${largest.map((f) => `${f.path} (${size(f.bytes)})`).join(", ")}.\n` +
-        `Leave files out with "exclude" in the project's config, or send them this once with --allow-large.`,
+      `This would upload ${size(bytes)} from your laptop. The largest files: ${largest.map((f) => `${f.path} (${size(f.bytes)})`).join(", ")}.\n` +
+        `To leave files out, list them under exclude in the project's configuration. To send them this once, add --allow-large.`,
     );
     this.largest = largest;
   }

@@ -62,7 +62,7 @@ test("a project that runs elsewhere can be given to one account alone, by its na
     return [p.account, ...p.others].map((a) => a.name);
   };
   const already = terminal(s.env, dir, ["allow", "work"]);
-  await already.until('runs in the account "work" already');
+  await already.until('already runs in the account "work"');
   expect((await already.end()).code).toBe(0);
   expect(await names()).toEqual(["work"]);
   const t = terminal(s.env, dir, ["allow", "desk"]);
@@ -86,7 +86,7 @@ test("what is asked for in secret isn't shown, however soon it is typed", async 
   await executable(`${bin}/stty`);
   const t = terminal({ ...s.env, PATH: `${bin}:${process.env.PATH}` }, dir, ["init"]);
   await t.answer("1 or 2?", "1");
-  await t.answer("Token (it isn't shown):", "a-secret-that-nobody-sees");
+  await t.answer("Token (hidden while you type):", "a-secret-that-nobody-sees");
   await t.until("no longer accepts");
   expect(t.seen()).not.toContain("nobody-sees");
   t.type("\x03");

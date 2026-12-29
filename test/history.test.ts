@@ -164,7 +164,7 @@ test("a record that begins in the middle: the days before are empty, and don't s
   const since = dayStarts(NOW, 7)[4]!;
   const past = { machines: PAST.machines.filter((m) => m.madeAt >= since), runs: PAST.runs.filter((r) => r.at >= since), minutes: [], routing: [], images: [] }; // biome-ignore format: a line
   const { s } = draw({ past, view: { day: dayStarts(NOW, 7)[1]! } });
-  expect(s.lines()[3]).toContain("nothing is recorded");
+  expect(s.lines()[3]).toContain("nothing was recorded");
   expect(s.toString()).not.toContain("$0.00");
   const few = draw({ past: { ...past, runs: past.runs.slice(0, 5) } }).s;
   expect(few.toString()).not.toContain("●");
@@ -181,7 +181,9 @@ test("the sentences say what to take from it, and go first when there is no room
 
 test("nothing yet: it says when to come back", () => {
   for (const size of SIZES)
-    expect(draw({ size, past: EMPTY }).s.toString()).toContain("Nothing has run yet. Come back after a day's work.");
+    expect(draw({ size, past: EMPTY }).s.toString()).toContain(
+      "Nothing has run yet. This fills up after a day of work.",
+    );
 });
 
 test("it can be gone through with the keys, at every size", () => {

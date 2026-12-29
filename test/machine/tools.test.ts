@@ -96,7 +96,7 @@ test.concurrent("a branch with another version gets it, and packages installed w
   await write(dir, { ".node-version": "24.1.0\n" });
   const branch = await l.heatpipe(dir, see);
   expect(branch.stdout).toBe("node 24.1.0\nnode 24.1.0\n");
-  expect(branch.stderr).toContain("installed first");
+  expect(branch.stderr).toContain("installs them first");
   sh(dir, "git", "checkout", "-q", ".");
   const back = await l.heatpipe(dir, see);
   expect([back.stdout, back.stderr]).toEqual([main.stdout, ""]);

@@ -48,7 +48,7 @@ export async function askDaemon(): Promise<Talk> {
       started = true;
     }
     if (performance.now() - start > 10_000 + times().answer)
-      throw new Error(`heatpipe's daemon doesn't start. What it said last is in ${logFile()}.`);
+      throw new Error(`heatpipe's daemon didn't start. Its log is in ${logFile()}.`);
     await Bun.sleep(10);
     if (started && performance.now() - start > 5000) started = false; // (once more)
   }
@@ -144,7 +144,9 @@ export function needMachine(
           const closing = !on && e instanceof RunnerError && e.code === "closing";
           if (!closing && (!(e instanceof LinkLostError) || tries > 20)) throw e;
           if (closing && performance.now() - start > 2 * times().closed)
-            throw new Error("The machine is closed to commands and isn't deleted either. Try heatpipe down.");
+            throw new Error(
+              "The machine doesn't accept commands any more, but it hasn't been deleted. Try heatpipe down.",
+            );
           await Bun.sleep(100);
         }
       }

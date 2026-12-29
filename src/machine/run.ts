@@ -89,8 +89,8 @@ export async function runRequest(
 
   if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {
     const line = layer!.base
-      ? "the packages differ from the base's, so they are installed first"
-      : "there is no base of this project here, so its packages are installed first";
+      ? "the project's packages have changed, so heatpipe installs them first"
+      : "the machine doesn't have this project's packages yet, so heatpipe installs them first";
     await send({ t: "log", line });
     let output = "";
     const install = startCommand({ ...enter, cwd: "", argv: ["bash", "-c", req.spec.install] }, async (_, bytes) => {
@@ -167,7 +167,7 @@ export async function runIn(
   onStart(command, true);
   const { code, signal } = await command.done;
   if (!(await Bun.file(mark).exists()))
-    throw new Error("heatpipe couldn't prepare the run, so the command didn't start (the reason is above)");
+    throw new Error("heatpipe couldn't prepare the run, so the command wasn't started (see above for the reason)");
   return { code, signal, ms: performance.now() - start };
 }
 

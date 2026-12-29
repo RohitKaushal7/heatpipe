@@ -237,7 +237,7 @@ test("the facts: this month at this pace, the longest run, and what a setting co
       ...Array.from({ length: 6 }, (_, i) =>
         run("here", at("09:00") + i * MINUTE, at("09:01") + i * MINUTE, {
           because: "variable",
-          reason: "DATABASE_URL is set for it",
+          reason: "DATABASE_URL is set, but isn't listed under env in the project's configuration",
         }),
       ),
       ...Array.from({ length: 4 }, () =>
@@ -253,7 +253,13 @@ test("the facts: this month at this pace, the longest run, and what a setting co
   expect(got.month.byEnd).toBeCloseTo(12 + 1.2 * (16 + (7 + 40 / 60) / 24), 2);
   expect([got.month.limit, got.month.reachedAt]).toEqual([50, null]);
   expect(got.longest).toEqual({ ms: 42 * MINUTE, limit: 6 * HOUR });
-  expect(got.kept).toEqual([{ reason: "DATABASE_URL is set for it", project: "shop", runs: 6 }]);
+  expect(got.kept).toEqual([
+    {
+      reason: "DATABASE_URL is set, but isn't listed under env in the project's configuration",
+      project: "shop",
+      runs: 6,
+    },
+  ]);
   const tight = factsOf(p, { account: "work", now: NOW, spent: 12, limit: 18, maxRunHours: 6 });
   expect(tight.month.reachedAt! - NOW).toBeCloseTo(5 * DAY, -4);
   const spent = factsOf(past({}), { account: "work", now: NOW, spent: 51, limit: 50, maxRunHours: 6 });
@@ -364,7 +370,7 @@ test("a run whose end was noted late counts until its machine was gone, or for a
   expect(facts(slept)).toBeNull();
 });
 
-test("what comes to less, but not on enough days, isn't called a fit", () => {
+test("what would cost less, but not on enough days, isn't called a fit", () => {
   // On one day of fourteen, forty pauses of 4 min; on all others only long ones.
   const p = habit(14, [120, 120, 120, 120]);
   const busy = at("06:00") - 5 * DAY;

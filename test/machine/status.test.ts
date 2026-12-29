@@ -70,7 +70,7 @@ test.concurrent("d and y delete the machine, and only that one", async () => {
   await w.until(new RegExp(`${name} is (being )?deleted`), 20_000);
   for (let i = 0; i < 200 && s.names().includes(name!); i++) await Bun.sleep(50);
   expect(s.names().toSorted()).toEqual(["heatpipe-strayy", "somebody-elses"]);
-  await w.until(`${name} was deleted by hand`);
+  await w.until(`${name} deleted by hand`);
   w.type("q");
   expect(await w.ends()).toBe(0);
 }, 60_000);
@@ -80,7 +80,7 @@ test.concurrent("s opens a shell in the folder that a failed run left", async ()
   const failed = await s.l.heatpipe(s.dir, ["run", "--keep", "--", "sh", "-c", "echo made > made.txt; exit 3"]);
   expect(failed.code).toBe(3);
   const w = page(s);
-  await w.until("held for a look");
+  await w.until("folder kept");
   w.type("j");
   await w.until("s shell in its folder");
   w.type("s");

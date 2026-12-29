@@ -8,7 +8,7 @@ import { stateRoot } from "./places.ts";
 const SERVICE = "heatpipe";
 const useKeychain = () => process.env.HEATPIPE_KEYCHAIN !== "off";
 function fileOf(name: string): string {
-  if (!/^[\w][\w.-]*$/.test(name)) throw new Error(`"${name}" can't be the name of a token`);
+  if (!/^[\w][\w.-]*$/.test(name)) throw new Error(`"${name}" isn't a valid name for a token`);
   return path.join(stateRoot(), "tokens", name);
 }
 

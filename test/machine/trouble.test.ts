@@ -158,7 +158,7 @@ test.concurrent("an install that hangs counts into the longest a run may take", 
   const end = await within(30_000, r.end());
   // First for the base, which has a limit of its own, and then for the run.
   expect(end).toMatchObject({ code: 125, stderr: expect.stringContaining("the build was stopped after") });
-  expect(end).toMatchObject({ stderr: expect.stringContaining("longest it may take") });
+  expect(end).toMatchObject({ stderr: expect.stringContaining("which is the time limit") });
   expect(await until(async () => (await host.sh(s.names()[0]!, "pgrep -fxc 'sleep 4032' || true")) === "0", 5000)).toBe(
     true,
   );

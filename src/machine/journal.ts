@@ -93,7 +93,8 @@ export function openJournal(
     },
     /** From `from` on: what there is, then what comes, whole frames at a time, until the end or until `stop`. */
     async *read(from: number, stop?: AbortSignal): AsyncGenerator<Uint8Array> {
-      if (pieces.length > 0 && from < pieces[0]!.start) throw new Error("that part of the output is no longer here");
+      if (pieces.length > 0 && from < pieces[0]!.start)
+        throw new Error("that part of the output is no longer available");
       const stopped = new Promise<void>((done) => stop?.addEventListener("abort", () => done(), { once: true }));
       let rest: Buffer = Buffer.alloc(0); // the beginning of a frame whose end is still to be read
       for (let at = from; !stop?.aborted; ) {

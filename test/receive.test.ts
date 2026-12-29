@@ -45,7 +45,7 @@ test("a path nobody asked for is refused", async () => {
   const dir = await tempDir();
   const { put } = start([`${dir}/out`]);
   for (const p of [`${dir}/other`, `${dir}/out/../other`, `${dir}/outside`, "/etc/x", "out"])
-    await expect(put(file(p))).rejects.toThrow("didn't ask for");
+    await expect(put(file(p))).rejects.toThrow("wasn't requested");
   expect(await Bun.file(`${dir}/other`).exists()).toBe(false);
 });
 

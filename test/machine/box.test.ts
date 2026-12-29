@@ -182,8 +182,8 @@ test("a command that takes more memory than there is ends alone, and heatpipe sa
   await other.until("ready");
   const r = await run("bun", "-e", "const all = []; for (;;) all.push(new Uint8Array(50e6).fill(1))");
   expect(r.code).not.toBe(0);
-  expect(r.stderr).toContain("the memory ran out on the machine, which has 1 GB");
-  expect(r.stderr).toContain("memory in the account's settings");
+  expect(r.stderr).toContain("the machine (1 GB) ran out of memory");
+  expect(r.stderr).toContain("raise memory in the account's configuration");
   expect(await other.end()).toMatchObject({ code: 0, stdout: "ready\ndone\n" });
 }, 90_000);
 
@@ -250,7 +250,7 @@ test("without its firewall nothing runs there, and heatpipe says so", async () =
   expect([r.code, r.stdout, r.stderr]).toEqual([
     125,
     "",
-    expect.stringContaining("firewall in heatpipe's container doesn't load"),
+    expect.stringContaining("firewall in heatpipe's container didn't load"),
   ]);
   await d.sh("cd /usr/local/lib/heatpipe; mv good firewall.nft");
   expect((await run("echo", "ran")).stdout).toBe("ran\n");
@@ -272,7 +272,7 @@ test("an address that the machine has since its last start is out of reach from 
   const ask = "timeout 3 bash -c 'cat </dev/tcp/198.51.100.8/8099' 2>/dev/null || echo no";
   expect(await d.sh(ask)).toBe("hello");
   expect(await run("bash", "-c", ask)).toMatchObject({ code: 0, stdout: "no\n", stderr: "" });
-  // Names are asked for where the container is told to, and nowhere else around: not at a name server at home, nor at the machine's own.
+  // Names are asked for where the container is told to and nowhere else around: not at a name server at home, nor at the machine's own.
   await d.sh(
     `ip addr add 10.9.9.9/32 dev lo; systemd-run -q --unit=names bun -e 'for (const h of ["10.9.9.9", "198.51.100.8"]) require("net").createServer((s) => s.end("hello")).listen(53, h)'; sleep 0.5`,
   );
@@ -292,7 +292,7 @@ test("a machine whose addresses can't be read gets no commands", async () => {
   await write(d.env.HP_DESK, { ip: silent, hostname: silent });
   await Promise.all(["ip", "hostname"].map((f) => executable(path.join(d.env.HP_DESK, f))));
   try {
-    await expect(lookAtBox(d.account, null)).rejects.toThrow("addresses can't be read");
+    await expect(lookAtBox(d.account, null)).rejects.toThrow("can't read that machine's network addresses");
   } finally {
     await Promise.all(["ip", "hostname"].map((f) => rm(path.join(d.env.HP_DESK, f))));
   }
@@ -346,14 +346,14 @@ test("only heatpipe's own container is ever removed, by its id and its label", a
   const other = `heatpipe-test-${RUN}-box-other`;
   const theirs = await docker("run", "-d", "--name", other, "--entrypoint", "sleep", d.env.HEATPIPE_BOX_IMAGE, "300");
   await expect(removeBox(d.account, theirs)).rejects.toThrow("isn't heatpipe's");
-  await expect(removeBox(d.account, "0".repeat(64))).rejects.toThrow("isn't there any more");
+  await expect(removeBox(d.account, "0".repeat(64))).rejects.toThrow("no longer exists");
   await expect(removeBox(d.account, d.name)).rejects.toThrow("can't be a container");
   await expect(removeBox(d.account, id.slice(0, 12))).rejects.toThrow("can't be a container");
   expect(await docker("ps", "-q", "--filter", `name=^${other}$`)).not.toBe("");
   // Somebody else's container that has the name: it isn't used, entered or changed either.
   process.env.HEATPIPE_BOX = other;
   try {
-    await expect(lookAtBox(d.account, "ssh-ed25519 AAAA me")).rejects.toThrow("heatpipe didn't make");
+    await expect(lookAtBox(d.account, "ssh-ed25519 AAAA me")).rejects.toThrow("heatpipe didn't create");
     await expect(makeBox(d.account, { memory: 1024 ** 3, cpus: 1 }, () => {})).rejects.toThrow(/in use|Conflict/);
   } finally {
     process.env.HEATPIPE_BOX = d.name;

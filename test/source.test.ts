@@ -12,7 +12,7 @@ const runOf = (pid: number, pidStart: string): RunRow => ({
 
 test("a run is stopped by asking the command that waits for it, as Ctrl-C there would", async () => {
   const proc = Bun.spawn(["sleep", "60"]);
-  expect(stopCommand(runOf(proc.pid, identity(proc.pid)!))).toContain("is asked to stop");
+  expect(stopCommand(runOf(proc.pid, identity(proc.pid)!))).toContain("has been asked to stop");
   await proc.exited;
   expect(proc.signalCode).toBe("SIGTERM");
 });
@@ -20,7 +20,7 @@ test("a run is stopped by asking the command that waits for it, as Ctrl-C there 
 test("another program that has its number by now is left alone", async () => {
   const proc = Bun.spawn(["sleep", "60"]);
   try {
-    expect(stopCommand(runOf(proc.pid, "1"))).toContain("isn't there any more");
+    expect(stopCommand(runOf(proc.pid, "1"))).toContain("no longer exists");
     await Bun.sleep(100);
     expect(proc.exitCode).toBeNull();
   } finally {
@@ -38,9 +38,9 @@ test("a file is opened with what the system has for it, and it is said if that c
     expect(await openFile(file)).toBe("a file.toml is opened.");
     expect(await Bun.file(log).text()).toBe(`1:${file}\n`);
     process.env.PATH = `${await standIns({ [name]: "exit 3" })}:${before}`;
-    expect(await openFile(file)).toBe(`Nothing here could open it: ${file}`);
+    expect(await openFile(file)).toBe(`Couldn't open ${file}`);
     process.env.PATH = "/nowhere";
-    expect(await openFile(file)).toBe(`Nothing here could open it: ${file}`);
+    expect(await openFile(file)).toBe(`Couldn't open ${file}`);
   } finally {
     process.env.PATH = before;
   }

@@ -82,7 +82,7 @@ export class Run {
     try {
       // From here, because an install before the command can hang too.
       clock = setTimeout(() => {
-        const message = `The command was stopped after ${spell(maxMs)}, the longest it may take. Allow more with --max, or max_run_hours in the account's config.`;
+        const message = `The command was stopped after ${spell(maxMs)}, which is the time limit. To allow more, use --max, or max_run_hours in the account's configuration.`;
         this.#stop({ code: "time", message }, "SIGTERM");
         clock = setTimeout(() => this.#started.at(-1)?.signal("SIGKILL"), 10_000);
       }, maxMs);
@@ -128,11 +128,11 @@ export class Run {
     if (!this.how.tty || this.over || !this.#command) return;
     const quiet = performance.now() - this.#movedAt;
     if (quiet >= idle) {
-      const message = `The shell was closed: nothing was typed or printed for ${spell(idle)}.`;
+      const message = `The shell was closed because nothing was typed or printed for ${spell(idle)}.`;
       this.#stop({ code: "time", message }, "SIGKILL");
     } else if (quiet >= idle - times().shellWarn && !this.#warned) {
       this.#warned = true;
-      const text = `\r\nheatpipe: nothing has happened here for a while. This closes in ${spell(times().shellWarn)}.\r\n`;
+      const text = `\r\nheatpipe: this shell has been quiet for a while. It will close in ${spell(times().shellWarn)}.\r\n`;
       void this.#say({ t: "out", stream: 1 }, Buffer.from(text));
     }
   }
@@ -160,7 +160,8 @@ export class Run {
   }
   /** Stops the command; what it said and why it ended stay for the laptop. */
   giveUp(): void {
-    const message = "The command was stopped an hour after your laptop left. This is what it had said until then.";
+    const message =
+      "The command was stopped because your laptop was away for an hour. This is its output up to that point.";
     this.#stop({ code: "time", message }, "SIGTERM");
     setTimeout(() => this.over || this.#started.at(-1)?.signal("SIGKILL"), 10_000).unref();
   }
@@ -230,15 +231,15 @@ export class Run {
 
 export class ClosingError extends Error {
   constructor() {
-    super("This machine is closing. Ask for another.");
+    super("This machine is shutting down. Use another one.");
   }
 }
 
 async function outOfMemory(): Promise<string> {
   const of = memoryHere()?.ramOf;
-  const size = of ? `, which has ${Number((of / 1024 ** 3).toFixed(1))} GB` : "";
-  const more = (await isBox()) ? " It may have more with memory in the account's settings." : "";
-  return `the memory ran out on the machine${size}, during this run, so the kernel ended a program there.${more}`;
+  const size = of ? ` (${Number((of / 1024 ** 3).toFixed(1))} GB)` : "";
+  const more = (await isBox()) ? " To allow more, raise memory in the account's configuration." : "";
+  return `the machine${size} ran out of memory during this run, so the kernel killed a program.${more}`;
 }
 
 export const spell = (ms: number) =>
@@ -246,7 +247,7 @@ export const spell = (ms: number) =>
 
 export function reasonFor(e: Error): { code: ErrorCode; message: string } {
   if ((e as NodeJS.ErrnoException).code === "ENOSPC" || /No space left on device|ENOSPC/.test(e.message))
-    return { code: "disk", message: "The machine's disk is full, so this couldn't go on." };
+    return { code: "disk", message: "The machine's disk is full, so the command couldn't continue." };
   if (e instanceof ClosingError) return { code: "closing", message: e.message };
   const kinds = [
     [MismatchError, "mismatch"],
@@ -326,7 +327,7 @@ export class Runs {
     const enter = kept?.enter;
     if (!kept || !enter)
       throw new Error(
-        `There is no folder of a run ${into} here. One is held for an hour after a run with --keep has failed.`,
+        `There is no folder for run ${into} on this machine. Folders are kept for an hour after a run with --keep has failed.`,
       );
     return this.#add(id, kept.project, { maxMs, tty, keep: false }, () => async (say, onStart, _, cgroup) => {
       kept.visitors++;

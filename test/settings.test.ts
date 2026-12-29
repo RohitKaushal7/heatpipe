@@ -65,7 +65,7 @@ test("a suggestion says how sure it is, what changes on both sides, and what to 
     expect(text).toMatch(/Machine size +c-16 +→ +c-8 +sure/);
     expect(text).toContain("$13 a month less for machines, up to 52 min more waiting");
     expect(text).toContain('size = "c-8" under [accounts.work] in config.toml');
-    expect(text).toContain("The next start is from plain Ubuntu, which takes minutes");
+    expect(text).toContain("The next start is from plain Ubuntu (3 minutes)");
     expect(text).not.toContain("…");
   }
 });
@@ -100,11 +100,11 @@ test("too early, nothing yet, and nothing to compare with are said in words", ()
   const empty = draw([], { past: EMPTY }).s.toString();
   expect(empty).toContain("Learning from your days");
   expect(empty).toMatch(/Idle time +10 min +learning, 0 of 7 days/);
-  expect(empty).toMatch(/Machine size +c-16 +nothing to compare it with/);
+  expect(empty).toMatch(/Machine size +c-16 +nothing to compare it with yet/);
   expect(empty).not.toMatch(/NaN|undefined|null|Infinity/);
   // A daemon from before says neither the size nor which others there are.
   const old = draw([], { account: { size: undefined, sizes: undefined, maxRunHours: undefined } }).s.toString();
-  expect(old).toContain("nothing to compare it with");
+  expect(old).toContain("nothing to compare it with yet");
   expect(old).toMatch(/→ +20 min/);
   expect(old).not.toMatch(/NaN|undefined|null|Longest run/);
 });
@@ -160,24 +160,24 @@ test("of several accounts it is the one that is used, by name", () => {
 
 test("a limit that will be reached and a run that nearly was too long are in red", () => {
   const { s } = draw([], { account: { limit: 25, maxRunHours: 0.05 } });
-  for (const text of [/at this pace it is reached on \d+ Jan/, "the longest took 2 min 26 s"]) {
+  for (const text of [/at this pace you will reach it on \d+ Jan/, "the longest took 2 min 26 s"]) {
     const at = s.find(text)!;
     expect(s.at(at.x, at.y).fg).toBe(C.bad);
   }
-  expect(draw([], { account: { limit: 20 } }).s.toString()).toContain("it is reached");
+  expect(draw([], { account: { limit: 20 } }).s.toString()).toContain("the limit is reached");
 });
 
 test("why heavy commands stayed is said when a setting could change it, whatever is in the reason", () => {
   const stayed = Array.from({ length: 6 }, (_, i) => ({
     ...PAST.runs[0]!,
     ...{ id: `s${i}`, machine: "here", at: NOW - i * MINUTE, endedAt: NOW, because: "variable" },
-    reason: `DATABASE_URL is set\x1b[2J for it ${"and so on ".repeat(30)}`,
+    reason: `DATABASE_URL is set,\x1b[2J but it ${"and so on ".repeat(30)}`,
   }));
   for (const size of SIZES) {
     const { s } = draw([], { size, past: { ...PAST, runs: [...PAST.runs, ...stayed] } });
-    expect(s.toString()).toMatch(/Kept here +6 runs of shop: DATABASE_URL is set for it and .*…/);
+    expect(s.toString()).toMatch(/Ran locally +6 runs of shop: DATABASE_URL is set, but it .*…/);
   }
-  expect(draw([]).s.toString()).toMatch(/Kept here +nothing often enough to change a setting for/);
+  expect(draw([]).s.toString()).toMatch(/Ran locally +nothing happened often enough to suggest a change/);
 });
 
 test("a machine whose cores are all busy a lot is said to be, though no bigger one is suggested", () => {
@@ -196,14 +196,14 @@ test("what isn't known isn't called a fit", () => {
     minutes: PAST.minutes.map((m) => ({ ...m, most: 4, ram: 2 ** 30 })),
   };
   const alone = draw([], { past: small, account: { size: "c-4", sizes: only } }).s.toString();
-  expect(alone).toMatch(/Machine size +c-4 +there is no smaller one to compare it with/);
+  expect(alone).toMatch(/Machine size +c-4 +there is no smaller size to compare it with/);
   expect(alone).not.toMatch(/c-4 .*fits you/);
   const s = testSheet(80, 24);
   const m = settingsView(statusOf([], NOW), PAST, 0.2, NOW);
   const unsure = { ...m, idle: { ...m.idle!, advice: { is: "unsure" as const, value: 5 } } };
   drawSettings(s, firstView(NOW), unsure, { now: NOW, mistake: null, config: CONFIG });
   expect(s.toString()).toMatch(/Idle time +10 min +not sure yet/);
-  expect(s.toString()).toContain("5 min comes to less, but not on enough days");
+  expect(s.toString()).toContain("5 min would cost less, but not on enough days");
   expect(s.toString()).not.toMatch(/Idle time.*fits/);
 });
 
@@ -221,7 +221,7 @@ test("the first run that is still going, a limit with cents, and a long account 
     account: { limit: 12.5 },
   }).s.toString();
   expect(text).not.toContain("nothing has run yet");
-  expect(text).toMatch(/Longest run +6 h +nothing to go by yet/);
+  expect(text).toMatch(/Longest run +6 h +no runs yet/);
   expect(text).toMatch(/Monthly limit +\$12\.50 /);
   for (const size of SIZES) {
     const account = "production-north";

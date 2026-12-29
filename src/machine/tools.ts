@@ -73,7 +73,7 @@ export function ensureSetup(
   if (!setup) return Promise.resolve();
   let mayStart = false;
   const telling = setTimeout(
-    () => mayStart || log("waiting for another command to set up its system packages or script"),
+    () => mayStart || log("waiting for another command to finish installing system packages"),
     2000,
   );
   const mine = turn.then(async () => {
