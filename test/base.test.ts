@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ensureBase } from "../src/commands/base.ts";
-import { refuseHidden } from "../src/laptop/base.ts";
+import { buildBaseOn, missingBase, refuseHidden } from "../src/laptop/base.ts";
 import { resolveProject } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
 import { LinkLostError, type ProjectLink } from "../src/laptop/link.ts";
@@ -38,7 +37,11 @@ async function start(answers: object[]) {
     })(),
     close() {},
   } as unknown as ProjectLink;
-  return { db: openDb(state), asked, build: () => ensureBase(link, dir, p) };
+  const build = async () => {
+    const want = await missingBase(dir, p);
+    return want !== null && (await buildBaseOn(link, p, want, { log() {} })) !== null;
+  };
+  return { db: openDb(state), asked, build };
 }
 
 test("a connection lost while a base is built says nothing about the base", async () => {
@@ -49,7 +52,7 @@ test("a connection lost while a base is built says nothing about the base", asyn
 
 test("a base that can't be built is left alone for an hour, and then tried again", async () => {
   const s = await start([{ t: "error", code: "base", message: "the registry is down" }]);
-  expect(await s.build()).toBe(false);
+  await expect(s.build()).rejects.toThrow("the registry is down");
   const [b] = s.db.broken();
   expect(b).toMatchObject({ error: "the registry is down" });
   const asked = s.asked.length;

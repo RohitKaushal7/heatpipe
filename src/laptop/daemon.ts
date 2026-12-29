@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Use } from "../shared/protocol.ts";
 import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
-import { archiveLink, type MainBase, mainBase, requestBase } from "./base.ts";
+import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
 import { CloudRefused } from "./cloud.ts";
 import { type CloudAccount, type HandAccount, isCloud, type Resolved, readAccounts, resolveProject } from "./config.ts";
 import { type Contact, contact, StoppedError } from "./contact.ts";
@@ -36,6 +36,9 @@ function notify(title: string, text: string): void {
 }
 
 type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string | null; run: string | null };
+/** Tells a command something. `step`: one of many, for who wants to know exactly. */
+type Say = (line: string, step?: boolean) => void;
+type FirstBase = { about: string; hear: Set<Say>; done: Promise<"built" | "failed" | "lost"> };
 /** An account's keeper, and what it goes by. */
 type Kept = { keeper: Keeper; token: string; settings: string };
 
@@ -217,7 +220,7 @@ export async function runDaemon(): Promise<void> {
 
   async function serve(wire: Wire<ToDaemon, FromDaemon>): Promise<void> {
     let command: Command | null = null;
-    const say = (line: string) => void wire.send({ t: "log", line });
+    const say: Say = (line, step) => void wire.send({ t: "log", line, step });
     const pidOf = () => ({ pid: command!.need.who.pid, pidStart: command!.need.who.start });
     await wire.send({ t: "hello", pid: me.pid });
     try {
@@ -237,7 +240,14 @@ export async function runDaemon(): Promise<void> {
             commands.add(one);
             void wire.closed.then(() => commands.delete(one)); // (at once, also while a machine is still being made for it)
           }
-          const gave = await (msg.t === "need" ? give(command, say) : giveAgain(command, msg.machine)).catch(
+          const { patience } = msg;
+          const giving =
+            msg.t === "again"
+              ? giveAgain(command, msg.machine)
+              : patience === undefined
+                ? give(command, say)
+                : giveSoon(command, patience, say);
+          const gave = await giving.catch(
             (e): FromDaemon =>
               e instanceof GoneError
                 ? { t: "gone", message: e.message }
@@ -324,13 +334,98 @@ export async function runDaemon(): Promise<void> {
     return { t: "down", ...(await (await keeperFor(accounts[0]!, true)).rebuild()) };
   }
 
-  async function give(command: Command, say: (line: string) => void): Promise<FromDaemon> {
-    const got = await giveMachine(command, say);
-    const projects = seen.get(command.machine!) ?? new Map<string, string>();
-    seen.set(command.machine!, projects.set(command.need.project.key, command.need.dir));
-    return got;
+  /** A machine that is ready for the command's project. */
+  async function give(command: Command, say: Say): Promise<FromDaemon> {
+    const { need } = command;
+    for (;;) {
+      const c = await giveMachine(command, say);
+      const projects = seen.get(c.name) ?? new Map<string, string>();
+      seen.set(c.name, projects.set(need.project.key, need.dir));
+      const base = await firstBase(c, need);
+      const got: FromDaemon = { t: "machine", name: c.name, socket: c.socket };
+      if (!base) return got;
+      if (need.patience !== undefined) return LATER;
+      say(base.about);
+      base.hear.add(say);
+      const how = await Promise.race([base.done, command.wire.closed]);
+      base.hear.delete(say);
+      if (how !== "lost") return got;
+      command.machine = null; // (it went away meanwhile)
+    }
   }
-  async function giveMachine(command: Command, say: (line: string) => void): Promise<FromDaemon> {
+  const LATER: FromDaemon = { t: "later", message: "no machine is ready for this project yet" };
+  /** The same for a command that waits only so long. What it asked for comes all the same, for the next one. */
+  async function giveSoon(command: Command, patience: number, say: Say): Promise<FromDaemon> {
+    const start = performance.now();
+    let isQuiet = patience === 0;
+    const ready = give(command, (line, step) => {
+      if (!isQuiet) say(line, step);
+    });
+    const tooLong = async () => {
+      const how = await expected(command.need);
+      if (how === "long") isQuiet = true;
+      // (a moment in any case: for what is up to be handed over, and for a refusal, which says more than "later")
+      const wait = Math.max(how === "long" ? 0 : patience, how === "up" ? 1000 : 50);
+      await Bun.sleep(start + wait - performance.now());
+      return LATER;
+    };
+    return Promise.race([ready, tooLong()]).finally(() => {
+      isQuiet = true;
+      ready.catch(() => {});
+    });
+  }
+  async function expected(need: Need): Promise<"up" | "soon" | "long"> {
+    const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
+    if (account && isCloud(account) && !need.host) return (await keeperFor(account, false)).expect(need.maxMs);
+    const c = account && contacts.get(handName(account.name, need.host ?? (account as HandAccount).host));
+    return c?.isUp ? "up" : "soon";
+  }
+
+  /** The first bases that are being built, by the machine and the project. Not by the command that came first: whoever waits may
+   * leave, and the next one shouldn't have to begin again. */
+  const firstBases = new Map<string, FirstBase>();
+  async function firstBase(c: Contact, need: Need): Promise<FirstBase | null> {
+    const { key, name } = need.project;
+    const has = () => c.use?.holds.bases[key] !== undefined;
+    if (!need.base || has()) return null;
+    const id = `${c.name} ${key}`;
+    if (!firstBases.has(id)) await c.ask(); // (what it said last may be ten seconds old)
+    if (has()) return null;
+    const p = await resolveProject(need.dir, configDir());
+    const want = await missingBase(need.dir, p);
+    const going = firstBases.get(id);
+    if (going || !want) return going ?? null;
+    const hear = new Set<Say>();
+    const tell: Say = (line, step) => {
+      for (const say of hear) say(line, step);
+    };
+    const build = async (): Promise<"built" | "failed" | "lost"> => {
+      const start = performance.now();
+      const link = await openProject(c.socket, { key, name });
+      try {
+        const info = await buildBaseOn(link, p, want, { log: (line) => tell(line, true) });
+        tell(readyBase(info, performance.now() - start));
+        return "built";
+      } finally {
+        link.close();
+        c.renew(key);
+        await c.ask(); // (what the machine holds has changed)
+      }
+    };
+    const done = build()
+      .catch((e: Error) => {
+        console.error(`${key}: ${e.message}`);
+        if (e instanceof LinkLostError) return "lost" as const;
+        tell(e.message);
+        tell("so this runs without a base");
+        return "failed" as const;
+      })
+      .finally(() => firstBases.delete(id));
+    const made = { about: `${aboutBase(p, want)}, which is needed once and takes a minute or so`, hear, done };
+    firstBases.set(id, made);
+    return made;
+  }
+  async function giveMachine(command: Command, say: Say): Promise<Contact> {
     const { need } = command;
     const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
     if (!account) throw new Error(`There is no account ${need.account} in the configuration any more.`);
@@ -354,7 +449,7 @@ export async function runDaemon(): Promise<void> {
         });
         const how = await Promise.race([ready, lost(), command.wire.closed.then(() => "left" as const)]);
         left = true;
-        if (how !== "lost") return { t: "machine", name: m.name, socket: m.socket };
+        if (how !== "lost") return m;
       }
     }
     const c = handContact(
@@ -363,7 +458,7 @@ export async function runDaemon(): Promise<void> {
     );
     command.machine = c.name;
     await Promise.race([c.ready(say, { firstTry: true }), command.wire.closed]);
-    return { t: "machine", name: c.name, socket: c.socket };
+    return c;
   }
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
@@ -405,7 +500,7 @@ export async function runDaemon(): Promise<void> {
         const p = await resolveProject(dir, configDir()).catch(() => null); // (the folder may be gone)
         const want = p && (await mainBase(dir, p));
         if (!want || c.use!.holds.bases[key] === want.id) continue;
-        if (db.isBroken(key, want.id)) continue;
+        if (db.isBroken(key, want.id) || firstBases.has(`${c.name} ${key}`)) continue;
         await buildNow(c, p, want);
       }
     } finally {
@@ -413,17 +508,12 @@ export async function runDaemon(): Promise<void> {
     }
   }
   async function buildNow(c: Contact, p: Resolved, want: MainBase): Promise<void> {
-    const url = await archiveLink(p.origin, want.commit);
     const link = await openProject(c.socket, { key: p.key, name: p.project.name });
     console.error(`${new Date().toISOString()} ${c.name}: building a new base for ${p.key}, ${want.id}`);
     try {
-      await requestBase(link, { ...want, url, quiet: true }, () => {});
-      db.baseWorked(p.key);
+      await buildBaseOn(link, p, want, { quiet: true, log: () => {} });
     } catch (e) {
-      const { message } = e as Error;
-      console.error(`${p.key}: ${message}`);
-      // If the connection went with it, that says nothing about the base.
-      if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, message);
+      console.error(`${p.key}: ${(e as Error).message}`);
     } finally {
       link.close();
       await c.ask(); // (what the machine holds has changed)

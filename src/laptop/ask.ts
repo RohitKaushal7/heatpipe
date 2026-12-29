@@ -22,6 +22,9 @@ export class RefusedError extends Error {
   }
 }
 
+/** No machine is ready for the project within the command's patience. */
+export class LaterError extends Error {}
+
 type Talk = { wire: Wire<FromDaemon, ToDaemon>; hear(): Promise<FromDaemon | null> };
 
 /** The daemon, started if there is none and replaced if it hangs. */
@@ -84,11 +87,13 @@ export function needMachine(
   o: Omit<Need, "who"> & {
     command: string;
     say(line: string): void;
+    /** Hears each step of a base that is built. */
+    step?(line: string): void;
     /** This machine and no other: it has something. */
     on?: string;
   },
 ): Machine {
-  const { command, say, on, ...rest } = o;
+  const { command, say, step, on, ...rest } = o;
   const who = { pid: process.pid, start: identity(process.pid)!, version: version(), speaks: speaks() };
   const need: Need = { ...rest, who };
   let talk: Talk | null = null;
@@ -104,8 +109,9 @@ export function needMachine(
       for (;;) {
         const got = await talk.hear();
         if (!got) break;
-        if (got.t === "log") say(got.line);
-        else return got;
+        if (got.t !== "log") return got;
+        if (got.step) step?.(got.line);
+        else say(got.line);
       }
     talk = null;
     return null;
@@ -119,6 +125,7 @@ export function needMachine(
         const got = await ask(on ? { t: "again", machine: on, ...need } : { t: "need", ...need });
         if (got?.t === "gone") throw new GoneError(got.message);
         if (got?.t === "refused") throw new RefusedError(got.message, got.status);
+        if (got?.t === "later") throw new LaterError(got.message);
         if (got?.t !== "machine") continue;
         ({ name } = got);
         try {

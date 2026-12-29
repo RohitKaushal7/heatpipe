@@ -15,6 +15,10 @@ export type Need = {
   project: { key: string; name: string };
   /** The folder it is in, for what the project's base is made of. */
   dir: string;
+  /** The project has a [base] in its configuration. If the machine lacks it, it is built first. */
+  base: boolean;
+  /** For how many ms it waits until a machine is ready for the project. Without it, for as long as that takes. */
+  patience?: number;
   maxMs: number;
 };
 export type ToDaemon =
@@ -32,11 +36,13 @@ export type ToDaemon =
 export type FromDaemon =
   /** First of all. */
   | { t: "hello"; pid: number }
-  /** For the person or agent who waits. */
-  | { t: "log"; line: string }
+  /** For the person or agent who waits. `step`: one of many, for who wants to know exactly. */
+  | { t: "log"; line: string; step?: boolean }
   | { t: "machine"; name: string; socket: string }
   /** `status`: if it was the cloud that refused, its answer's. */
   | { t: "refused"; message: string; status?: number }
+  /** None is ready within the patience it had. One is on its way. */
+  | { t: "later"; message: string }
   /** The machine isn't there any more, nor what ran on it. */
   | { t: "gone"; message: string }
   | { t: "status"; status: Status }

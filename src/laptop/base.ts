@@ -5,8 +5,10 @@ import { type GitCtx, git, gitBytes, gitList, gitMaybe } from "../shared/git.ts"
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, BaseSpec, Setup, ToolVersions } from "../shared/protocol.ts";
 import type { Resolved, ToolsConfig } from "./config.ts";
+import { openDb } from "./db.ts";
 import { LinkLostError, type ProjectLink } from "./link.ts";
 import { packCommit } from "./pack.ts";
+import { stateRoot } from "./places.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { statedVersions, wantedTools } from "./versions.ts";
 
@@ -77,6 +79,36 @@ export async function mainBase(dir: string, p: Resolved): Promise<MainBase | nul
   return { gitDir, commit, id: await wantedBase(gitDir, commit, spec, needs), spec, ...needs };
 }
 
+/** The base that the project lacks, unless it was tried a short while ago and can't be built. */
+export async function missingBase(dir: string, p: Resolved): Promise<MainBase | null> {
+  const want = await mainBase(dir, p);
+  return want && !openDb(stateRoot()).isBroken(p.key, want.id) ? want : null;
+}
+
+/** Builds it. That it can't be is remembered, so that it isn't tried again by every run. */
+export async function buildBaseOn(
+  link: ProjectLink,
+  p: Resolved,
+  want: MainBase,
+  o: { quiet?: boolean; log(line: string): void },
+): Promise<BaseInfo> {
+  const db = openDb(stateRoot());
+  try {
+    const url = await archiveLink(p.origin, want.commit);
+    const info = await requestBase(link, { ...want, url, quiet: o.quiet }, o.log);
+    db.baseWorked(p.key);
+    return info;
+  } catch (e) {
+    if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, (e as Error).message); // (that says nothing about it)
+    throw e;
+  }
+}
+
+export const aboutBase = (p: Resolved, want: MainBase) =>
+  `building a base of ${p.project.branch} at ${want.commit.slice(0, 9)}`;
+export const readyBase = (info: BaseInfo, ms: number) =>
+  `base ${info.id} is ready, ${Math.ceil(info.bytes / 1e6)} MB, in ${(ms / 1000).toFixed(1)} s`;
+
 /** GitHub's short-lived link to a commit's files. With it the machine needs no login, and the laptop sends nothing. */
 export async function archiveLink(origin: string | null, commit: string): Promise<string | undefined> {
   if (!origin?.startsWith("github.com/")) return undefined;
@@ -108,6 +140,8 @@ export async function requestBase(
       if (msg.t === "log") log(msg.line);
       else if (msg.t === "base") return msg.info;
       else if (msg.t === "error" && msg.code === "archive") return msg.message;
+      else if (msg.t === "error" && msg.code === "closing")
+        throw new LinkLostError(msg.message); // (it was about to go)
       else if (msg.t === "error") throw new Error(msg.message);
     }
   };

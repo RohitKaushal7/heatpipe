@@ -122,6 +122,33 @@ async function start(o: Partial<CloudAccount> = {}, state?: string) {
   return s;
 }
 
+test("it can say how long a command would wait: not at all, for a start from an image, or for longer", async () => {
+  const s = await start();
+  expect(s.keeper.expect(SIX)).toBe("long"); // (nothing is there, not even an image)
+  s.slow.reach = 40_000;
+  const first = s.need();
+  while (s.db.machines().length === 0) await Bun.sleep(0);
+  expect(s.keeper.expect(SIX)).toBe("long"); // (on its way, from plain Ubuntu)
+  const m = await first;
+  expect(s.keeper.expect(SIX)).toBe("up");
+  s.boxes.get(m.name)!.silentFor = 1000;
+  expect(s.keeper.expect(SIX)).toBe("soon"); // (it is there, but doesn't answer at this moment)
+
+  const t = await start();
+  const image = { name: "heatpipe-image", region: "blr1", bytes: 1e9, minDisk: 25 };
+  t.fake.images.set(image.name, { ...image, id: 77, readyAt: 0 });
+  const saved = { ...image, account: "work", id: "77", state: "ready" as const, madeAt: 0 };
+  t.db.addImage({ ...saved, holds: { bases: {}, setup: {} } });
+  expect(t.keeper.expect(SIX)).toBe("soon");
+  t.slow.reach = 40_000;
+  const second = t.need();
+  while (t.db.machines().length === 0) await Bun.sleep(0);
+  expect(t.keeper.expect(SIX)).toBe("soon");
+  await second;
+  t.db.changeImage(image.name, { bad: true });
+  expect(t.keeper.expect(SIX)).toBe("up");
+});
+
 test("three commands at once get one machine, and each is told once what it waits for", async () => {
   const s = await start();
   s.slow.reach = 40_000;

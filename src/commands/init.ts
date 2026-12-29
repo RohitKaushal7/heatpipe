@@ -26,7 +26,6 @@ import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { installService } from "../laptop/service.ts";
 import { readToken, saveToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
-import { ensureBase } from "./base.ts";
 import { say, UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 import { inFolder, parseRun } from "./run.ts";
@@ -361,17 +360,16 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
     shown.begin("machine");
     const machine = needMachine({
       ...{ account: account.name, project: { key: p.key, name: p.project.name }, dir: cwd, maxMs: 0 },
-      ...{ command: "heatpipe init", say: () => {} },
+      ...{ base: p.project.base !== null, command: "heatpipe init", say: () => {} },
+      step(text) {
+        if (/^(installing |setting up )/.test(text)) shown.begin("tools");
+        else if (text.startsWith("install: ")) shown.begin("packages");
+        else if (text.startsWith("warm-up: ")) shown.begin("warm-up");
+      },
     });
     asking = machine;
     try {
       const link = await machine.first();
-      shown.end();
-      await ensureBase(link, cwd, p, (text) => {
-        if (/^(installing |setting up )/.test(text)) shown.begin("tools");
-        else if (text.startsWith("install: ")) shown.begin("packages");
-        else if (text.startsWith("warm-up: ")) shown.begin("warm-up");
-      });
       if (stopping) await stopping;
       shown.end();
       link.close();

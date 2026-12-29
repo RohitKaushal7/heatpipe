@@ -98,6 +98,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   let cutOffAt = Number.NEGATIVE_INFINITY; // when the cloud last couldn't be reached, counted the same way
   /** The machine that is being made, and what to tell those who wait for it. */
   let making: { done: Promise<void>; line: Promise<string> } | null = null;
+  /** Those that were made from the cloud's plain system, which takes minutes. */
+  const fromPlain = new Set<string>();
   const updated = new Set<string>();
   let tendedAt = Number.NEGATIVE_INFINITY;
   let sizes: Size[] | null = null;
@@ -174,6 +176,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || PLAIN);
       const want = { account: a.name, tag: d.tag, size, region: a.region, image, keys: await keyIds(), fresh: d.fresh };
       const e = await makeMachine(d, want);
+      if (!id) fromPlain.add(e.name);
       await bring(e.name).catch((error) => {
         // The next machine starts from the image before, or from plain Ubuntu.
         const from = error instanceof NoAnswerError && d.db.images(a.name).find((i) => i.id === id);
@@ -471,6 +474,15 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         if (now) await now.done;
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
       }
+    },
+    /** How long a command would wait: one that is up, one that comes from an image or doesn't answer at this moment, or minutes. */
+    expect(maxMs: number): "up" | "soon" | "long" {
+      const e = usable(maxMs);
+      const r = e && reached.get(e.name);
+      if (r) return r.silentFor === 0 ? "up" : "soon";
+      if (e) return fromPlain.has(e.name) ? "long" : "soon";
+      const images = d.db.images(a.name);
+      return images.some((i) => i.state === "ready" && !i.bad && i.region === a.region) ? "soon" : "long";
     },
     everyReached: (): Reached[] => [...reached.values()].filter((r) => !closing.has(r.name)),
     reachedOne: (name: string): Reached | null => reached.get(name) ?? null,

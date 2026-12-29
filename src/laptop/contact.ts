@@ -31,6 +31,8 @@ export type Contact = {
   reopen(): Promise<void>;
   /** Clears away what runs left. */
   prepareSave(): Promise<void>;
+  /** What is ready for this project's next command is out of date: the machine has something new for it. */
+  renew(project: string): void;
   /** Has Ubuntu updated; `use` says "building" until it is done. */
   update(): Promise<void>;
   /** Has the machine switch itself off. Resolves when it does, or after 5 seconds. */
@@ -286,6 +288,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       if (!control) throw new Error("the machine can't be reached");
       await request(control, { t: "prepareSave" }, "ready", 120_000);
     },
+    renew: (project) => dropReady(project),
     update: async () => void (await control?.wire.send({ t: "update" })),
     reopen: async () => void (await control?.wire.send({ t: "reopen" })),
     // Waits until the machine is going, which ends the connection. One closed right after the word would take the word with it.

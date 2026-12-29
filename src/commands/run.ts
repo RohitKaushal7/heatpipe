@@ -3,7 +3,7 @@ import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
 import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
-import { LinkLostError, type ProjectLink, RunnerError } from "../laptop/link.ts";
+import { RunnerError } from "../laptop/link.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -12,7 +12,6 @@ import { takeSnapshot } from "../laptop/snapshot.ts";
 import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
 import { depsKey } from "../shared/deps.ts";
 import { times } from "../shared/times.ts";
-import { ensureBase } from "./base.ts";
 import { FAILED, raise, say, write } from "./common.ts";
 
 export type RunOptions = {
@@ -132,23 +131,12 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     host: o.host,
     project: { key: p.key, name: p.project.name },
     dir: cwd,
+    base: p.project.base !== null,
     maxMs,
     command: asShell ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
   });
-  // A project's first run on a machine has its base built, and then a connection that knows of it.
-  const connect = async (): Promise<ProjectLink> => {
-    for (;;) {
-      const link = await machine.first();
-      try {
-        if (!(await ensureBase(link, cwd, p))) return link;
-      } catch (e) {
-        if (!(e instanceof LinkLostError)) throw e;
-      }
-      link.close();
-    }
-  };
-  const opening = timed("connect", connect());
+  const opening = timed("connect", machine.first());
   opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
   const snapshots = await timed(
     "snapshot",
@@ -197,7 +185,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     const terminal = asShell ? takeTerminal() : null;
     let started = false;
     const job = runOn(
-      { ...machine, first: () => (first++ === 0 ? opening : connect()) },
+      { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
       {
         maxMs,
         snapshot: snapshot!,

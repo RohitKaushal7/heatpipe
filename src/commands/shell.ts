@@ -28,7 +28,7 @@ async function lookInto(id: string): Promise<number> {
   const link = losses("The shell is still there. Ctrl-C ends it.");
   const maxMs = times().maxRun;
   const machine = needMachine({
-    ...{ account: "", project, dir: process.cwd(), maxMs, on: row.machine },
+    ...{ account: "", project, dir: process.cwd(), base: false, maxMs, on: row.machine },
     ...{ command: `heatpipe shell --run ${id}`, say: () => {} },
   });
   const first = await machine.first().catch((e) => {
