@@ -12,8 +12,8 @@ export const BOOTED = `for i in $(seq 600); do
     case $(systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac; sleep 0.1
   done`;
 
-/** Waits until a new machine lets us in, and sets it up unless its image had that done. */
-export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> {
+/** Waits until a new machine lets us in, says so by `letIn`, and sets it up unless its image had that done. */
+export async function settle(to: SshTarget, giveUp: AbortSignal, letIn?: () => void): Promise<void> {
   const mark = `${LIB}/setup-version`;
   const start = performance.now();
   for (;;) {
@@ -25,6 +25,7 @@ export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> 
     // Nor does asking again and again help: whoever wants it tries later, and a server may shut out one that knocks too often.
     if (r.code !== 0 && to.via) throw unreachable(to, r.stderr, r.code);
     if (r.code === 0) {
+      letIn?.();
       if (Buffer.from(r.stdout).toString().trim() === setupVersion) return;
       break;
     }

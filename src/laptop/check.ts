@@ -21,7 +21,8 @@ type CheckTools = {
   cloudFor(account: string): Promise<{ cloud: Cloud; idle: number } | null>;
   db: Db;
   clock: Clock;
-  reach(e: MachineEntry): Promise<Asked | null>;
+  /** "let in": the machine itself lets us in, but its runner doesn't answer, as while it is being set up again. */
+  reach(e: MachineEntry): Promise<Asked | "let in" | null>;
   /** Whether there is a daemon, be it one that hangs. */
   hasDaemon(): boolean;
 };
@@ -65,6 +66,7 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
 
   let cloud = await lookAt(first, tools);
   let asked: Asked | null = null;
+  let isThere = false;
   const start = d.clock.steady();
   const hasRunner = first.state === "up" || first.state === "starting";
   try {
@@ -73,7 +75,9 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
     while (cloud !== "unreachable" && cloud !== "off" && cloud !== "mismatch" && cloud !== "fading" && hasRunner) {
       const e = entry();
       if (!e) return null; // (the daemon is alive after all)
-      asked = e.address ? await d.reach(e) : null;
+      const got = e.address ? await d.reach(e) : null;
+      isThere = got !== null;
+      asked = got === "let in" ? null : got;
       if (asked) break;
       if (d.clock.steady() - start >= patience) {
         cloud = await lookAt(e, tools);
@@ -88,6 +92,7 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
     const seen = {
       cloud,
       runner: asked && { inUse: asked.use.inUse || asked.use.building, idleFor: asked.use.idleFor },
+      letIn: isThere,
       silentFor: asked ? 0 : d.clock.steady() - start,
       imageReady: e.state === "saving" && (await account.cloud.images()).some((i) => i.name === e.image && i.ready),
     };
@@ -100,6 +105,8 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
       return `${name} can't be managed: ${odd} Run heatpipe init for a new token.`;
     }
     const what = verdict(e, seen, d.clock.now(), o);
+    if (what === "keep" && cloud === "absent" && isThere)
+      return `${name} can't be managed: ${OTHER_TEAM} Run heatpipe init for a new token.`;
     if (what === "forget") d.db.dropMachine(name, "the cloud doesn't know it any more", d.clock.now());
     if (what !== "delete") return null;
     if (asked && !(await asked.close())) return null; // (a run has reached it)

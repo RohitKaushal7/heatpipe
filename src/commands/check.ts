@@ -40,7 +40,7 @@ export async function checkCommand(): Promise<number> {
 }
 
 /** Asks a runner over a connection of its own: the daemon's may be the trouble. */
-async function reach(e: MachineEntry, keyFile: string): Promise<Asked | null> {
+async function reach(e: MachineEntry, keyFile: string): Promise<Asked | "let in" | null> {
   const socket = path.join(socketDir(), `c-${process.pid}-${e.name.slice(-6)}`);
   const to = { name: e.name, address: e.address!, hostKey: e.hostKey, keyFile };
   const tunnel = await openTunnel(to, socket).catch(() => null);
@@ -79,5 +79,5 @@ async function reach(e: MachineEntry, keyFile: string): Promise<Asked | null> {
       stop,
     };
   stop();
-  return null;
+  return "let in"; // (without that there would be no tunnel)
 }

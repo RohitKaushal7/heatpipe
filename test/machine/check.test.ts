@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { DropletHost } from "../cloud/fake.ts";
+import type { DropletHost, FakeMachine } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
 import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
@@ -45,6 +45,20 @@ test.concurrent("the daemon hangs during a run: the check leaves the machine, an
   expect(s.names().length).toBe(1);
   process.kill(daemon, "SIGCONT");
   expect(await r.end()).toMatchObject({ code: 6, stdout: "up\ndone\n" });
+}, 60_000);
+
+test.concurrent("a machine the cloud denies, which lets us in while its runner is down, stays in the record", async () => {
+  const s = await cloudy(host, { saves: false, times: { ...FAST, unknown: 500 } });
+  await s.l.heatpipe(s.dir, ["run", "--", "true"]);
+  pauseDaemon(s);
+  const [[id, machine]] = [...s.fake.machines] as [[string, FakeMachine]];
+  await host.sh(machine.name, "systemctl stop heatpipe-runner");
+  s.fake.machines.delete(id);
+  await Bun.sleep(2000); // (one just made is given longer)
+  const r = await s.l.heatpipe(s.dir, ["check"]);
+  expect(r.stdout).toContain(`${machine.name} can't be managed`);
+  expect(s.l.db().machine(machine.name)).not.toBeNull();
+  s.fake.machines.set(id, machine);
 }, 60_000);
 
 test.concurrent("stopped as systemd does it, the daemon deletes a machine nobody uses", async () => {

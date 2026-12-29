@@ -157,3 +157,11 @@ test("one that was seen without tags, as it is while the cloud deletes it, is fo
   expect(says({ bareAt: ago(0.1), madeAt: ago(0.5) }, { cloud: "absent", silentFor: 0 })).toBe("forget");
   expect(says({ bareAt: ago(0.1) }, { cloud: "absent", runner: { inUse: true, idleFor: 0 } })).toBe("keep");
 });
+
+test("one that has let us in is there, whatever the cloud says, also while it is still being set up", () => {
+  const long = { cloud: "absent", silentFor: 60 * MIN } as const;
+  for (const state of ["up", "starting"] as const) {
+    expect(says({ state, madeAt: ago(60) }, { ...long, letIn: true })).toBe("keep");
+    expect(says({ state, madeAt: ago(60) }, long)).toBe("forget");
+  }
+});

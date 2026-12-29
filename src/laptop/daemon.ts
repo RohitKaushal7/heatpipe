@@ -126,7 +126,7 @@ export async function runDaemon(): Promise<void> {
     const keeper = makeKeeper(account, {
       ...{ cloud: openCloud(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
       keys: async (cloud) => [await cloud.addKey("heatpipe", key.public)],
-      reach: (e, giveUp, about) => reach(e, key.file, giveUp, about),
+      reach: (e, giveUp, about, letIn) => reach(e, key.file, giveUp, about, letIn),
     });
     return { keeper, token, settings: JSON.stringify(account) };
   }
@@ -135,10 +135,11 @@ export async function runDaemon(): Promise<void> {
     keyFile: string,
     giveUp: AbortSignal,
     about: () => { idle: number; closing: boolean },
+    letIn: () => void,
   ): Promise<Contact> {
     const { name, hostKey } = e;
     const to = { name, address: e.address!, hostKey, keyFile };
-    await settle(to, giveUp);
+    await settle(to, giveUp, letIn);
     const c = contact(to, {
       name,
       here: () => ({

@@ -60,7 +60,7 @@ async function start() {
         heard: { at: clock.now() - heard.ago, inUse: heard.inUse, usedAt: clock.now() - heard.ago },
       }),
     reach,
-    check: (o: { cloud?: Cloud; reach?: () => Promise<Asked | null>; daemon?: boolean } = {}) =>
+    check: (o: { cloud?: Cloud; reach?: () => Promise<Asked | "let in" | null>; daemon?: boolean } = {}) =>
       check({
         cloudFor: async () => ({ cloud: o.cloud ?? cloud, idle: 10 * MIN }),
         ...{ db, clock, reach: o.reach ?? reach, hasDaemon: () => o.daemon ?? false },
@@ -258,6 +258,18 @@ test("with a token for another team a machine whose runner answers isn't forgott
   const other = await start();
   expect(await s.check({ cloud: other.cloud })).toEqual([expect.stringContaining("team")]);
   expect([s.left(), s.db.machines().length]).toEqual([[s.e.name], 1]);
+});
+
+test("nor is one that lets us in while its runner doesn't answer, as when it is being set up again", async () => {
+  const s = await start();
+  s.up({ inUse: true, ago: 0 });
+  s.clock.pass(5 * MIN);
+  const other = await start();
+  const reach = async () => "let in" as const;
+  expect(await s.check({ cloud: other.cloud, reach })).toEqual([expect.stringContaining("team")]);
+  expect([s.left(), s.db.machines().length]).toEqual([[s.e.name], 1]);
+  expect(await s.check({ cloud: other.cloud, reach: async () => null })).toEqual([]);
+  expect(s.db.machines()).toEqual([]);
 });
 
 test("a delete that doesn't get through opens the machine again", async () => {

@@ -44,6 +44,9 @@ export type Seen = {
   cloud: "on" | "off" | "absent" | "unreachable" | "denied";
   /** Its runner's answer, if it gave one. It counts the idle time itself, so the laptop's clock doesn't matter. */
   runner: { inUse: boolean; idleFor: number } | null;
+  /** The machine itself let us in, with its own host key, though its runner doesn't answer yet: it is being set up, which can take
+   * minutes. */
+  letIn?: boolean;
   /** How long the runner has been asked in vain, with a network. */
   silentFor: number;
   imageReady: boolean;
@@ -66,7 +69,7 @@ export function verdict(
     // Seen on its way out before, and gone now: then nothing is left to wait for.
     if (e.bareAt && !seen.runner) return "forget";
     // One that answers is there, whatever the cloud says: the token must be another team's.
-    if (seen.runner || (e.state === "up" && seen.silentFor < t.unknown)) return "keep";
+    if (seen.runner || seen.letIn || (e.state === "up" && seen.silentFor < t.unknown)) return "keep";
     // A machine just made may not be in the cloud's lists yet.
     return since(e.madeAt) < (e.id === null && e.state === "maybe" ? t.maybe : t.unanswered) ? "keep" : "forget";
   }

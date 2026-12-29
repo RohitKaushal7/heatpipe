@@ -33,8 +33,14 @@ export type KeeperTools = Tools & {
   /** The ids of the SSH keys that may log in, as this cloud has them. */
   keys(cloud: Cloud): Promise<string[]>;
   fresh(): Promise<Fresh>;
-  /** Resolves once the machine is set up and its runner answers, however long that takes. */
-  reach(e: MachineEntry, giveUp: AbortSignal, now: () => { idle: number; closing: boolean }): Promise<Reached>;
+  /** Resolves once the machine is set up and its runner answers, however long that takes. `letIn` is called as soon as the machine
+   * itself has let us in, which proves that it is there. */
+  reach(
+    e: MachineEntry,
+    giveUp: AbortSignal,
+    now: () => { idle: number; closing: boolean },
+    letIn: () => void,
+  ): Promise<Reached>;
   /** A command is there that needs this machine, whether the machine knows it yet or not. */
   isWaitedFor(name: string): boolean;
   /** For the person, whatever they are looking at. */
@@ -103,6 +109,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   const reached = new Map<string, Reached>();
   /** On their way to being reached. */
   const bringing = new Map<string, Promise<void>>();
+  /** Those of them that have let us in: they are there, though it can take minutes until their runner answers. */
+  const inside = new Set<string>();
   /** About to go: no command gets them any more. */
   const closing = new Set<string>();
   /** The cloud had them once, and not any more when it was last asked. */
@@ -258,7 +266,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         let got = null as Reached | null;
         let error = null as Error | null;
         const about = () => ({ idle: idle(), closing: isClosing(name) });
-        d.reach(d.db.machine(name)!, giveUp.signal, about).then(
+        d.reach(d.db.machine(name)!, giveUp.signal, about, () => void inside.add(name)).then(
           (r) => {
             if (giveUp.signal.aborted) r.stop();
             else got = r;
@@ -286,7 +294,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       } finally {
         if (!reached.has(name)) giveUp.abort();
       }
-    })().finally(() => bringing.delete(name));
+    })().finally(() => {
+      bringing.delete(name);
+      inside.delete(name);
+    });
     bringing.set(name, work);
     return work;
   }
@@ -352,6 +363,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const seen = {
       cloud,
       runner: answers && { inUse, idleFor: inUse ? 0 : answers.idleFor },
+      letIn: inside.has(name),
       // Without a network it isn't asked at all, and right after an outage it needs a moment.
       silentFor: Math.min(
         r ? r.silentFor : d.clock.steady() - (knownSince.get(name) ?? 0),

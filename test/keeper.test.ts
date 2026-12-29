@@ -938,6 +938,8 @@ test("a token for another team doesn't make heatpipe forget a machine that is up
     isWaitedFor: () => false,
     notify: (_, t) => void s.notes.push(t),
   });
+  // (the clock below runs ahead of what takes real time, as reaching it does: see the next test for that)
+  while (!keeper.reachedOne(m.name)) await Bun.sleep(0);
   for (let i = 0; i < 30; i++) {
     s.clock.pass(10_000);
     await keeper.tick();
@@ -945,6 +947,58 @@ test("a token for another team doesn't make heatpipe forget a machine that is up
   expect([s.names(), s.db.machines().map((x) => x.name), s.notes.length]).toEqual([[m.name], [m.name], 1]);
   expect(await keeper.down({ force: true })).toMatchObject({ ok: false, message: expect.stringContaining("team") });
   expect(s.db.machines().length).toBe(1);
+});
+
+test("nor does it while a machine that has let us in is still being set up again, however long that takes", async () => {
+  const s = await start();
+  const m = await s.need();
+  const other = await start(); // (a cloud that says there is no such machine)
+  const ready = Promise.withResolvers<void>();
+  const begin = (lets: boolean) =>
+    makeKeeper(account(), {
+      ...{ cloud: other.cloud, db: s.db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
+      fresh: async () => ({ hostKey: "", userData: "" }),
+      async reach(e, _giveUp, _about, letIn) {
+        if (lets) letIn();
+        await ready.promise;
+        return s.boxes.get(e.name)!;
+      },
+      isWaitedFor: () => false,
+      notify: (_, t) => void s.notes.push(t),
+    });
+  const keeper = begin(true);
+  for (let i = 0; i < 12; i++) {
+    s.clock.pass(10_000);
+    await keeper.tick();
+  }
+  expect(s.db.machines().map((x) => x.name)).toEqual([m.name]);
+  ready.resolve();
+  while (!keeper.reachedOne(m.name)) await Bun.sleep(0);
+  for (let i = 0; i < 12; i++) {
+    s.clock.pass(10_000);
+    await keeper.tick();
+  }
+  expect([s.db.machines().length, s.notes.length]).toEqual([1, 1]);
+});
+
+test("one that the cloud doesn't know and that lets nobody in is forgotten by a new daemon", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.boxes.get(m.name)!.busy = true;
+  await s.pass(5 * MIN); // (one just made is given longer)
+  s.fake.machines.clear();
+  const keeper = makeKeeper(account(), {
+    ...{ cloud: s.cloud, db: s.db, clock: s.clock, tag: TAG, keys: async () => ["7"] },
+    fresh: async () => ({ hostKey: "", userData: "" }),
+    reach: () => new Promise(() => {}),
+    isWaitedFor: () => false,
+    notify: () => {},
+  });
+  for (let i = 0; i < 4; i++) {
+    s.clock.pass(10_000);
+    await keeper.tick();
+  }
+  expect(s.db.machines()).toEqual([]);
 });
 
 test("down without --force asks first when the machine can't be asked and was in use", async () => {
