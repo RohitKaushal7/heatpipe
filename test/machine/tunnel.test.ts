@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
 import { LinkLostError, openProject } from "../../src/laptop/link.ts";
+import { settle, setupVersion } from "../../src/laptop/settle.ts";
 import { installRunner, openTunnel } from "../../src/laptop/tunnel.ts";
 import { tempDir } from "../fixtures.ts";
 import { link, type Machine, newProject, startMachine, tunnel } from "./machine.ts";
@@ -58,7 +59,8 @@ test("a project key can't lead out of its folder", async () => {
 
 test("an unreachable host fails within 10 s and is named", async () => {
   const start = Date.now();
-  const nowhere = { host: "nowhere", sshConfig: m.sshConfig };
+  // (an address that is for documentation, and answers to nobody)
+  const nowhere = { ...m, name: "nowhere", address: "192.0.2.1" };
   const e = await installRunner(nowhere).catch((e) => e);
   expect(e.message).toContain("nowhere");
   const t = await openTunnel(nowhere, path.join(await tempDir(), "s")).catch((e) => e);
@@ -66,10 +68,10 @@ test("an unreachable host fails within 10 s and is named", async () => {
   expect(Date.now() - start).toBeLessThan(20_000);
 }, 25_000);
 
-test("a machine that isn't set up says what to do", async () => {
+test("a machine that isn't set up is named as one", async () => {
   await m.sh("mv /usr/local/bin/bun /usr/local/bin/bun-away");
   try {
-    await expect(installRunner(m)).rejects.toThrow("setup.sh");
+    await expect(installRunner(m)).rejects.toThrow("isn't set up for heatpipe yet");
   } finally {
     await m.sh("mv /usr/local/bin/bun-away /usr/local/bin/bun");
   }
@@ -101,3 +103,15 @@ test("many links share one ssh connection", async () => {
   expect(await m.sh("pgrep -fc 'sshd: root' || true")).toBe(before);
   for (const l of links) l.close();
 });
+
+test("several laptops that set up one machine at the same moment don't get in each other's way", async () => {
+  const one = await startMachine("settle");
+  for (let round = 0; round < 3; round++) {
+    await one.sh("rm -f /usr/local/lib/heatpipe/setup-version");
+    const all = Array.from({ length: 6 }, () => settle(one, AbortSignal.timeout(60_000)));
+    expect((await Promise.allSettled(all)).map((r) => (r.status === "rejected" ? `${r.reason}` : "done"))).toEqual(
+      all.map(() => "done"),
+    );
+    expect(await one.sh("cat /usr/local/lib/heatpipe/setup-version")).toBe(setupVersion);
+  }
+}, 90_000);

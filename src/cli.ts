@@ -6,6 +6,7 @@ import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { imageCommand } from "./commands/image.ts";
 import { initCommand } from "./commands/init.ts";
+import { removeCommand } from "./commands/remove.ts";
 import { caughtCommand, routeCommand, whyCommand } from "./commands/route.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
@@ -16,10 +17,11 @@ import { runDaemon } from "./laptop/daemon.ts";
 import { leave } from "./laptop/here.ts";
 import { refresh } from "./laptop/stand-ins.ts";
 
-const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
+const HELP = `heatpipe runs a command on another machine, in an exact copy of the folder you're in.
 
-  heatpipe init
-      set up a cloud account and this project, and prove it with one of its own commands
+  heatpipe init [--host NAME]
+      set up a cloud account or a Linux machine of your own, and this project, and prove it with one of its own commands.
+      NAME is your machine's in ~/.ssh/config
 
   heatpipe run [options] -- <command...>
       --with PATH      send another folder too; it is at the same path there (can be repeated)
@@ -30,7 +32,6 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       --timing         say where the time went
       --keep           if it fails, hold its folder on the machine for an hour, for heatpipe shell --run
       --max TIME       let it take this long, as 12h or 90m (6 hours, unless the account says otherwise)
-      --host HOST      another machine than the account's
 
   heatpipe shell [--with PATH] [--out PATH] [--cpus N]
       a terminal on the machine, in an exact copy of the folder you're in. It closes after ten quiet minutes
@@ -56,6 +57,9 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
   heatpipe down [--force] [MACHINE]
       delete the machine now
 
+  heatpipe remove [--force] ACCOUNT
+      take heatpipe off a machine of your own again
+
   heatpipe allow [ACCOUNT]
       let this one repo, whose owner no account lists, run in an account you have
 
@@ -63,7 +67,7 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       a small program on your own Cloudflare that deletes a machine this laptop left behind, also while it stays off.
       It looks every 30 minutes. "on" once more brings it up to date
 
-  heatpipe base build [--host HOST]
+  heatpipe base build
       pack the project's main branch, packages and caches on the machine
 
   heatpipe image rebuild [ACCOUNT]
@@ -78,6 +82,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "status") return statusCommand(args.slice(1));
   if (first === "stop") return stopRun(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
+  if (first === "remove") return removeCommand(args.slice(1));
   if (first === "image") return imageCommand(args.slice(1));
   if (first === "init") return initCommand(args.slice(1));
   if (first === "allow") return allowCommand(args.slice(1));

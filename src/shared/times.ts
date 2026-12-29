@@ -24,6 +24,12 @@ const TIMES = {
   /** At most this long from asking for a machine until its runner answers. */
   starting: 15 * MINUTE,
   saving: 15 * MINUTE,
+  /** A machine of one's own has this long to answer, if there is another account to go to. */
+  reach: 2 * SECOND,
+  /** And this long if it was there a moment ago: a network that is away for a few seconds shouldn't start a machine in a cloud. */
+  blip: 10 * SECOND,
+  /** One that does answer has this long until a command can use it. */
+  getIn: 30 * SECOND,
   /** Building a base is stopped after this. */
   building: 30 * MINUTE,
   /** How long a machine whose "create" got no answer may still turn up. */
@@ -49,6 +55,10 @@ const TIMES = {
   askWatcher: 24 * HOUR,
   /** Ubuntu's updates run on a machine that had its last ones this long ago. */
   updates: 30 * 24 * HOUR,
+  /** On a machine of one's own, a project that nothing has used for this long is removed. */
+  unused: 30 * 24 * HOUR,
+  /** How often that is looked at. */
+  clean: 24 * HOUR,
   /** Without a run for this long, a new base may be built. */
   quiet: MINUTE,
 };

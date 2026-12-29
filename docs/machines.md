@@ -1,5 +1,7 @@
 # Machines: when they come, when they go, and what they can cost
 
+This is about machines in a cloud. One of your own stays: [own-machines.md](own-machines.md).
+
 ## When one is made
 
 When a command needs a machine and none is there. An account has one machine at a time, shared by all its projects; a second

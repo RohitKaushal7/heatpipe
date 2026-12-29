@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes a fresh Ubuntu 24.04 ready for heatpipe, as root. Safe to run again. For a machine you made yourself: copy this whole
-# folder to it and run this file. The firewall, and an end to Ubuntu's own updates, are only for machines heatpipe made.
+# Makes a fresh Ubuntu 24.04 ready for heatpipe, as root. Safe to run again. heatpipe runs it itself: on the machines it makes in a cloud,
+# and in the container it makes on a machine of somebody's own, which has the file /etc/heatpipe/box.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 LIB=/usr/local/lib/heatpipe
@@ -60,12 +60,22 @@ for f in heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do ins
 running() { [ -d /run/systemd/system ]; }
 if running; then systemctl daemon-reload; fi
 systemctl enable -q heatpipe-runner.service
-if sh "$LIB/off.sh" ours; then
+box=no
+if [ -f /etc/heatpipe/box ]; then
+  box=yes
+  # A container's /dev is made anew at every start, without the devices that bases are mounted by.
+  mkdir -p /etc/systemd/system/heatpipe-runner.service.d
+  cat > /etc/systemd/system/heatpipe-runner.service.d/loops.conf <<'EOF'
+[Service]
+ExecStartPre=/bin/sh -c 'i=0; while [ $$i -lt 256 ]; do [ -b /dev/loop$$i ] || mknod -m 660 /dev/loop$$i b 7 $$i; i=$$((i + 1)); done'
+EOF
+fi
+if [ $box = yes ] || sh "$LIB/off.sh" ours; then
   # At every boot by a service of our own: Ubuntu's nftables.service doesn't run everywhere.
   install -m 644 "$LIB/heatpipe-firewall.service" /etc/systemd/system/heatpipe-firewall.service
   systemctl daemon-reload
   systemctl enable -q heatpipe-firewall.service
   systemctl restart heatpipe-firewall.service
   systemctl disable -q --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
-  systemctl enable -q --now heatpipe-off.timer
+  [ $box = yes ] || systemctl enable -q --now heatpipe-off.timer
 fi

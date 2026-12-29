@@ -39,6 +39,7 @@ const config = (s: Cloudy) => Bun.file(path.join(s.l.configDir, "config.toml")).
 const init = (s: Cloudy, ...args: string[]) => terminal(s.l.env, s.dir, ["init", ...args]);
 /** All answers of someone who agrees with everything, up to the first machine. */
 async function agree(t: ReturnType<typeof terminal>, s: Cloudy, proof = "cat notes.txt") {
+  await t.answer("1 or 2?", "");
   await t.answer("Token (it isn't shown):", s.fake.token);
   await t.answer("Whose projects may run there?", "");
   await t.answer("How many CPUs?", "");
@@ -90,6 +91,7 @@ test.concurrent("a token that can't delete is refused before anything is made or
   const s = await nothing();
   s.fake.next.forbid = ["DELETE /v2/droplets"];
   const t = init(s);
+  await t.answer("1 or 2?", "");
   await t.answer("Token (it isn't shown):", s.fake.token);
   await t.until("It lacks: droplet:delete");
   await t.answer(/lacks[\s\S]*Token \(it isn't shown\):/, "nonsense-nonsense");

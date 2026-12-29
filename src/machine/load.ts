@@ -40,11 +40,40 @@ const short = (n: number) => Math.round(n * 1000) / 1000;
 const average = (s: Stretch) => short(s.sum / s.seconds);
 
 /** user nice system idle iowait irq softirq steal: what each core has done since the start, and how much of that was nothing. */
-function coreTimes(stat: string): { all: number; idle: number }[] {
-  return [...stat.matchAll(/^cpu\d+ (.*)$/gm)].map(([, line]) => {
+function coreTimes(stat: string, only: Set<number> | null): { all: number; idle: number }[] {
+  return [...stat.matchAll(/^cpu(\d+) (.*)$/gm)].flatMap(([, n, line]) => {
+    if (only && !only.has(Number(n))) return [];
     const t = line!.trim().split(/\s+/).slice(0, 8).map(Number);
     return { all: t.reduce((a, b) => a + b, 0), idle: (t[3] ?? 0) + (t[4] ?? 0) };
   });
+}
+/** Where the kernel says what the container this is in may use, if it is in one. Everything in /proc is about the whole machine. */
+const OWN = "/sys/fs/cgroup";
+/** Which cores that is, as "0-3,6". Null for all of them. */
+function coresOf(list: string | null): Set<number> | null {
+  if (!list?.trim()) return null;
+  const all = new Set<number>();
+  for (const part of list.trim().split(",")) {
+    const [from, to = from] = part.split("-").map(Number);
+    for (let n = from!; n <= to!; n++) all.add(n);
+  }
+  return all;
+}
+/** In use and in all, in bytes. */
+export function memoryHere(files: Files = kernel): { ram: number; ramOf: number } | null {
+  const info = files.read("/proc/meminfo") ?? "";
+  const [all, free] = [kilobytes(info, "MemTotal"), kilobytes(info, "MemAvailable")];
+  if (all === null || free === null) return null;
+  const most = Number.parseInt(files.read(`${OWN}/memory.max`) ?? "", 10); // ("max" is no number)
+  if (!(most < all)) return { ram: all - free, ramOf: all };
+  // What was read from files and not again since is given back when somebody needs it.
+  const spare = /^inactive_file (\d+)$/m.exec(files.read(`${OWN}/memory.stat`) ?? "")?.[1] ?? 0;
+  return { ram: Math.max(0, Number(files.read(`${OWN}/memory.current`)) - Number(spare)), ramOf: most };
+}
+/** How often the kernel has ended a program here because there was no memory left. */
+export function timesOutOfMemory(files: Files = kernel): number {
+  const said = files.read(`${OWN}/memory.events`) ?? files.read("/proc/vmstat") ?? "";
+  return Number(/^oom_kill (\d+)$/m.exec(said)?.[1] ?? 0);
 }
 const kilobytes = (text: string, name: string) => {
   const found = new RegExp(`^${name}:\\s*(\\d+) kB`, "m").exec(text);
@@ -103,12 +132,12 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
   return {
     /** Once a second. */
     tick(): void {
-      const [stat, info, uptime] = [files.read("/proc/stat"), files.read("/proc/meminfo"), files.read("/proc/uptime")];
+      const [stat, uptime] = [files.read("/proc/stat"), files.read("/proc/uptime")];
       up = Number.parseFloat(uptime ?? "0");
       const at = now();
-      const cores = coreTimes(stat ?? "");
-      const [ramOf, free] = [kilobytes(info ?? "", "MemTotal"), kilobytes(info ?? "", "MemAvailable")];
-      if (cores.length > 0 && ramOf !== null && free !== null && !(before && at <= before.at)) {
+      const cores = coreTimes(stat ?? "", coresOf(files.read(`${OWN}/cpuset.cpus.effective`)));
+      const memory = memoryHere(files);
+      if (cores.length > 0 && memory && !(before && at <= before.at)) {
         const n = Math.floor(up / minute());
         firstMinute ??= n;
         if (before && before.cores.length === cores.length) {
@@ -119,7 +148,7 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
             return all > 0 ? short(Math.min(1, Math.max(0, busy / all))) : 0;
           });
           const [busy, seconds] = [shares.reduce((a, b) => a + b, 0), (at - was.at) / 1000];
-          last = { cores: shares, ram: ramOf - free, ramOf };
+          last = { cores: shares, ...memory };
           add(recent, Math.floor(up / STEP), seconds, busy, last.ram, STEPS);
           if (n > firstMinute) add(minutes, n, seconds, busy, last.ram, MINUTES + 1);
         }

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { LinkLostError, openProject, type ProjectLink } from "../../src/laptop/link.ts";
-import { installRunner, openTunnel, type Tunnel } from "../../src/laptop/tunnel.ts";
+import { installRunner, openTunnel, type SshTarget, type Tunnel } from "../../src/laptop/tunnel.ts";
 import { run } from "../../src/shared/proc.ts";
 import { tempDir } from "../fixtures.ts";
 import { addressOf, buildImages, docker, inside, machineArgs, READY, RUN, removeAll } from "./images.ts";
@@ -11,15 +11,16 @@ import { addressOf, buildImages, docker, inside, machineArgs, READY, RUN, remove
 const SHARED = `heatpipe-test-${RUN}-hand${process.env.JEST_WORKER_ID ?? "1"}`;
 const HOME = path.join(homedir(), ".cache", "heatpipe-test");
 
-export type Machine = {
+export type Machine = SshTarget & {
+  /** What the configuration calls it, and the SSH configuration that knows it by that. */
   host: string;
   sshConfig: string;
   /** A command on the machine as root, straight through Docker. */
   sh(cmd: string): Promise<string>;
 };
 
-/** A machine as someone makes one by hand: Ubuntu with sshd, and machine/setup.sh run on it. Shared by the test files of one
- * process, unless a test asks for its own by a name, and removed by `bun run test:machine` at the end. */
+/** A machine of somebody's own that heatpipe is on already. Shared by the test files of one process, unless a test asks for its own by a
+ * name, and removed by `bun run test:machine` at the end. */
 export async function startMachine(own?: string): Promise<Machine> {
   const NAME = own ? `${SHARED}-${own}` : SHARED;
   const key = path.join(HOME, `id-${NAME}`);
@@ -49,7 +50,8 @@ export async function startMachine(own?: string): Promise<Machine> {
     if (i > 40) throw new Error(`the test machine never answered: ${r.stderr}`);
     await Bun.sleep(100);
   }
-  return { host: "test-machine", sshConfig, sh };
+  const hostKey = await sh("cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub");
+  return { host: "test-machine", sshConfig, sh, name: `hand-${NAME}`, address, hostKey, keyFile: key };
 }
 
 const tunnels = new Map<string, Promise<Tunnel>>();

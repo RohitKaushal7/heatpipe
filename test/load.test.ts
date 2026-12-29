@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { makeLoad } from "../src/machine/load.ts";
+import { makeLoad, timesOutOfMemory } from "../src/machine/load.ts";
 
 /** A machine whose files say what a test wants, and whose time passes when it says so. */
 function machine(o: { up?: number; cores?: number } = {}) {
@@ -205,4 +205,41 @@ test("a machine that doesn't say how busy it is has no load, and no NaN", () => 
   none.tick();
   none.tick();
   expect(none.machine()).toBeUndefined();
+});
+
+test("in a container it goes by what that may use, not by what the whole machine has", () => {
+  const m = machine({ cores: 4 });
+  m.memory(64_000_000, 60_000_000);
+  m.files.set("/sys/fs/cgroup/memory.max", `${4 * 1024 ** 3}\n`);
+  m.files.set("/sys/fs/cgroup/memory.current", `${1024 ** 3}\n`);
+  // (what it read from files the kernel gives back at once, as on a whole machine)
+  m.files.set("/sys/fs/cgroup/memory.stat", `anon 5\ninactive_file ${256 * 1024 ** 2}\nactive_file 7\n`);
+  m.files.set("/sys/fs/cgroup/cpuset.cpus.effective", "0-1,3\n");
+  const load = m.load();
+  load.tick();
+  m.pass(1, 1, 0, 1, 0.5);
+  load.tick();
+  expect(load.machine()).toMatchObject({ cores: [1, 0, 0.5], ram: 768 * 1024 ** 2, ramOf: 4 * 1024 ** 3 });
+});
+
+test("a container without a limit has what the machine has", () => {
+  const m = machine({ cores: 2 });
+  m.files.set("/sys/fs/cgroup/memory.max", "max\n");
+  m.files.set("/sys/fs/cgroup/memory.current", "5\n");
+  m.files.set("/sys/fs/cgroup/cpuset.cpus.effective", "0-1\n");
+  const load = m.load();
+  load.tick();
+  m.pass(1);
+  load.tick();
+  expect(load.machine()).toMatchObject({ cores: [0, 0], ram: 600 * 1024, ramOf: 1000 * 1024 });
+});
+
+test("how often memory ran out is the container's count, or else the machine's", () => {
+  const files = new Map([["/proc/vmstat", "oom_kill_x 9\noom_kill 3\n"]]);
+  const read = { read: (f: string) => files.get(f) ?? null };
+  expect(timesOutOfMemory(read)).toBe(3);
+  files.set("/sys/fs/cgroup/memory.events", "low 0\noom 5\noom_kill 2\noom_group_kill 0\n");
+  expect(timesOutOfMemory(read)).toBe(2);
+  files.clear();
+  expect(timesOutOfMemory(read)).toBe(0);
 });

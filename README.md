@@ -1,6 +1,6 @@
 # heatpipe
 
-Runs heavy commands on a cloud machine as if it were part of your laptop.
+Runs heavy commands on a cloud machine, or on a desktop of your own, as if it were part of your laptop.
 
 ```sh
 heatpipe run -- pnpm test
@@ -14,7 +14,7 @@ The machine is there when a command needs one and gone ten minutes after the las
 
 ## Setting it up
 
-You need [Bun](https://bun.sh), git, ssh and a DigitalOcean account.
+You need [Bun](https://bun.sh), git, ssh, and a DigitalOcean account or a Linux machine of your own.
 
 ```sh
 bun install && bun run link     # puts heatpipe in ~/.local/bin
@@ -38,6 +38,7 @@ Only work of the GitHub owners you name may go to an account. For a single repo 
 | `heatpipe why -- <command>`        | where a command would run by itself, and because of what          |
 | `heatpipe status`                  | a live page: what runs where, every machine, and the last 30 days |
 | `heatpipe down`                    | delete the machine now                                            |
+| `heatpipe remove ACCOUNT`          | take heatpipe off a machine of your own                           |
 
 With routing on, heavy commands go there by themselves: `pnpm test` is enough, for you and for agents. `heatpipe init` proposes which, and
 `heatpipe route on` and `off` switch it. [docs/routing.md](docs/routing.md) has it all.
@@ -69,9 +70,9 @@ stays and the run's version is put beside it as `<name>.from-heatpipe`.
 
 ## A machine of your own
 
-An account can also be a machine you made yourself, which heatpipe then only uses and never deletes: run `machine/setup.sh`
-on a fresh Ubuntu 24.04, and give the account a `host` instead of a `cloud`, as in
-[examples/config.toml](examples/config.toml).
+A desktop at home can run your commands too, or before a cloud does: `heatpipe init --host desk`, with its name in `~/.ssh/config`. It needs Linux on
+x64 and Docker. heatpipe lives in one container there, with limits you set, and a command can't reach that machine's own services or your network.
+When it is off, the next account takes over. [docs/own-machines.md](docs/own-machines.md) has the rest.
 
 ## Working on it
 

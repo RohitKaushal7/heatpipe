@@ -170,7 +170,8 @@ $0.43 an hour, against $0.37 for x64. The price: no Mac mini, and none of the fr
 
 ## D-23: On a machine of one's own, heatpipe lives in a container
 
-29 Dec 2026, active, not built yet. It works on any Linux with Docker, can be limited in memory and CPUs, keeps runs away from the machine's own services and the home
+29 Dec 2026, active. It works on any Linux with Docker, can be limited in memory and CPUs, keeps runs away from the machine's own services and the home
 network, and is gone without a trace when it is removed. Setting the machine itself up, as before, needed Ubuntu and root, and a test that asks for `localhost:5432`
 would have met the machine's real database. Accounts with the same owner are tried in order, so a desktop that is off gives way to a cloud. The price: Docker has to be
-there, and the container needs more rights than most, so it guards against mistakes, not against attackers.
+there, and the container needs more rights than most (to mount, and to have a network of its own; it isn't privileged and sees no devices), so it guards
+against mistakes, not against attackers. Only `heatpipe init` makes one, so nothing appears on a machine without a person.

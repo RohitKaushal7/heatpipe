@@ -1,6 +1,11 @@
 import path from "node:path";
 
 export const HOME = "/var/lib/heatpipe";
+export const PROJECTS = path.join(HOME, "projects");
+
+/** There if this is a container that heatpipe made on a machine of somebody's own. */
+const BOX = "/etc/heatpipe/box";
+export const isBox = (): Promise<boolean> => Bun.file(BOX).exists();
 
 /** A project's own folder on the machine. */
 export type ProjectDirs = { key: string; name: string; dir: string };

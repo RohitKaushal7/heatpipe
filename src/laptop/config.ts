@@ -9,8 +9,15 @@ import { isVersion, TOOLS } from "./versions.ts";
 
 /** Whose work may go where. */
 type Allowed = { name: string; owners: string[]; folders: string[] };
-/** A machine someone made and looks after themselves. */
-export type HandAccount = Allowed & { host: string; sshConfig?: string };
+/** A machine of somebody's own, which heatpipe uses through a container. */
+export type HandAccount = Allowed & {
+  /** Its name in their SSH configuration. */
+  host: string;
+  sshConfig?: string;
+  /** What the container may use of it, in GB. Without it, all there is. */
+  memory?: number;
+  cpus?: number;
+};
 /** A cloud account in which heatpipe makes machines and deletes them. */
 export type CloudAccount = Allowed & {
   cloud: "digitalocean";
@@ -65,7 +72,10 @@ export type ToolsConfig = {
 };
 export type Resolved = {
   key: string;
+  /** Where it goes first. */
   account: Account;
+  /** Where else it may go, when that one doesn't answer. */
+  others: Account[];
   project: ProjectConfig;
   origin: string | null;
   /** The repo's folder, or the folder itself without one. */
@@ -152,6 +162,9 @@ export async function readWaitingCosts(configDir: string): Promise<number> {
   throw new Error(`${file}: waiting_costs should be dollars, from 0 to 10`);
 }
 
+/** Not what ssh would take for an option: one of those runs programs. */
+export const isHost = (name: string): boolean => /^[^-\s]\S*$/.test(name);
+
 export async function readAccounts(configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");
   const accounts = ((await readConfig(file))?.accounts ?? {}) as Record<string, Table>;
@@ -170,7 +183,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         t,
         where,
         hand
-          ? ["host", "ssh_config", ...both]
+          ? ["host", "ssh_config", "memory", "cpus", ...both]
           : ["cloud", "region", "size", "monthly_limit", "idle_minutes", "max_run_hours", ...both],
       );
       const folders = r.list("folders").map(expand);
@@ -180,8 +193,20 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         folders: await Promise.all(folders.map((f) => realpath(f).catch(() => f))),
       };
       if (hand) {
-        const sshConfig = r.text("ssh_config");
-        return { ...allowed, host: r.text("host")!, ...(sshConfig ? { sshConfig: expand(sshConfig) } : {}) };
+        const host = r.text("host")!;
+        if (!isHost(host)) throw new Error(`${where}: "${host}" can't be the name of a machine`);
+        const [sshConfig, memory, cpus] = [
+          r.text("ssh_config"),
+          r.number("memory", 1, 100_000),
+          r.number("cpus", 1, 10_000),
+        ];
+        if (cpus !== undefined && !Number.isInteger(cpus)) throw new Error(`${where}: cpus should be a whole number`);
+        return {
+          ...{ ...allowed, host },
+          ...(sshConfig ? { sshConfig: expand(sshConfig) } : {}),
+          ...(memory === undefined ? {} : { memory }),
+          ...(cpus === undefined ? {} : { cpus }),
+        };
       }
       const cloud = r.text("cloud");
       if (cloud !== "digitalocean") throw new Error(`${where}: heatpipe can't use "${cloud}" yet, only "digitalocean"`);
@@ -207,14 +232,11 @@ export const addAccount = (configDir: string, a: Omit<CloudAccount, "cloud">): P
   });
 async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">): Promise<void> {
   const file = path.join(configDir, "config.toml");
-  const before = (await Bun.file(file).exists())
-    ? await Bun.file(file).text()
-    : "# heatpipe: where commands run, and whose.\n";
-  const lists = (["owners", "folders"] as const).filter((k) => a[k].length > 0);
+  const before = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
   const block = [
-    `[accounts.${/^[\w-]+$/.test(a.name) ? a.name : JSON.stringify(a.name)}]`,
+    `[accounts.${keyOf(a.name)}]`,
     'cloud = "digitalocean"',
-    ...lists.map((k) => `${k} = [${a[k].map((x) => JSON.stringify(x)).join(", ")}]`),
+    ...listsOf(a),
     `region = "${a.region}"`,
     `size = "${a.size}"`,
     `monthly_limit = ${a.monthlyLimit}   # dollars. Then no new machine is made`,
@@ -226,11 +248,40 @@ async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">):
     await appendFile(file, text); // (it may be a link into someone's dotfiles)
   else await writeFile(file, before + text);
 }
+/** Writes a machine of somebody's own into the configuration. Before the first cloud: accounts are tried from the top, and a cloud always
+ * has a machine. */
+export const addOwnAccount = (configDir: string, a: HandAccount): Promise<void> =>
+  alone(configDir, async () => {
+    const all = await readAccounts(configDir);
+    if (all.some((x) => x.name === a.name)) throw new Error(`There is an account "${a.name}" already.`);
+    const file = path.join(configDir, "config.toml");
+    const text = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
+    const block = [
+      ...[`[accounts.${keyOf(a.name)}]`, `host = ${JSON.stringify(a.host)}`, ...listsOf(a)],
+      ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB. Without it, all there is`]),
+      ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}   # Without it, all there are`]),
+    ].join("\n");
+    const cloud = all.find(isCloud);
+    const head = cloud ? headOf(text, cloud.name) : -1;
+    // (what is said right above an account is about that one)
+    const at = head - (/(?:^[ \t]*#.*\n)+$/m.exec(text.slice(0, Math.max(0, head)))?.[0].length ?? 0);
+    if (head !== -1) await writeFile(file, `${text.slice(0, at)}${block}\n\n${text.slice(at)}`);
+    else await writeFile(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${block}\n`);
+  });
+const START = "# heatpipe: where commands run, and whose.\n";
+const keyOf = (name: string) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
+const listsOf = (a: Allowed) =>
+  (["owners", "folders"] as const)
+    .filter((k) => a[k].length > 0)
+    .map((k) => `${k} = [${a[k].map((x) => JSON.stringify(x)).join(", ")}]`);
+/** Where an account's block begins, or -1. */
+const headOf = (text: string, account: string) =>
+  text.search(new RegExp(`^\\[accounts\\.("?)${RegExp.escape(account)}\\1\\]`, "m"));
 /** Changes the size in the block that addAccount wrote. False if it doesn't look like that any more. */
 export async function changeSize(configDir: string, account: string, from: string, to: string): Promise<boolean> {
   const file = path.join(configDir, "config.toml");
   const text = await Bun.file(file).text();
-  const head = text.search(new RegExp(`^\\[accounts\\.("?)${RegExp.escape(account)}\\1\\]`, "m"));
+  const head = headOf(text, account);
   if (head === -1) return false;
   const next = text.slice(head + 1).search(/^\[/m);
   const end = next === -1 ? text.length : head + 1 + next;
@@ -312,30 +363,30 @@ async function alone<T>(configDir: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A repo with an origin goes by its owner alone, or by a permission of its own: a listed folder may hold other people's repos
- * too. */
-async function accountFor(place: Place, accounts: Account[], configDir: string): Promise<Account> {
+/** All accounts a project may use, in the order they are written. A repo with an origin goes by its owner alone, or by a permission of
+ * its own: a listed folder may hold other people's repos too. */
+async function accountsFor(place: Place, accounts: Account[], configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");
   if (accounts.length === 0)
     throw new NoAccountError(
-      `No machine is set up yet. Run heatpipe init, or for a machine you made yourself write ${file}:\n\n[accounts.work]\nhost = "a name from your SSH config"\nowners = ["a GitHub owner whose repos may run there"]\nfolders = ["~/a/folder/that/may/run/there"]\n`,
+      `No machine is set up yet. A person can set one up, in a cloud or of their own: heatpipe init, in a terminal. It writes ${file}.`,
     );
   const names = accounts.map((a) => `[accounts.${a.name}]`).join(" or ");
   const allowed = (await readAllowed(configDir)).find((a) =>
     "repo" in a ? a.repo === place.origin : !place.origin && a.folder === place.root,
   );
   const its = allowed && accounts.find((a) => a.name === allowed.account);
-  if (its) return its;
+  if (its) return [its]; // (that one was named, and no other)
   if (place.origin) {
     const owner = place.origin.split("/")[1] ?? place.origin;
-    const account = accounts.find((a) => a.owners.includes(owner));
-    if (account) return account;
+    const all = accounts.filter((a) => a.owners.includes(owner));
+    if (all.length > 0) return all;
     throw new NoAccountError(
       `${place.root} belongs to "${owner}", and no account runs that owner's projects. A person can allow this one repo with heatpipe allow, or all of the owner's under ${names} in ${file}:\nowners = ["${owner}"]`,
     );
   }
-  const account = accounts.find((a) => a.folders.some((f) => place.root === f || place.root.startsWith(`${f}/`)));
-  if (account) return account;
+  const all = accounts.filter((a) => a.folders.some((f) => place.root === f || place.root.startsWith(`${f}/`)));
+  if (all.length > 0) return all;
   throw new NoAccountError(
     `No account may run ${place.root}. A person can allow it with heatpipe allow, or add it or a folder above it under ${names} in ${file}:\nfolders = ["${place.root}"]`,
   );
@@ -434,7 +485,7 @@ const safeName = (s: string) => s.replace(/[^\w.-]+/g, "-").replace(/^[.-]+/, ""
 
 export async function resolveProject(dir: string, configDir: string): Promise<Resolved> {
   const place = await placeOf(dir);
-  const account = await accountFor(place, await readAccounts(configDir), configDir);
+  const [account, ...others] = await accountsFor(place, await readAccounts(configDir), configDir);
   const plainName = safeName(path.basename(place.origin ?? place.root));
   let project = await readProject({}, "", plainName);
   const carried = path.join(place.root, "heatpipe.toml");
@@ -462,15 +513,23 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
     .update(place.origin ?? place.root)
     .digest("hex")
     .slice(0, 8);
-  return { key: `${project.name}-${id}`, account, project, origin: place.origin, root: place.root };
+  return { key: `${project.name}-${id}`, account: account!, others, project, origin: place.origin, root: place.root };
 }
 
-/** What a folder sent along must leave out by its own project's settings. Throws unless it may go to the same machine. */
-export async function allowedOn(account: Account, dir: string, configDir: string): Promise<string[]> {
+/** Which of these accounts a folder sent along may go to as well, and what it must leave out by its own project's settings. Throws if
+ * there is none: all of a run goes to one machine. */
+export async function allowedOn(
+  accounts: Account[],
+  dir: string,
+  configDir: string,
+): Promise<{ accounts: Account[]; exclude: string[] }> {
   const its = await resolveProject(dir, configDir);
-  if (its.account.name !== account.name)
+  const names = [its.account, ...its.others].map((a) => a.name);
+  const both = accounts.filter((a) => names.includes(a.name));
+  const said = (all: string[]) => all.map((n) => `[accounts.${n}]`).join(" or ");
+  if (both.length === 0)
     throw new NoAccountError(
-      `${dir} belongs on [accounts.${its.account.name}], not on [accounts.${account.name}] with the rest.`,
+      `${dir} belongs on ${said(names)}, not on ${said(accounts.map((a) => a.name))} with the rest.`,
     );
-  return its.project.exclude;
+  return { accounts: both, exclude: its.project.exclude };
 }

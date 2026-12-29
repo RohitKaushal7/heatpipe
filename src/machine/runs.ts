@@ -4,11 +4,11 @@ import type { BaseInfo, ErrorCode, RunRequest, Size, ToLaptop, ToMachine } from 
 
 import { times } from "../shared/times.ts";
 import type { Wire } from "../shared/wire.ts";
-import type { ProjectDirs } from "./dirs.ts";
+import { isBox, type ProjectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { dropRunDir, MismatchError, RUNS } from "./layer.ts";
-import { dropCgroup, type Loads, makeLoad, runCgroup } from "./load.ts";
+import { dropCgroup, type Loads, makeLoad, memoryHere, runCgroup, timesOutOfMemory } from "./load.ts";
 import { InstallError, type Known, type Ran, runIn, runRequest } from "./run.ts";
 import type { Store } from "./store.ts";
 import { ToolsError } from "./tools.ts";
@@ -78,6 +78,7 @@ export class Run {
     };
     let last: ToLaptop;
     let cgroup: string | null = null;
+    let ranOut = 0;
     try {
       // From here, because an install before the command can hang too.
       clock = setTimeout(() => {
@@ -92,6 +93,7 @@ export class Run {
         this.#command = r;
         for (const what of this.#early.splice(0)) what(r);
       };
+      ranOut = timesOutOfMemory();
       cgroup = await runCgroup(this.id);
       if (cgroup) this.loads.follow(this.id, cgroup);
       this.#working = work(say, onStart, this.#gone.signal, cgroup);
@@ -105,6 +107,9 @@ export class Run {
     if (cgroup) void Promise.allSettled([this.#working]).then(() => dropCgroup(cgroup!));
     // (a command that was over before anyone looked has no memory to speak of)
     if (last.t === "exit" && used) last = { ...last, cpuMs: used.cpuMs, ram: used.ram || undefined };
+    // (one that dealt with it and went on has nothing to explain)
+    if (last.t === "exit" && last.code !== 0 && timesOutOfMemory() > ranOut)
+      await this.#say({ t: "log", line: await outOfMemory() });
     if (this.#stopped) last = { t: "error", ...this.#stopped, ran: this.#ran !== null };
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();
@@ -227,6 +232,13 @@ export class ClosingError extends Error {
   constructor() {
     super("This machine is closing. Ask for another.");
   }
+}
+
+async function outOfMemory(): Promise<string> {
+  const of = memoryHere()?.ramOf;
+  const size = of ? `, which has ${Number((of / 1024 ** 3).toFixed(1))} GB` : "";
+  const more = (await isBox()) ? " It may have more with memory in the account's settings." : "";
+  return `the memory ran out on the machine${size}, during this run, so the kernel ended a program there.${more}`;
 }
 
 export const spell = (ms: number) =>

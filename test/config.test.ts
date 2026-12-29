@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { symlink } from "node:fs/promises";
 import path from "node:path";
 import {
+  addAllowed,
   allowedOn,
   NoAccountError,
   type Resolved,
@@ -110,16 +111,16 @@ test("a repo inside a listed folder still goes by its owner", async () => {
 
 test("a folder sent along has to belong to the same account", async () => {
   const { account } = await resolveProject(await repoOf("git@github.com:acme/shop.git"), configDir);
-  await allowedOn(account, scratch, configDir);
-  await expect(allowedOn(account, await repoOf("git@github.com:someone/x.git"), configDir)).rejects.toThrow(
+  await allowedOn([account], scratch, configDir);
+  await expect(allowedOn([account], await repoOf("git@github.com:someone/x.git"), configDir)).rejects.toThrow(
     "[accounts.mine]",
   );
-  await expect(allowedOn(account, await tempDir(), configDir)).rejects.toThrow("folders = ");
+  await expect(allowedOn([account], await tempDir(), configDir)).rejects.toThrow("folders = ");
 });
 
-test("no config at all says what to write", async () => {
+test("no config at all says what to do", async () => {
   const e = await resolveProject(await tempDir(), await tempDir()).catch((e) => e);
-  expect(e.message).toContain("[accounts.");
+  expect(e.message).toContain("heatpipe init");
 });
 
 test("git's own environment, as set inside a hook, doesn't change whose folder it is", async () => {
@@ -367,4 +368,47 @@ test("waiting_costs at the end of the file, in an account's table, stops nothing
   await expect(readAccounts(odd)).rejects.toThrow('"idle_minuets" isn\'t a setting');
   const broken = await tempDir({ "config.toml": "waiting_costs = 0,20\n[accounts.a\n" });
   await expect(readSettings(broken)).rejects.toThrow("config.toml");
+});
+
+test("every account that lists the owner may have a project, in the order they are written", async () => {
+  const dir = await tempDir({
+    "config.toml": `[accounts.desk]\nhost = "desk"\nowners = ["acme"]\nmemory = 32\ncpus = 12\n
+[accounts.other]\nhost = "other"\nowners = ["somebody"]\n
+[accounts.cloud]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["Acme"]\n`,
+  });
+  const repo = await tempRepo({ "a.txt": "a\n" });
+  sh(repo, "git", "remote", "add", "origin", "git@github.com:acme/app.git");
+  const p = await resolveProject(repo, dir);
+  expect([p.account, ...p.others].map((a) => a.name)).toEqual(["desk", "cloud"]);
+  expect(p.account).toMatchObject({ host: "desk", memory: 32, cpus: 12 });
+
+  // One that a person allowed by name goes there and nowhere else.
+  await addAllowed(dir, { repo: "github.com/acme/app", account: "cloud" });
+  const allowed = await resolveProject(repo, dir);
+  expect([allowed.account, ...allowed.others].map((a) => a.name)).toEqual(["cloud"]);
+});
+
+test("a folder sent along narrows down where both may go", async () => {
+  const [one, both] = [await tempDir({ a: "a" }), await tempDir({ b: "b" })];
+  const dir = await tempDir({
+    "config.toml": `[accounts.desk]\nhost = "desk"\nfolders = ["${both}"]\n
+[accounts.cloud]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nfolders = ["${both}", "${one}"]\n`,
+  });
+  const p = await resolveProject(both, dir);
+  const all = [p.account, ...p.others];
+  expect(all.map((a) => a.name)).toEqual(["desk", "cloud"]);
+  expect((await allowedOn(all, one, dir)).accounts.map((a) => a.name)).toEqual(["cloud"]);
+  await expect(allowedOn([p.account], one, dir)).rejects.toThrow("[accounts.cloud], not on [accounts.desk]");
+});
+
+test("a machine of one's own has a name that can't be an option of ssh, and limits that make sense", async () => {
+  const config = (more: string) => tempDir({ "config.toml": `[accounts.desk]\n${more}\nowners = ["acme"]\n` });
+  for (const [more, said] of [
+    ['host = "-oProxyCommand=id"', "can't be the name of a machine"],
+    ['host = "desk; id"', "can't be the name of a machine"],
+    ['host = "desk"\nmemory = 0.2', "memory should be a number from 1"],
+    ['host = "desk"\ncpus = 2.5', "cpus should be a whole number"],
+    ['host = "desk"\nregion = "blr1"', '"region" isn\'t a setting'],
+  ] as const)
+    await expect(readAccounts(await config(more))).rejects.toThrow(said);
 });

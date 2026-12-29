@@ -77,6 +77,8 @@ function startDaemon(): void {
 }
 
 export type Machine = Dial & {
+  /** The account whose machine it got. */
+  readonly account: string;
   sending(id: string): Promise<void>;
   /** `used`: the CPU time and the memory, if the machine said. */
   ended(id: string, code: number, used?: { cpuMs?: number; ram?: number }): Promise<void>;
@@ -102,6 +104,7 @@ export function needMachine(
   let talk: Talk | null = null;
   let closed = false;
   let name = on ?? "";
+  let { account } = o;
   let run = "";
 
   /** Asks, and passes on what there is to say until the answer. Null if the daemon left meanwhile. */
@@ -123,6 +126,9 @@ export function needMachine(
     void (run && (await talk?.wire.send({ t: "run", id: run, machine: name, command, route: route?.() })));
 
   return {
+    get account() {
+      return account;
+    },
     async first() {
       const start = performance.now();
       for (let tries = 0; ; tries++) {
@@ -131,7 +137,7 @@ export function needMachine(
         if (got?.t === "refused") throw new RefusedError(got.message, got.status);
         if (got?.t === "later") throw new LaterError(got.message);
         if (got?.t !== "machine") continue;
-        ({ name } = got);
+        ({ name, account = o.account } = got);
         try {
           return await openProject(got.socket, need.project);
         } catch (e) {

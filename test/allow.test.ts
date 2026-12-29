@@ -61,6 +61,7 @@ test("what is asked for in secret isn't shown, however soon it is typed", async 
   });
   await executable(`${bin}/stty`);
   const t = terminal({ ...s.env, PATH: `${bin}:${process.env.PATH}` }, dir, ["init"]);
+  await t.answer("1 or 2?", "1");
   await t.answer("Token (it isn't shown):", "a-secret-that-nobody-sees");
   await t.until("no longer accepts");
   expect(t.seen()).not.toContain("nobody-sees");

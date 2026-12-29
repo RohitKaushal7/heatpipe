@@ -14,6 +14,11 @@ export type Contact = {
   /** Where commands connect. It is there for as long as the contact is, also while the machine can't be reached. */
   readonly socket: string;
   readonly isUp: boolean;
+  /** It has been up before. */
+  readonly wasUp: boolean;
+  /** Why it isn't, once a try has failed, and how many have, one after the other. */
+  readonly failure: Error | null;
+  readonly failures: number;
   /** For how long it hasn't been, in ms, not counting the time the laptop slept. */
   readonly silentFor: number;
   /** What the runner said last. */
@@ -53,6 +58,9 @@ export class StoppedError extends Error {
 const note = (name: string, what: string) => console.error(`${new Date().toISOString()} ${name}: ${what}`);
 const CLOSE = { t: "close" } as const;
 const WAITS = [200, 500, 1000, 2000, 5000];
+/** For a machine of somebody's own, which can be off all night: a command that needs it has it tried at once. */
+const LONG_WAITS = [...WAITS, 15_000, 30_000];
+const SHORT_TRIES = 3;
 /** Connections kept ready, for the projects used last. */
 const READY = 4;
 const isBusy = (u: Use) => u.inUse || u.building;
@@ -61,7 +69,11 @@ const fits = (u: Use) => u.speaks === speaks();
 
 /** Keeps in touch with a machine: one SSH connection, made again whenever it breaks, and over it a word every few seconds. All
  * commands' connections go through it, and one for each project's next command is opened beforehand. */
-export function contact(to: SshTarget, o: { name: string; here(): Here }): Contact {
+export function contact(
+  /** Or how to find out, asked before each try. `failed`: the last one didn't get there. `patience`: for how many seconds this one may try. */
+  to: SshTarget | ((o: { failed: boolean; patience: number }) => Promise<SshTarget>),
+  o: { name: string; here(): Here },
+): Contact {
   const short = Bun.hash(o.name).toString(36).slice(0, 8); // (a socket's path has to be short)
   const inner = path.join(socketDir(), `m-${short}`);
   const socket = path.join(socketDir(), `r-${short}`);
@@ -70,12 +82,14 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
   let use = null as Use | null;
   let usedAt = performance.now();
   let up = false;
+  let everUp = false;
   let outdated = false;
   let wantsOwn = false;
   let stopped = false;
   let downSince: number | null = performance.now();
   let failure: Error | null = null;
   let failures = 0;
+  let wanted = Promise.withResolvers<void>();
   let changed = Promise.withResolvers<void>();
   const change = () => {
     changed.resolve();
@@ -115,7 +129,11 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
   /** Connects to the runner. Puts one there if there is none, or if another version's is in the way and has nothing to do. */
   async function connect(): Promise<Link> {
     const { version } = await ownRunner();
-    tunnel = await openTunnel(to, inner);
+    // Short tries right after a break: one that began while the network was away hangs, also when it is back.
+    const patience = typeof to === "function" && everUp && failures <= SHORT_TRIES ? 3 : 8;
+    const at = typeof to === "function" ? await to({ failed: failures > 0, patience }) : to;
+    if (stopped) throw new StoppedError();
+    tunnel = await openTunnel(at, inner, patience);
     const greet = async (): Promise<Link | null> => {
       const l = await openLink(inner).catch(() => null);
       if (!l) return null;
@@ -133,7 +151,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     if (!l || replace) {
       l?.close();
       // One that doesn't answer may only be starting, by another laptop's doing: that is none of ours to replace.
-      await installRunner(to, { onlyIfNone: !replace });
+      await installRunner(at, { onlyIfNone: !replace });
       l = null;
       for (let i = 0; i < 40 && !l; i++) {
         l = await greet();
@@ -152,6 +170,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       try {
         control = await connect();
         up = true;
+        everUp = true;
         downSince = null;
         failure = null;
         failures = 0;
@@ -184,7 +203,10 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       dropReady();
       failures++;
       change();
-      if (!stopped) await Bun.sleep(wasUp ? 50 : WAITS[Math.min(failures, WAITS.length) - 1]!);
+      const waits = typeof to === "function" ? LONG_WAITS : WAITS;
+      const wait = wasUp ? 50 : waits[Math.min(failures, waits.length) - 1]!;
+      if (!stopped) await Promise.race([Bun.sleep(wait), wanted.promise]);
+      wanted = Promise.withResolvers();
     }
   })();
 
@@ -250,6 +272,15 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     get isUp() {
       return up;
     },
+    get wasUp() {
+      return everUp;
+    },
+    get failure() {
+      return failure;
+    },
+    get failures() {
+      return failures;
+    },
     get silentFor() {
       return downSince === null ? 0 : performance.now() - downSince;
     },
@@ -261,6 +292,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     },
     async up(how = {}) {
       const before = failures;
+      if (!up && typeof to === "function") wanted.resolve();
       while (!up) {
         if (stopped) throw new StoppedError();
         if (how.firstTry && failures > before && failure) throw failure;

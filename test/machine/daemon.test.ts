@@ -183,12 +183,12 @@ test("the daemon ends when there has been nothing to do for a while", async () =
   expect((await l.heatpipe(dir, ["run", "--", "echo", "again"])).stdout).toBe("again\n");
 });
 
-test("a machine made by hand can't be deleted", async () => {
+test("a machine of one's own can't be deleted", async () => {
   const [l, dir] = [await laptop({ config: byHand(m) }), await repo()];
   await l.heatpipe(dir, ["run", "--", "true"]);
   const r = await l.heatpipe(dir, ["down", "--force"]);
   expect(r.code).toBe(125);
-  expect(r.stderr).toContain("heatpipe didn't make");
+  expect(r.stderr).toContain("is a machine of your own, so it stays");
   expect(await m.sh("echo here")).toBe("here");
 });
 

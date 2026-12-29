@@ -6,13 +6,14 @@ import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
 import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
-import { HOME, projectDirs } from "./dirs.ts";
+import { dropUnused, markUsed } from "./clean.ts";
+import { isBox, PROJECTS, projectDirs } from "./dirs.ts";
 import { writeStandIns } from "./enter.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor, spell } from "./runs.ts";
 import { prepareSave, setupHere, updateSystem } from "./saving.ts";
-import { openStore } from "./store.ts";
+import { forgetStore, openStore } from "./store.ts";
 import { setupsHere } from "./tools.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
@@ -23,9 +24,11 @@ const version = path.basename(await realpath(process.argv[1]!)).replace(/^runner
 /** Tells this process from the next one. */
 const runner = crypto.randomUUID().slice(0, 8);
 
+const storeOf = (projectDir: string) => path.join(projectDir, "store.git");
 async function open(msg: Extract<ToMachine, { t: "open" }>): Promise<Place & { hello: ToLaptop }> {
   const project = projectDirs(msg.project.key, msg.project.name);
-  const store = await openStore(path.join(project.dir, "store.git"));
+  const store = await openStore(storeOf(project.dir));
+  await markUsed(project.dir);
   const [base, have] = await Promise.all([currentBase(project), store.have()]);
   return { project, store, base, hello: { t: "hello", runner, have, base } };
 }
@@ -47,7 +50,7 @@ async function use(): Promise<Use> {
   const [bases, machine, projects] = await Promise.all([
     currentBases(),
     setupHere(),
-    readdir(path.join(HOME, "projects")).catch(() => []),
+    readdir(PROJECTS).catch(() => []),
   ]);
   const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine, runner: version } };
   return {
@@ -91,6 +94,26 @@ async function lookAround(): Promise<void> {
   await switchOff("the laptop is gone").catch(() => runs.reopen());
 }
 
+/** The connections that are about a project, by its key. */
+const opened = new Map<Wire<ToMachine, ToLaptop>, string>();
+/** On a machine of somebody's own, which is never deleted: takes away what nobody uses any more. */
+let cleanedAt = Number.NEGATIVE_INFINITY;
+async function cleanUp(): Promise<void> {
+  if (performance.now() - cleanedAt < times().clean || runs.inUse || runs.closing || isBuilding()) return;
+  cleanedAt = performance.now();
+  runs.close("itself"); // (so that no command comes in between; one that does asks again)
+  try {
+    for (const key of await dropUnused(PROJECTS)) {
+      console.log(`${key} wasn't used for a long time, so it is gone`);
+      forgetStore(storeOf(path.join(PROJECTS, key)));
+      // A laptop keeps one ready for its next command, which would go by what was here.
+      for (const [w, its] of opened) if (its === key) w.close();
+    }
+  } finally {
+    runs.reopen();
+  }
+}
+
 /** One connection, until it ends. */
 async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
   let place: Place | null = null;
@@ -130,6 +153,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
           if (runs.closing) throw new ClosingError();
           const { hello, ...rest } = await open(msg);
           place = rest;
+          opened.set(w, rest.project.key);
           await w.send(hello);
         } else if (msg.t === "run") {
           run = runs.start(msg.id, here(), msg.req, body);
@@ -196,6 +220,7 @@ async function session(w: Wire<ToMachine, ToLaptop>): Promise<void> {
     }
   } finally {
     gone = true;
+    opened.delete(w);
     left.abort();
     run?.leave(w);
     for (const r of building) r.signal("SIGKILL");
@@ -218,4 +243,5 @@ await alive();
 setInterval(() => void alive().catch(console.error), 20_000); // (off.sh looks at its age)
 setInterval(() => void lookAround().catch(console.error), 250);
 setInterval(() => runs.loads.tick(), 1000);
+if (await isBox()) setInterval(() => void cleanUp().catch(console.error), Math.min(times().clean, 60_000));
 serveWires<ToMachine, ToLaptop>(RUNNER_SOCKET, (w) => void session(w).catch(console.error));

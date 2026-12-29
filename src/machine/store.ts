@@ -27,6 +27,8 @@ export function openStore(dir: string): Promise<Store> {
   return store;
 }
 const opened = new Map<string, Promise<Store>>();
+/** Its folder is gone: whoever opens it next makes a new one. */
+export const forgetStore = (dir: string): void => void opened.delete(dir);
 
 async function makeStore(dir: string): Promise<Store> {
   const held = path.join(dir, "heatpipe", "have");

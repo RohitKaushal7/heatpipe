@@ -5,8 +5,10 @@ import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import type { Glance } from "../status/glance.ts";
 import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
+import { BoxError, isCurrent, isThere, targetOf, useBox } from "./box.ts";
 import { CloudRefused } from "./cloud.ts";
 import {
+  type Account,
   type CloudAccount,
   type HandAccount,
   isCloud,
@@ -30,6 +32,7 @@ import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
 import { watchSleep } from "./sleep.ts";
 import { readToken } from "./token.ts";
+import type { SshTarget } from "./tunnel.ts";
 import { fresh } from "./userdata.ts";
 import { speaks, version } from "./version.ts";
 import { askWatcher, keyName } from "./watcher.ts";
@@ -47,6 +50,8 @@ function notify(title: string, text: string): void {
 }
 
 type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string | null; run: string | null } & {
+  /** Whose machine it is waiting for, or has. */
+  account: string;
   /** Since when it waits for a machine to run on, as performance.now() counts. Null once it runs, or won't. */
   waitsSince: number | null;
   /** Its project's base was being built when somebody last looked. */
@@ -82,9 +87,7 @@ export async function runDaemon(): Promise<void> {
   /** By a command that has it, or by one that waits for whichever its account gets. */
   const isWaitedFor = (name: string) => {
     const account = db.machine(name)?.account;
-    return [...commands].some(
-      (x) => x.machine === name || (x.machine === null && !x.need.host && x.need.account === account),
-    );
+    return [...commands].some((x) => x.machine === name || (x.machine === null && x.account === account));
   };
 
   /** One for each account on a cloud, from when it is first needed. */
@@ -170,18 +173,51 @@ export async function runDaemon(): Promise<void> {
     return account ? keeperFor(account, false) : null;
   }
 
-  /** A machine someone made by hand goes by its account and host. */
-  const handName = (account: string, host: string) => `host:${account}:${host}`;
-  function handContact(account: HandAccount, host: string): Contact {
-    const name = handName(account.name, host);
+  /** A machine of somebody's own goes by its account and host. */
+  const ownName = (a: HandAccount) => `host:${a.name}:${a.host}`;
+  /** By that name: what its account says now, and whether heatpipe is at work there before commands can use it. */
+  const owns = new Map<string, { account: HandAccount; isSettling: boolean }>();
+  const leavingOwn = new AbortController();
+  function ownContact(account: HandAccount): Contact {
+    const name = ownName(account);
+    const own = owns.get(name) ?? { account, isSettling: false };
+    own.account = account;
+    owns.set(name, own);
+    /** Has the container as the account says, which can take minutes after an update of heatpipe's. */
+    const use = async (patience?: number): Promise<SshTarget> => {
+      const key = await ownKey(stateRoot());
+      const { account: a } = own;
+      const known = db.box(a.name);
+      try {
+        const box = await useBox(a, key, {
+          ...{ giveUp: leavingOwn.signal, patience },
+          hasAnswered: () => {
+            own.isSettling = true;
+          },
+        });
+        if (JSON.stringify(box) !== JSON.stringify(known)) db.setBox(a.name, box);
+        return targetOf(a, box, key.file);
+      } finally {
+        own.isSettling = false;
+      }
+    };
     let c = contacts.get(name);
     if (!c) {
       const here = () => ({
         ...{ busy: isWaitedFor(name), closing: false },
         ...{ idle: times().idle, lost: times().lost, watcher: false },
       });
-      c = contact({ host, sshConfig: account.sshConfig }, { name, here });
+      // By the record first: that takes one connection, and looking takes two.
+      const target = async ({ failed, patience }: { failed: boolean; patience: number }) => {
+        const known = db.box(own.account.name);
+        if (failed || !known || !isCurrent(own.account, known)) return use(patience);
+        return targetOf(own.account, known, (await ownKey(stateRoot())).file);
+      };
+      c = contact(target, { name, here });
       contacts.set(name, c);
+    } else if (c.isUp && !own.isSettling) {
+      const known = db.box(account.name);
+      if (known && !isCurrent(account, known)) void use().catch((e) => console.error(`${name}: ${e.message}`)); // (new limits)
     }
     return c;
   }
@@ -191,9 +227,9 @@ export async function runDaemon(): Promise<void> {
     const there = contacts.get(name);
     if (there) return there;
     if (!name.startsWith("host:")) return ((await keeperOf(name))?.reachedOne(name) as Contact | null) ?? null;
-    const [kind, accountName, ...host] = name.split(":");
-    const account = (await readAccounts(configDir()).catch(() => [])).find((a) => a.name === accountName);
-    return kind === "host" && account && !isCloud(account) ? handContact(account, host.join(":")) : null;
+    const all = await readAccounts(configDir()).catch(() => []);
+    const account = all.flatMap((a) => (isCloud(a) ? [] : [a])).find((a) => ownName(a) === name);
+    return account ? ownContact(account) : null;
   }
 
   /** The runs whose command has been connected to this daemon. */
@@ -243,7 +279,10 @@ export async function runDaemon(): Promise<void> {
       for await (const { msg } of wire.frames()) {
         usedAt = performance.now();
         if (msg.t === "need" || msg.t === "again") {
-          command ??= { wire, need: msg, machine: null, run: null, waitsSince: null, waitsForBase: false };
+          command ??= {
+            ...{ wire, need: msg, account: msg.account, machine: null, run: null },
+            ...{ waitsSince: null, waitsForBase: false },
+          };
           if (msg.t === "need") command.waitsSince ??= performance.now();
           if (msg.who.version !== own) {
             isOld = true;
@@ -338,7 +377,8 @@ export async function runDaemon(): Promise<void> {
     [...commands].flatMap((one) => {
       const { need, machine, waitsSince } = one;
       if (waitsSince === null) return [];
-      const { command = "", account, project } = need;
+      const { command = "", project } = need;
+      const { account } = one;
       // (when the base is there, the command is on its way, but not yet running)
       const isBase = need.builds || firstBases.has(`${machine} ${project.key}`);
       one.waitsForBase = machine !== null && (one.waitsForBase || isBase);
@@ -365,6 +405,13 @@ export async function runDaemon(): Promise<void> {
   async function down(o: Extract<ToDaemon, { t: "down" }>): Promise<FromDaemon> {
     const { accounts, mistake } = await everyAccount();
     if (mistake && accounts.length === 0) throw new Error(mistake);
+    const own = (await readAccounts(configDir()).catch(() => [])).flatMap((a) => (isCloud(a) ? [] : [a]));
+    const its = own.find((a) => [a.name, a.host, ownName(a)].includes(o.name ?? ""));
+    const mine = its ?? (accounts.length === 0 && !o.name ? own[0] : undefined);
+    if (mine)
+      throw new Error(
+        `${mine.host} is a machine of your own, so it stays. To take heatpipe off it: heatpipe remove ${mine.name}`,
+      );
     if (accounts.length === 0) throw new Error("heatpipe didn't make this machine, so it doesn't delete it.");
     if (!o.name && db.machines().length > 1)
       throw new Error(
@@ -373,9 +420,9 @@ export async function runDaemon(): Promise<void> {
           .map((m) => m.name)
           .join(", ")}`,
       );
-    const its = o.name && db.machine(o.name)?.account;
+    const of = o.name && db.machine(o.name)?.account;
     let best: FromDaemon | null = null;
-    for (const a of its ? accounts.filter((x) => x.name === its) : accounts) {
+    for (const a of of ? accounts.filter((x) => x.name === of) : accounts) {
       const got = await (await keeperFor(a, true)).down(o);
       best = { t: "down", ...got };
       if (got.ok || got.busy || got.stray || db.machine(o.name ?? "")) break;
@@ -403,7 +450,7 @@ export async function runDaemon(): Promise<void> {
       const projects = seen.get(c.name) ?? new Map<string, string>();
       seen.set(c.name, projects.set(need.project.key, need.dir));
       const base = await firstBase(c, need);
-      const got: FromDaemon = { t: "machine", name: c.name, socket: c.socket };
+      const got: FromDaemon = { t: "machine", name: c.name, socket: c.socket, account: command.account };
       if (!base) return got;
       if (need.patience !== undefined) return LATER;
       say(base.about);
@@ -437,10 +484,21 @@ export async function runDaemon(): Promise<void> {
     });
   }
   async function expected(need: Need): Promise<"up" | "soon" | "long" | "refused"> {
-    const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
-    if (account && isCloud(account) && !need.host) return (await keeperFor(account, false)).expect(need.maxMs);
-    const c = account && contacts.get(handName(account.name, need.host ?? (account as HandAccount).host));
-    return c?.isUp ? "up" : "soon";
+    const may = await accountsOf(need);
+    for (const [i, { account, maxMs }] of may.entries()) {
+      if (isCloud(account)) return (await keeperFor(account, false)).expect(maxMs);
+      const c = contacts.get(ownName(account));
+      if (c?.isUp) return "up";
+      if (!c || !isAway.has(c.name) || i === may.length - 1) return "soon";
+    }
+    return "soon";
+  }
+  /** The accounts a command may use that are still in the configuration, in its order. */
+  async function accountsOf(need: Need): Promise<{ account: Account; maxMs: number }[]> {
+    const all = await readAccounts(configDir());
+    return [{ account: need.account, maxMs: need.maxMs }, ...(need.others ?? [])].flatMap(({ account, maxMs }) =>
+      all.filter((a) => a.name === account).map((a) => ({ account: a, maxMs })),
+    );
   }
 
   /** The first bases that are being built, by the machine and the project. Not by the command that came first: whoever waits may
@@ -488,39 +546,89 @@ export async function runDaemon(): Promise<void> {
     return made;
   }
   async function giveMachine(command: Command, say: Say): Promise<Contact> {
-    const { need } = command;
-    const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
-    if (!account) throw new Error(`There is no account ${need.account} in the configuration any more.`);
-    if (isCloud(account) && !need.host) {
-      const keeper = await keeperFor(account, true);
-      const w = db.watcher(account.name);
-      if (w?.ok === false && db.sayOnce(`watcher ${account.name} ${new Date().toDateString()}`))
-        say(`the watcher of "${account.name}" doesn't work: ${w.message}`);
-      for (;;) {
-        const m = (await keeper.need({ maxMs: need.maxMs, say })) as Contact;
-        command.machine = m.name;
-        let left = false;
-        // It may go, or turn out to be gone, while the command waits for it to answer, as on waking. Then another is needed.
-        const lost = async () => {
-          while (!left && keeper.isUsable(m.name)) await Bun.sleep(200);
-          return "lost" as const;
-        };
-        const ready = m.ready(say).catch((e) => {
-          if (ending || !(e instanceof StoppedError)) throw e;
-          return "lost" as const;
-        });
-        const how = await Promise.race([ready, lost(), command.wire.closed.then(() => "left" as const)]);
-        left = true;
-        if (how !== "lost") return m;
+    const may = await accountsOf(command.need);
+    if (may.length === 0) throw new Error(`There is no account ${command.need.account} in the configuration any more.`);
+    for (const [i, { account, maxMs }] of may.entries()) {
+      command.account = account.name;
+      if (isCloud(account)) return cloudMachine(command, account, maxMs, say);
+      const next = may[i + 1]?.account.name;
+      if (next === undefined) {
+        const c = ownContact(account);
+        command.machine = c.name;
+        await Promise.race([c.ready(say, { firstTry: true }), command.wire.closed]);
+        return c;
       }
+      const c = await ownMachine(command, account, next, say);
+      if (c) return c;
     }
-    const c = handContact(
-      isCloud(account) ? { ...account, host: "" } : account,
-      need.host ?? (account as HandAccount).host,
-    );
-    command.machine = c.name;
-    await Promise.race([c.ready(say, { firstTry: true }), command.wire.closed]);
-    return c;
+    throw new Error("unreachable");
+  }
+  /** Machines of one's own that a command has waited for in vain, until they answer again. The commands after it go on at once. */
+  const isAway = new Set<string>();
+  /** A machine of one's own, if it answers soon. If not, there is another account to go to. */
+  async function ownMachine(command: Command, a: HandAccount, next: string, say: Say): Promise<Contact | null> {
+    const c = ownContact(a);
+    if (c.isUp) isAway.delete(c.name);
+    const own = owns.get(c.name)!;
+    const patience = c.wasUp && c.silentFor < 60_000 ? times().blip : times().reach;
+    const before = c.failures;
+    let since = performance.now();
+    let left = false;
+    /** Null: it can't be told, or not yet. */
+    let there: boolean | null = null;
+    if (!c.isUp && !isAway.has(c.name))
+      void isThere(a, patience).then((yes) => {
+        there = yes ?? there;
+        if (yes === null) since += times().blip - patience; // (nobody to ask but SSH itself, which takes longer)
+      });
+    const inVain = async (): Promise<string | null> => {
+      for (; !left; await Bun.sleep(25)) {
+        const waited = performance.now() - since;
+        if (c.isUp || own.isSettling)
+          since = performance.now(); // (it is there, and only has something to do first)
+        else if (isAway.has(c.name)) return "";
+        else if (c.failure instanceof BoxError) return c.failure.message;
+        // (the first try goes by the record, which can be out of date)
+        else if (there && c.failures > before + 1) return `${c.failure?.message}.`;
+        else if (waited > (there ? times().getIn : patience)) return `${a.host} doesn't answer.`;
+      }
+      return null;
+    };
+    const ready = c.ready(say).then(() => null);
+    const why = await Promise.race([ready, inVain(), command.wire.closed.then(() => null)]).finally(() => {
+      left = true;
+      ready.catch(() => {});
+    });
+    if (why === null) {
+      command.machine = c.name;
+      return c;
+    }
+    if (why) say(`${why} So this goes to "${next}".`);
+    isAway.add(c.name);
+    return null;
+  }
+  async function cloudMachine(command: Command, account: CloudAccount, maxMs: number, say: Say): Promise<Contact> {
+    const keeper = await keeperFor(account, true);
+    const w = db.watcher(account.name);
+    if (w?.ok === false && db.sayOnce(`watcher ${account.name} ${new Date().toDateString()}`))
+      say(`the watcher of "${account.name}" doesn't work: ${w.message}`);
+    for (;;) {
+      const m = (await keeper.need({ maxMs, say })) as Contact;
+      command.machine = m.name;
+      let left = false;
+      // It may go, or turn out to be gone, while the command waits for it to answer, as on waking. Then another is needed.
+      const lost = async () => {
+        while (!left && keeper.isUsable(m.name)) await Bun.sleep(200);
+        return "lost" as const;
+      };
+      const ready = m.ready(say).catch((e) => {
+        if (ending || !(e instanceof StoppedError)) throw e;
+        return "lost" as const;
+      });
+      const how = await Promise.race([ready, lost(), command.wire.closed.then(() => "left" as const)]);
+      left = true;
+      if (how !== "lost") return m;
+    }
   }
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
@@ -749,6 +857,7 @@ export async function runDaemon(): Promise<void> {
   }, 500);
   function stop(): void {
     ending = true;
+    leavingOwn.abort();
     clearInterval(clock);
     sleeping?.stop();
     server.stop();

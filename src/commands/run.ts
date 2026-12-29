@@ -2,7 +2,7 @@ import { mkdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
-import { allowedOn, isCloud, type Resolved, readSettings, resolveProject } from "../laptop/config.ts";
+import { type Account, allowedOn, isCloud, type Resolved, readSettings, resolveProject } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { matchRule } from "../laptop/heavy.ts";
 import { endBy, leave } from "../laptop/here.ts";
@@ -28,7 +28,6 @@ export type RunOptions = {
   raw: boolean;
   allowLarge: boolean;
   timing: boolean;
-  host?: string;
   maxMs?: number;
   keep: boolean;
   command: string[];
@@ -73,7 +72,6 @@ export function parseRun(args: string[], what = "run"): RunOptions {
     if (!a.startsWith("-")) break;
     if (a === "--with") o.with.push(value(a));
     else if (a === "--out") o.out.push(value(a));
-    else if (a === "--host") o.host = value(a);
     else if (a === "--keep" && what === "run") o.keep = true;
     else if (a === "--max") o.maxMs = parseMax(value(a));
     else if (a === "--raw") o.raw = true;
@@ -141,12 +139,14 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   process.on("SIGINT", quit); // (until there is a run that a Ctrl-C could be for)
   const [p, settings] = await Promise.all([resolveProject(cwd, configDir()), readSettings(configDir())]);
   if (!settings.keepOutput) await sweepOutput({ stateRoot: stateRoot(), now: began, keep: false });
-  const withs = await Promise.all(
-    o.with.map(async (w) => {
-      const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: there is no such folder`));
-      return { dir, exclude: await allowedOn(p.account, dir, configDir()) };
-    }),
-  );
+  let may = [p.account, ...p.others];
+  const withs: { dir: string; exclude: string[] }[] = [];
+  for (const w of o.with) {
+    const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: there is no such folder`));
+    const { accounts, exclude } = await allowedOn(may, dir, configDir());
+    may = accounts; // (all of it goes to one machine)
+    withs.push({ dir, exclude });
+  }
   const out = o.out.map((f) => path.resolve(cwd, f));
   const sent = [p.root, ...withs.map((w) => w.dir), "/tmp"];
   const far = out.find((f) => !sent.some((dir) => f === dir || f.startsWith(`${dir}/`)));
@@ -162,14 +162,14 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     return got;
   };
   const { routed } = o;
-  const maxMs = o.maxMs ?? (isCloud(p.account) ? p.account.maxRunHours * 3_600_000 : times().maxRun);
+  const longest = (a: Account) => o.maxMs ?? (isCloud(a) ? a.maxRunHours * 3_600_000 : times().maxRun);
   const machine = needMachine({
-    account: p.account.name,
-    host: o.host,
+    account: may[0]!.name,
+    others: may.slice(1).map((a) => ({ account: a.name, maxMs: longest(a) })),
     project: { key: p.key, name: p.project.name },
     dir: cwd,
     base: p.project.base !== null,
-    maxMs,
+    maxMs: longest(may[0]!),
     command: asShell ? "heatpipe shell" : asTyped(o.command),
     say: (line) => say(`heatpipe: ${line}`),
     patience: routed?.patience,
@@ -272,6 +272,9 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
           routed?.sent(false); // (the machine was about to go, and has taken nothing)
           return machine.first();
         },
+        get account() {
+          return machine.account;
+        },
         async sending(id) {
           routed?.check();
           routed?.sent(true);
@@ -279,7 +282,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         },
       },
       {
-        maxMs,
+        maxMs: longest(may.find((a) => a.name === machine.account) ?? may[0]!),
         snapshot: snapshot!,
         withs: others,
         argv: o.command,

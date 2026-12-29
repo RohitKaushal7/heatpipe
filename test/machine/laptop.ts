@@ -107,7 +107,7 @@ export async function laptop(o: { config: string; times?: Record<string, number>
   return self;
 }
 
-/** The configuration for a machine someone made by hand, for the projects of the owner "acme". */
+/** The configuration for a machine of somebody's own, for the projects of the owner "acme". */
 export const byHand = (m: Machine, more = "") =>
   `[accounts.work]\nhost = "${m.host}"\nssh_config = "${m.sshConfig}"\nowners = ["acme"]\n${more}`;
 

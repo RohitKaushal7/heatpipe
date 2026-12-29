@@ -43,7 +43,7 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const plain = plainForm(argv);
   const isFfmpeg = plain[0] === "ffmpeg";
   const named = await whatItNames(isFfmpeg ? plain : argv, {
-    ...{ cwd, root: p.root, accountFolders: p.account.folders },
+    ...{ cwd, root: p.root, accountFolders: [p.account, ...p.others].flatMap((a) => a.folders) },
     ...{ packages: p.project.base?.packages ?? [], isFfmpeg },
     async isOurs(file) {
       const s = await lstat(file).catch(() => null);
@@ -202,12 +202,15 @@ const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
 async function isReady(p: Resolved, db: Db): Promise<boolean> {
   const d = db.daemon();
   if (!d || whereIs(d.pid, d.start) !== "running") return false;
-  if (isCloud(p.account)) return db.machines(p.account.name).some((m) => m.state === "up");
+  const may = [p.account, ...p.others];
+  if (may.some((a) => isCloud(a) && db.machines(a.name).some((m) => m.state === "up"))) return true;
+  const own = may.flatMap((a) => (isCloud(a) ? [] : [`host:${a.name}:${a.host}`]));
+  if (own.length === 0) return false;
   const { wire, hear } = await askDaemon();
   await wire.send({ t: "status" });
   const got = await hear();
   wire.close();
-  return got?.t === "status" && got.status.hands.some((h) => h.up);
+  return got?.t === "status" && got.status.hands.some((h) => h.up && own.includes(h.name));
 }
 
 /** The repo's own configuration, if that is the one that counts. */

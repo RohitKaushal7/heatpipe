@@ -6,14 +6,14 @@ import { raise, say } from "./common.ts";
 
 /** `heatpipe base build`: a new one of the main branch as it is now. What a run lacks, the daemon builds. */
 export async function buildBase(args: string[]): Promise<number> {
-  if (args.length > 0 && args[0] !== "--host") raise(`${args[0]} isn't an option of heatpipe base build`);
+  if (args.length > 0) raise(`heatpipe base build takes no ${args[0]}`);
   const p = await resolveProject(process.cwd(), configDir());
   if (!p.project.base) raise(`${p.project.name} has no [base] in its config, so there is nothing to build.`);
   const want = await mainBase(process.cwd(), p);
   if (!want) raise(`This repo has no origin/${p.project.branch}. Run git fetch first.`);
   const machine = needMachine({
     account: p.account.name,
-    host: args[1],
+    others: p.others.map((a) => ({ account: a.name, maxMs: 0 })),
     project: { key: p.key, name: p.project.name },
     dir: process.cwd(),
     base: false,

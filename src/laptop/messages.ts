@@ -13,8 +13,8 @@ export type Who = { pid: number; start: string; version: string; speaks?: number
 export type Need = {
   who: Who;
   account: string;
-  /** Another machine than the account's. */
-  host?: string;
+  /** Where to go when that one doesn't answer, one after the other, and how long the command may take there. */
+  others?: { account: string; maxMs: number }[];
   project: { key: string; name: string };
   /** The folder it is in, for what the project's base is made of. */
   dir: string;
@@ -48,7 +48,8 @@ export type FromDaemon =
   | { t: "hello"; pid: number }
   /** For the person or agent who waits. `step`: one of many, for who wants to know exactly. */
   | { t: "log"; line: string; step?: boolean }
-  | { t: "machine"; name: string; socket: string }
+  /** `account`: the one it is of, if there was a choice. */
+  | { t: "machine"; name: string; socket: string; account?: string }
   /** `status`: if it was the cloud that refused, its answer's. */
   | { t: "refused"; message: string; status?: number }
   /** None is ready within the patience it had. One is on its way. */
@@ -69,7 +70,7 @@ export type Waiting = {
 };
 export type Status = {
   accounts: ((AccountStatus & { watcher: WatcherRow | null }) | { account: string; error: string })[];
-  /** Machines someone made themselves. */
+  /** Machines of somebody's own. */
   hands: { name: string; up: boolean; use: Use | null }[];
   /** Bases that couldn't be built. */
   broken: { project: string; error: string }[];

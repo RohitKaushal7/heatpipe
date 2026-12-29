@@ -3,7 +3,7 @@ import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { Setup } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
-import { HOME, type ProjectDirs } from "./dirs.ts";
+import { HOME, isBox, type ProjectDirs } from "./dirs.ts";
 import { PATH } from "./enter.ts";
 
 const LIB = "/usr/local/lib/heatpipe";
@@ -60,7 +60,9 @@ async function install(names: string[], log: (line: string) => void): Promise<Re
 }
 
 let turn: Promise<unknown> = Promise.resolve();
-const isOurs = async () => (await run(["sh", path.join(LIB, "off.sh"), "ours"], { allowFail: true })).code === 0;
+/** Whether heatpipe may change this system: it made it, as a machine in a cloud or as a container. */
+const isOurs = async () =>
+  (await isBox()) || (await run(["sh", path.join(LIB, "off.sh"), "ours"], { allowFail: true })).code === 0;
 const told = new Set<string>();
 const markOf = (p: ProjectDirs) => path.join(p.dir, "setup-key");
 

@@ -1,0 +1,152 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { DropletHost } from "../cloud/fake.ts";
+import { write } from "../fixtures.ts";
+import { closeCloudy, cloudy } from "./cloudy.ts";
+import { dockerDroplets } from "./droplets.ts";
+import { closeLaptops, laptop, repo } from "./laptop.ts";
+import { type Machine, startMachine } from "./machine.ts";
+
+// Accounts that list the same owner are tried one after the other.
+
+let [a, b]: Machine[] = [];
+let host: DropletHost;
+beforeAll(async () => {
+  a = await startMachine("order-a"); // (not at once: both build the images first)
+  [b, host] = await Promise.all([startMachine("order-b"), dockerDroplets()]);
+  for (const [m, name] of [
+    [a, "a"],
+    [b, "b"],
+  ] as const)
+    await m.sh(`echo ${name} > /etc/which`);
+}, 300_000);
+afterAll(async () => {
+  await Promise.all([closeLaptops(), closeCloudy()]);
+  await host?.removeAll();
+});
+
+const TIMES = { here: 200, reach: 700, blip: 6000 };
+const account = (name: string, m: Machine, o: { host?: string; ssh?: string } = {}) =>
+  `[accounts.${name}]\nhost = "${o.host ?? m.host}"\nssh_config = "${o.ssh ?? m.sshConfig}"\nowners = ["acme"]\n`;
+const WHICH = ["run", "--", "cat", "/etc/which"];
+/** Laptops whose way to the first machine a test can take away and give back. */
+async function breakable(second: string, make = (config: string) => laptop({ config, times: TIMES })) {
+  const l = await make("");
+  const file = `${l.configDir}/ssh`;
+  const text = await Bun.file(a!.sshConfig).text();
+  await write(l.configDir, { ssh: text });
+  const before = await Bun.file(`${l.configDir}/config.toml`).text();
+  await write(l.configDir, { "config.toml": `${account("first", a!, { ssh: file })}\n${second}\n${before}` });
+  return {
+    l,
+    async leave() {
+      await write(l.configDir, { ssh: text.replace(/HostName .*/, "HostName 192.0.2.1") });
+      l.cut();
+    },
+    comeBack: () => write(l.configDir, { ssh: text }),
+  };
+}
+
+test("the first one gets it as long as it answers", async () => {
+  const [l, dir] = [await laptop({ config: account("one", b!) + account("two", a!), times: TIMES }), await repo()];
+  expect(await l.heatpipe(dir, WHICH)).toMatchObject({ code: 0, stdout: "b\n", stderr: "" });
+}, 60_000);
+
+test("one that is off gives way to the next within its two seconds, and holds up only the first command", async () => {
+  const config = account("one", a!, { host: "nowhere" }) + account("two", b!);
+  const [l, dir] = [await laptop({ config, times: TIMES }), await repo()];
+  const first = await l.heatpipe(dir, WHICH);
+  expect(first).toMatchObject({ code: 0, stdout: "b\n" });
+  expect(first.stderr).toContain(`nowhere doesn't answer. So this goes to "two".`);
+  const start = performance.now();
+  expect(await l.heatpipe(dir, WHICH)).toMatchObject({ code: 0, stdout: "b\n", stderr: "" });
+  expect(performance.now() - start).toBeLessThan(TIMES.reach);
+}, 60_000);
+
+test("one that is there gets its time, however slow the way into it is", async () => {
+  await a!.sh(
+    `cd /usr/local/bin; mv docker docker-fast; printf '#!/bin/sh\\nsleep ${(TIMES.reach * 3) / 1000}; exec docker-fast "$@"\\n' > docker; chmod 755 docker`,
+  );
+  try {
+    const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times: TIMES }), await repo()];
+    expect(await l.heatpipe(dir, WHICH)).toMatchObject({ code: 0, stdout: "a\n", stderr: "" });
+  } finally {
+    await a!.sh("cd /usr/local/bin; mv docker-fast docker");
+  }
+}, 60_000);
+
+test("one that is there but doesn't let anybody in is given up with its reason", async () => {
+  await a!.sh("mv /root/.ssh/authorized_keys /root/.ssh/away");
+  try {
+    const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times: TIMES }), await repo()];
+    const r = await l.heatpipe(dir, WHICH);
+    expect(r).toMatchObject({ code: 0, stdout: "b\n" });
+    expect(r.stderr).toMatch(/test-machine can't be reached: .*Permission denied.* So this goes to "two"\./);
+  } finally {
+    await a!.sh("mv /root/.ssh/away /root/.ssh/authorized_keys");
+  }
+}, 60_000);
+
+test("one that answers but has no heatpipe on it says so, and the next one gets the command at once", async () => {
+  await a!.sh("mv /usr/local/bin/docker /usr/local/bin/docker-away");
+  try {
+    const [l, dir] = [
+      await laptop({ config: account("one", a!) + account("two", b!), times: { ...TIMES, reach: 30_000 } }),
+      await repo(),
+    ];
+    const r = await l.heatpipe(dir, WHICH);
+    expect(r).toMatchObject({ code: 0, stdout: "b\n" });
+    expect(r.stderr).toMatch(/test-machine: .*docker.*not found.* So this goes to "two"\./);
+  } finally {
+    await a!.sh("mv /usr/local/bin/docker-away /usr/local/bin/docker");
+  }
+}, 60_000);
+
+test("when all are off, the last one's reason is what the command ends with", async () => {
+  const config = account("one", a!, { host: "nowhere" }) + account("two", b!, { host: "nowhere" });
+  const [l, dir] = [await laptop({ config, times: TIMES }), await repo()];
+  const r = await l.heatpipe(dir, WHICH);
+  expect([r.code, r.stderr]).toEqual([125, expect.stringContaining("nowhere can't be reached: ")]);
+}, 60_000);
+
+test("one that goes is left after a while, and one that is back gets the commands again", async () => {
+  const { l, leave, comeBack } = await breakable(account("second", b!));
+  const dir = await repo();
+  expect((await l.heatpipe(dir, WHICH)).stdout).toBe("a\n");
+  await leave();
+  expect((await l.heatpipe(dir, WHICH)).stdout).toBe("b\n");
+  await comeBack();
+  let last = "";
+  for (let i = 0; i < 30 && last !== "a\n"; i++) {
+    last = (await l.heatpipe(dir, WHICH)).stdout;
+    expect(["a\n", "b\n"]).toContain(last);
+    if (last !== "a\n") await Bun.sleep(500);
+  }
+  expect(last).toBe("a\n");
+}, 90_000);
+
+test("a run that has begun stays where it is, whatever comes back or goes", async () => {
+  const { l, leave, comeBack } = await breakable(account("second", b!));
+  const dir = await repo();
+  const r = await l.start(dir, "cat /etc/which; sleep 3; cat /etc/which");
+  await r.until("a\n");
+  await leave();
+  await Bun.sleep(1500);
+  await comeBack();
+  expect(await r.end()).toMatchObject({ code: 0, stdout: "a\na\n" });
+}, 60_000);
+
+test("a network that is away for a moment doesn't start a machine that costs money", async () => {
+  let s: Awaited<ReturnType<typeof cloudy>> | undefined;
+  const { l, leave, comeBack } = await breakable("", async () => {
+    s = await cloudy(host, { times: TIMES });
+    return s.l;
+  });
+  const dir = await repo();
+  expect((await l.heatpipe(dir, WHICH)).stdout).toBe("a\n");
+  await leave();
+  const waiting = l.heatpipe(dir, WHICH);
+  await Bun.sleep(1500); // (twice as long as one that wasn't there a moment ago would get)
+  await comeBack();
+  expect(await waiting).toMatchObject({ code: 0, stdout: "a\n", stderr: "" });
+  expect(s!.names()).toEqual([]);
+}, 90_000);

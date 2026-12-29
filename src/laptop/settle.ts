@@ -1,5 +1,5 @@
 import { LIB, machineFiles } from "./machine-files.ts";
-import { onMachine, putFiles, type SshTarget } from "./tunnel.ts";
+import { filesAsScript, onMachine, type SshTarget } from "./tunnel.ts";
 
 /** What machine/ amounts to. A machine that was set up by another heatpipe, or by none, is set up again. */
 export const setupVersion = new Bun.CryptoHasher("sha256")
@@ -13,7 +13,8 @@ export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> 
   const start = performance.now();
   for (;;) {
     // Short tries while it boots: a longer one would sit out the moment it is there. Longer ones after that, for a slow network.
-    const patience = performance.now() - start < 90_000 ? 2 : 8;
+    // A container has nothing to boot, and the way into it takes several times as long.
+    const patience = !to.via && performance.now() - start < 90_000 ? 2 : 8;
     const r = await onMachine(to, `cat ${mark} 2>/dev/null; true`, undefined, patience);
     if (giveUp.aborted) throw new Error("given up");
     if (r.code === 0) {
@@ -22,12 +23,21 @@ export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> 
     }
     await Bun.sleep(200);
   }
-  await putFiles(to, LIB, machineFiles);
-  // The cloud's own first steps come before ours: they change where packages come from.
-  const first = "if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1; fi";
-  const r = await onMachine(to, `${first}; sh ${LIB}/setup.sh 2>&1 && echo ${setupVersion} > ${mark}`);
+  // One laptop at a time: a machine of somebody's own can have several, and they would change each other's files under way.
+  const script = `
+exec 9> /run/heatpipe-setup.lock
+flock 9
+[ "$(cat ${mark} 2>/dev/null)" != ${setupVersion} ] || exit 0
+mkdir -p ${LIB}
+${filesAsScript(LIB, machineFiles)}
+# The cloud's own first steps come before ours: they change where packages come from.
+if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1 </dev/null; fi
+sh ${LIB}/setup.sh 2>&1 </dev/null 9>&- || exit
+echo ${setupVersion} > ${mark}
+`;
+  const r = await onMachine(to, "sh -s", script);
   if (r.code !== 0) {
     const said = `${Buffer.from(r.stdout)}${r.stderr}`.trim().split("\n").slice(-15).join("\n");
-    throw new Error(`The new machine couldn't be set up:\n${said}`);
+    throw new Error(`${to.called ?? "The new machine"} couldn't be set up:\n${said}`);
   }
 }

@@ -2,14 +2,18 @@ import { realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { needMachine, RefusedError } from "../laptop/ask.ts";
+import { AwayError, BoxError, type Host, limitsOf, lookAtBox, lookAtHost, makeBox, useBox } from "../laptop/box.ts";
 import { nearest, offered, suggestSize } from "../laptop/choose.ts";
 import { type Cloud, CloudRefused, type Size } from "../laptop/cloud.ts";
 import {
   type Account,
   addAccount,
+  addOwnAccount,
   type CloudAccount,
   changeSize,
+  type HandAccount,
   isCloud,
+  isHost,
   NoAccountError,
   normalizeOrigin,
   type Place,
@@ -21,6 +25,7 @@ import {
 import { openDb } from "../laptop/db.ts";
 import { type Detected, detectProject } from "../laptop/detect.ts";
 import { digitalOcean } from "../laptop/digitalocean.ts";
+import { ownKey } from "../laptop/make.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { installService } from "../laptop/service.ts";
@@ -42,6 +47,7 @@ const SCOPES = [
   "account, regions, sizes, actions, vpc      read",
 ];
 const TOKENS = "https://cloud.digitalocean.com/account/api/tokens/new";
+const GB = 1024 ** 3;
 const dollars = (n: number) => `$${n < 1 ? n.toFixed(2) : Number(n.toFixed(2))}`;
 const step = (n: number, what: string) => say(`\n${n}  ${what}`);
 const done = (what: string) => say(`   ✓ ${what}`);
@@ -50,22 +56,29 @@ const line = (what: string) => say(`   ${what}`);
 /** Sets everything up, from the cloud account to a first command that ran there. It goes by what is there already, so run again it
  * goes on with the first thing that isn't done. */
 export async function initCommand(args: string[]): Promise<number> {
-  const o = { account: "", tokenFromStdin: false };
+  const o = { account: "", tokenFromStdin: false, host: "" };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--token-stdin") o.tokenFromStdin = true;
     else if (args[i] === "--account" && args[i + 1]) o.account = args[++i]!;
-    else throw new UsageError("heatpipe init [--account NAME] [--token-stdin]");
+    else if (args[i] === "--host" && args[i + 1]) o.host = args[++i]!;
+    else throw new UsageError("heatpipe init [--account NAME] [--host NAME | --token-stdin]");
   }
   const cwd = process.cwd();
   const place = await placeOf(cwd);
   const piped = o.tokenFromStdin ? (await Bun.stdin.text()).trim() : "";
   const asker = openAsker({ past: o.tokenFromStdin });
+  if (!asker && o.host)
+    throw new Error(
+      `heatpipe puts a container on ${o.host} and runs commands there, so only a person can set that up. Ask them to run heatpipe init --host ${o.host} in a terminal, in this folder.`,
+    );
   if (!asker) return prepare(place);
   process.on("SIGINT", () => process.exit(130));
 
   const account = await accountOf(cwd);
-  if (!account) await newAccount(place, asker, { ...o, piped });
+  if (o.host) await ownMachine(place, asker, o);
+  else if (!account) await newAccount(place, asker, { ...o, piped });
   else if (isCloud(account)) await tokenFor(account.name, asker, piped);
+  else await stillThere(account, asker);
   const p = await project(cwd, place, asker);
   if (isCloud(p.resolved.account)) await offerWatcher(p.resolved.account, asker);
   await offerRouting(p.resolved, asker);
@@ -100,6 +113,88 @@ async function prepare(place: Place): Promise<number> {
   return 125;
 }
 
+/** Whose projects may run there, besides this one's. */
+async function whose(place: Place, asker: Asker): Promise<{ owners: string[]; folders: string[] }> {
+  const owner = place.origin?.split("/")[1];
+  if (!owner) return { owners: [], folders: [place.root] };
+  const said = await asker.ask("   Whose projects may run there? GitHub owners:", { usual: owner });
+  const owners = said
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (!owners.includes(owner)) line(`This project is ${owner}'s, so it won't run there.`);
+  return { owners, folders: [] };
+}
+
+/** Puts heatpipe on a machine of somebody's own, and writes that down. */
+async function ownMachine(place: Place, asker: Asker, o: { account: string; host: string }): Promise<void> {
+  step(1, "Your machine");
+  const there = await readAccounts(configDir());
+  let { host: name } = o;
+  let a: HandAccount;
+  let host: Host;
+  for (let tries = 1; ; tries++) {
+    name ||= await asker.ask("   Its name in ~/.ssh/config:");
+    a = { name: (o.account || name).replace(/[^\w-]+/g, "-"), host: name, owners: [], folders: [] };
+    const same = there.find((x) => x.name === a.name || (!isCloud(x) && x.host === name));
+    if (same)
+      throw new Error(
+        `There is an account "${same.name}" already. To have this project run there: heatpipe allow ${same.name}`,
+      );
+    try {
+      if (!isHost(name)) throw new BoxError(`"${name}" can't be the name of a machine.`);
+      host = await lookAtHost(a);
+      break;
+    } catch (e) {
+      if (!(e instanceof BoxError || e instanceof AwayError) || tries === 3) throw e;
+      line(e.message);
+      name = "";
+    }
+  }
+  const all = { memory: Math.floor(host.memory / GB), cpus: host.cpus };
+  line(`${name}: ${host.name}, ${host.cpus} CPUs, ${all.memory} GB, Docker ${host.docker}`);
+  line("heatpipe puts one container there. It opens no port, and what runs in it can't reach that machine's own");
+  line("services, your home network or your tailnet. heatpipe remove takes it away again.");
+  const memory = await number(asker, "   Memory it may use, in GB:", all.memory, 1, all.memory);
+  const cpus = await number(asker, "   CPUs it may use:", all.cpus, 1, all.cpus);
+  a = {
+    ...{ ...a, ...(await whose(place, asker)) },
+    ...(memory < all.memory && { memory }),
+    ...(cpus < all.cpus && { cpus: Math.floor(cpus) }),
+  };
+  await putBox(a);
+  await addOwnAccount(configDir(), a);
+  done(`added [accounts.${a.name}] to ${tilde(path.join(configDir(), "config.toml"))}`);
+  if (!(await accountOf(place.root)))
+    throw new Error(`${nameOf(place)} belongs to none of these owners, so this stops here.`);
+}
+/** Makes the container, unless another laptop has, and gets it ready. */
+async function putBox(a: HandAccount): Promise<void> {
+  const key = await ownKey(stateRoot());
+  const { box, host } = await lookAtBox(a, key.public);
+  const shown = progress();
+  try {
+    if (box) line("heatpipe is on it already, so this laptop shares that container.");
+    else await makeBox(a, limitsOf(a, host), (what) => shown.begin(what));
+    shown.begin("setup");
+    openDb(stateRoot()).setBox(a.name, await useBox(a, key, { giveUp: new AbortController().signal }));
+    shown.end();
+  } catch (e) {
+    shown.end(false);
+    throw e;
+  }
+}
+/** A machine of somebody's own that is in the configuration: heatpipe may have been taken off it since. */
+async function stillThere(a: HandAccount, asker: Asker): Promise<void> {
+  const { box } = await lookAtBox(a, (await ownKey(stateRoot())).public).catch((e) => {
+    // (another account can take this project meanwhile, and a command says it if none can)
+    if (e instanceof AwayError) return { box: "away" as const };
+    throw e;
+  });
+  if (box) return;
+  if (await asker.yes(`   heatpipe isn't on ${a.host} any more. Put it there again?`)) await putBox(a);
+}
+
 async function newAccount(place: Place, asker: Asker, o: { account: string; piped: string }): Promise<void> {
   const there = await readAccounts(configDir());
   const owner = place.origin?.split("/")[1];
@@ -113,17 +208,15 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
       `This makes a new account for ${nameOf(place)}. To run it in one you have, stop here (Ctrl-C) and use: ${there.map((a) => `heatpipe allow ${a.name}`).join(", or ")}`,
     );
 
+  if (!o.piped) {
+    line("Where should its commands run?");
+    line("   1  in a cloud: heatpipe makes a machine when one is needed, and deletes it afterwards");
+    line("   2  on a Linux machine of your own that SSH reaches, as a desktop at home");
+    if ((await asker.ask("   1 or 2?", { usual: "1" })) === "2") return ownMachine(place, asker, { ...o, host: "" });
+  }
   step(1, "Cloud account");
   const cloud = await tokenFor(name, asker, o.piped);
-  const both = { owners: [] as string[], folders: [] as string[] };
-  if (owner) {
-    const said = await asker.ask("   Whose projects may run there? GitHub owners:", { usual: owner });
-    both.owners = said
-      .toLowerCase()
-      .split(/[\s,]+/)
-      .filter(Boolean);
-    if (!both.owners.includes(owner)) line(`This project is ${owner}'s, so it won't run there.`);
-  } else both.folders = [place.root];
+  const both = await whose(place, asker);
 
   step(2, "Machine");
   const [sizes, regions] = await Promise.all([cloud.sizes(), cloud.regions()]);

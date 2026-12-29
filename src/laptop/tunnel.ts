@@ -1,14 +1,22 @@
 import { mkdirSync, rmSync } from "node:fs";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import { RUNNER_SOCKET } from "../shared/protocol.ts";
 import { socketDir } from "./places.ts";
 import { ownRunner } from "./version.ts";
 
-/** A machine someone made and named in their SSH configuration, or one heatpipe made, whose host key it knows beforehand. */
-export type SshTarget =
-  { host: string; sshConfig?: string } | { name: string; address: string; hostKey: string; keyFile: string };
+/** A machine, whose host key is known beforehand. */
+export type SshTarget = {
+  name: string;
+  address: string;
+  hostKey: string;
+  keyFile: string;
+  /** The command that leads there, if it isn't the network: for a container on a machine of somebody's own. */
+  via?: string;
+  /** What a person calls it. */
+  called?: string;
+};
 export type Tunnel = {
   /** Where the machine's runner can be reached on this laptop. */
   socket: string;
@@ -22,7 +30,7 @@ const LONGEST = 107;
 const NOT_SET_UP = 98;
 /** For a connection to be there, finding the address included. */
 const SLOWEST = 12_000;
-const nameOf = (to: SshTarget) => ("host" in to ? to.host : to.name);
+const nameOf = (to: SshTarget) => to.called ?? to.name;
 
 async function sshArgs(to: SshTarget, patience = 8): Promise<string[]> {
   const options = [
@@ -33,8 +41,6 @@ async function sshArgs(to: SshTarget, patience = 8): Promise<string[]> {
     "ServerAliveInterval=5",
     "ServerAliveCountMax=3",
   ];
-  const all = (more: string[] = []) => [...options, ...more].flatMap((o) => ["-o", o]);
-  if ("host" in to) return ["ssh", "-T", ...(to.sshConfig ? ["-F", to.sshConfig] : []), ...all(), to.host];
   const known = path.join(socketDir(), `known-${to.name}`);
   await writeFile(known, `${to.address} ${to.hostKey}\n`, { mode: 0o600 });
   const strict = [
@@ -45,9 +51,11 @@ async function sshArgs(to: SshTarget, patience = 8): Promise<string[]> {
     "IdentityAgent=none",
     "ControlPath=none",
     "LogLevel=ERROR",
+    ...(to.via ? [`ProxyCommand=${to.via}`] : []),
   ];
   // -F none: nothing in the user's own SSH configuration is about this machine.
-  return ["ssh", "-T", "-F", "none", "-i", to.keyFile, ...all(strict), `root@${to.address}`];
+  const all = [...options, ...strict].flatMap((o) => ["-o", o]);
+  return ["ssh", "-T", "-F", "none", "-i", to.keyFile, ...all, `root@${to.address}`];
 }
 
 /** One command on the machine as root, over a connection of its own. `patience`: for how many seconds it tries to connect. */
@@ -55,8 +63,12 @@ export async function onMachine(to: SshTarget, command: string, input?: Uint8Arr
   return run([...(await sshArgs(to, patience)), command], { input, allowFail: true });
 }
 
-const unreachable = (to: SshTarget, stderr: string, code: number) =>
-  new Error(`Couldn't reach ${nameOf(to)}: ${stderr.trim().split("\n").at(-1) || `ssh exited ${code}`}`);
+function unreachable(to: SshTarget, stderr: string, code: number): Error {
+  const said = stderr.trim().split("\n");
+  // Of two connections, one through the other, the outer one's reason is the one that says something.
+  const why = to.via ? said.filter((l) => !/^(Connection closed by|kex_exchange_identification)/.test(l)) : said;
+  return new Error(`Couldn't reach ${nameOf(to)}: ${why.at(-1) || `ssh exited ${code}`}`);
+}
 
 /** Puts this version's runner on the machine and starts it, unless it is there already. A runner of another version is replaced,
  * and what it was running ends with it; with `onlyIfNone` it is left there, and only started if it isn't running. */
@@ -71,8 +83,7 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
     `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -f /var/lib/heatpipe/${name} ] && ` +
     "systemctl is-active -q heatpipe-runner && echo same || echo other";
   const seen = await onMachine(to, look);
-  if (seen.code === NOT_SET_UP)
-    throw new Error(`${nameOf(to)} isn't set up for heatpipe. Copy machine/ there and run machine/setup.sh as root.`);
+  if (seen.code === NOT_SET_UP) throw new Error(`${nameOf(to)} isn't set up for heatpipe yet.`);
   if (seen.code !== 0) throw unreachable(to, seen.stderr, seen.code);
   if (Buffer.from(seen.stdout).toString().trim() === "same") return "same";
   const part = `${name}.part.${crypto.randomUUID().slice(0, 8)}`; // (moved into place whole)
@@ -91,12 +102,12 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
   return "installed";
 }
 /** Opens the one connection that all talk with a machine goes over. It makes the runner's socket appear at `socket`. */
-export async function openTunnel(to: SshTarget, socket: string): Promise<Tunnel> {
+export async function openTunnel(to: SshTarget, socket: string, patience?: number): Promise<Tunnel> {
   if (Buffer.byteLength(socket) > LONGEST)
     throw new Error(`${socket} is too long for a socket: at most ${LONGEST} bytes`);
   mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
   rmSync(socket, { force: true }); // (so that its being there means that ssh made it)
-  const args = await sshArgs(to);
+  const args = await sshArgs(to, patience);
   const forward = ["-o", "ExitOnForwardFailure=yes", "-o", "ControlPath=none", "-L", `${socket}:${RUNNER_SOCKET}`];
   // It runs a program there that waits for the end of its input, and so ends when this process does, however it does. In a
   // session of its own: Ctrl-C in a terminal goes to every process there, and would cut the line.
@@ -121,12 +132,8 @@ export async function openTunnel(to: SshTarget, socket: string): Promise<Tunnel>
   return { socket, closed, close: () => proc.kill() };
 }
 
-/** Copies files to the machine, as root. */
-export async function putFiles(to: SshTarget, dir: string, files: Record<string, string>): Promise<void> {
-  await mkdir(socketDir(), { recursive: true });
-  const script = Object.entries(files)
-    .map(([name, text]) => `base64 -d > '${dir}/${name}' <<'EOF'\n${Buffer.from(text).toString("base64")}\nEOF`)
+/** Shell lines that write these files into a folder. */
+export const filesAsScript = (dir: string, files: Record<string, string>): string =>
+  Object.entries(files)
+    .map(([name, text]) => `base64 -d > '${dir}/${name}' <<'EOF' || exit\n${Buffer.from(text).toString("base64")}\nEOF`)
     .join("\n");
-  const r = await onMachine(to, `mkdir -p '${dir}' && sh -s`, `set -e\n${script}\n`);
-  if (r.code !== 0) throw unreachable(to, r.stderr, r.code);
-}

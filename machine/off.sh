@@ -12,6 +12,7 @@ RUN=/run/heatpipe
 META=http://169.254.169.254/metadata/v1
 
 ours() {
+  [ ! -f /etc/heatpipe/box ] || return 1 # (a container on somebody's own machine, whatever cloud that is in)
   [ -f "$RUN/ours" ] && { [ "$(cat "$RUN/ours")" = yes ]; return; }
   name=$(curl -fsS -m 2 "$META/hostname" 2>/dev/null) || return 1
   tags=$(curl -fsS -m 2 "$META/tags" 2>/dev/null) || return 1

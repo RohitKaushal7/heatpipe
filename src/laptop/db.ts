@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Holds, Load } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
+import type { Box } from "./box.ts";
 import type { CloudAccount } from "./config.ts";
 import type { Guess } from "./decide.ts";
 import type { MachineEntry } from "./rules.ts";
@@ -136,6 +137,8 @@ export function openDb(stateRoot: string) {
   );
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
   addColumn("broken", "at", "integer not null default 0");
+
+  db.run("create table if not exists boxes (account text primary key, box text not null)");
 
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
@@ -379,6 +382,16 @@ export function openDb(stateRoot: string) {
         .run({ account, ...t }),
 
     /** An account's watcher: where it is, and how it was when it was last asked. `ok` is null until it could be. */
+    /** heatpipe's container on a machine of somebody's own. */
+    box(account: string): Box | null {
+      const row = db.query("select box from boxes where account = $account").get({ account }) as { box: string } | null;
+      return row && JSON.parse(row.box);
+    },
+    setBox(account: string, box: Box | null): void {
+      if (box)
+        db.query("insert or replace into boxes values ($account, $box)").run({ account, box: JSON.stringify(box) });
+      else db.query("delete from boxes where account = $account").run({ account });
+    },
     watcher(account: string): WatcherRow | null {
       const row = db
         .query<{ url: string; ok: number | null; message: string | null; askedAt: number }, { account: string }>(

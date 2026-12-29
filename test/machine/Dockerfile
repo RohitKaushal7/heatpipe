@@ -14,6 +14,11 @@ CMD ["/sbin/init"]
 COPY test/machine/cloud.ts test/machine/heatpipe-test-cloud.service /etc/heatpipe-test/
 RUN ln -s /etc/heatpipe-test/heatpipe-test-cloud.service /etc/systemd/system/ && systemctl enable heatpipe-test-cloud
 
+# A machine of somebody's own is reached through Docker on it. These answer to that themselves: they are the machine and heatpipe's container on
+# it at once.
+COPY test/machine/docker.sh /usr/local/bin/docker
+RUN chmod 755 /usr/local/bin/docker
+
 FROM plain AS ready
 COPY machine /machine
 RUN sh /machine/setup.sh
