@@ -67,32 +67,117 @@ test("a machine is made, seen, switched off, saved, started again from that, and
   });
   await s.cloud.off(id);
   expect((await s.cloud.get(id))!.status).toBe("off");
-  s.fake.next.saveTakes = 60_000;
+  s.fake.next.copyTakes = 10_000;
   await s.cloud.save(id, `${TAG}-20270115-120000`);
   expect(await s.cloud.images()).toMatchObject([{ name: `${TAG}-20270115-120000`, ready: false }]);
-  s.clock.pass(60_000);
+  s.clock.pass(10_000);
   const [image] = await s.cloud.images();
-  expect(image).toMatchObject({ bytes: 7e9, minDisk: 47, regions: ["ap-test-1"], ready: true });
+  expect(image).toMatchObject({ bytes: 60e9, minDisk: 60, regions: ["ap-test-1"], ready: true });
   await s.cloud.remove(id);
   expect(await s.cloud.get(id)).toBeNull();
   expect(await s.cloud.list(TAG)).toEqual([]);
   await s.cloud.remove(id); // (already gone is as good as deleted)
   expect(deletes(s)[0]).toContain("preserveBootVolume=false");
-  const again = await s.cloud.create(await want(s, { name: "heatpipe-ghijkl", image: image!.id }));
-  expect((s.fake.machines.get(again)!.asked.sourceDetails as { imageId: string }).imageId).toBe(image!.id);
+  await s.cloud.create(await want(s, { name: "heatpipe-ghijkl", image: image!.id }));
   await s.cloud.removeImage(image!.id);
   expect(await s.cloud.images()).toEqual([]);
   await s.cloud.removeImage(image!.id);
 });
 
-test("plain Ubuntu is Oracle's, not one we saved from it, which is newer", async () => {
+const NAME = `${TAG}-20270115-120000`;
+/** A machine was there, was saved, and is gone. */
+async function saved() {
   const s = start();
-  const plain = await s.cloud.plain();
   const id = await s.cloud.create(await want(s));
   await s.cloud.off(id);
-  await s.cloud.save(id, "saved");
-  expect(await s.cloud.plain()).toBe(plain);
-  expect((await s.cloud.images()).map((i) => i.name)).toEqual(["saved"]); // (behind 230 of Oracle's)
+  await s.cloud.save(id, NAME);
+  await s.cloud.remove(id);
+  expect((await s.cloud.images()).length).toBe(1); // (and by now the machine's own disk is gone)
+  const next = (name: string) => want(s, { name, image: NAME }).then((w) => s.cloud.create(w));
+  const { disks } = s.fake;
+  return { ...s, next, disks };
+}
+
+test("a machine starts from the kept copy itself, and the next copy is made of it first", async () => {
+  const s = await saved();
+  const [kept] = [...s.fake.volumes.values()];
+  s.fake.calls.length = 0;
+  const id = await s.next("heatpipe-ghijkl");
+  expect(s.fake.machines.get(id)!.disk).toBe(kept!.id); // (that one is filled, so it reads fast)
+  const [copied, launched] = ["POST /bootVolumes", "POST /instances"].map((c) => s.fake.calls.indexOf(c));
+  expect(copied!).toBeGreaterThan(-1);
+  expect(launched!).toBeGreaterThan(copied!); // (of what it was before the machine wrote to it)
+  expect((await s.cloud.images()).map((i) => [i.name, i.ready])).toEqual([[NAME, true]]);
+  await s.cloud.remove(id);
+  expect((await s.cloud.images()).length).toBe(1);
+  expect(s.disks()).toEqual([NAME]); // (nothing piles up)
+});
+
+test("the disk of a machine that has just gone isn't taken for a copy, though Oracle still shows it", async () => {
+  const s = await saved();
+  Object.assign(s.fake.next, { goingTakes: 40_000, diskStays: 20_000 });
+  const id = await s.next("heatpipe-ghijkl");
+  const used = s.fake.machines.get(id)!.disk;
+  await s.cloud.remove(id);
+  for (const wait of [0, 40_000]) {
+    s.clock.pass(wait);
+    expect(s.fake.volumes.has(used)).toBe(true);
+    expect((await s.cloud.images()).length).toBe(1);
+    const next = await s.next(`heatpipe-after${wait ? "b" : "a"}`);
+    expect(s.fake.machines.get(next)!.disk).not.toBe(used);
+    await s.cloud.remove(next);
+  }
+});
+
+test("two at once: the second starts from the copy that was made for later", async () => {
+  const s = await saved();
+  const [a, b] = [await s.next("heatpipe-ghijkl"), await s.next("heatpipe-mnopqr")];
+  expect(s.fake.machines.get(a)!.disk).not.toBe(s.fake.machines.get(b)!.disk);
+  expect((await s.cloud.images()).length).toBe(1);
+});
+
+test("a start that comes to nothing leaves the copies as they are, and the next one uses them", async () => {
+  const s = await saved();
+  s.fake.next.fullUnsaid = ["VM.Standard.E5.Flex", "VM.Standard.E4.Flex", "VM.Standard.E6.Flex"];
+  expect((await refusal(s.next("heatpipe-ghijkl"))).message).toContain("no room");
+  expect(s.disks()).toEqual([NAME, NAME]);
+  s.fake.next.fullUnsaid = undefined;
+  await s.next("heatpipe-mnopqr");
+  expect(s.disks().sort()).toEqual([NAME, "heatpipe-mnopqr (Boot Volume)"].sort()); // (no third one was needed)
+  expect((await s.cloud.images()).length).toBe(1);
+});
+
+test("without another copy the machine is made all the same, and there is nothing to start from afterwards", async () => {
+  const s = await saved();
+  s.fake.next.noCopies = true;
+  const id = await s.next("heatpipe-ghijkl");
+  expect((await s.cloud.get(id))!.status).toBe("active");
+  expect(await s.cloud.images()).toEqual([]);
+});
+
+test("a copy that is only being made is waited for", async () => {
+  const s = start();
+  s.fake.next.copyTakes = 10_000;
+  const id = await s.cloud.create(await want(s));
+  await s.cloud.off(id);
+  await s.cloud.save(id, NAME);
+  const next = await s.cloud.create(await want(s, { name: "heatpipe-ghijkl", image: NAME, size: "e5-8-16" }));
+  expect((await s.cloud.get(next))!.name).toBe("heatpipe-ghijkl");
+  expect((await refusal(s.cloud.create(await want(s, { name: "heatpipe-mnopqr", image: "nothing" })))).status).toBe(
+    404,
+  );
+});
+
+test("only copies that heatpipe made are images, and only those are deleted", async () => {
+  const s = await saved();
+  const [kept] = [...s.fake.volumes.values()];
+  s.fake.volumes.set("theirs", { ...kept!, id: "theirs", displayName: NAME, freeformTags: { team: "x" } });
+  s.fake.volumes.set("plain", { ...kept!, id: "plain", displayName: "my data", freeformTags: {} });
+  expect((await s.cloud.images()).map((i) => i.name)).toEqual([NAME]);
+  await s.cloud.removeImage(NAME);
+  expect([...s.fake.volumes.keys()].sort()).toEqual(["plain", "theirs"]);
+  await s.cloud.removeImage("my data");
+  expect([...s.fake.volumes.keys()].sort()).toEqual(["plain", "theirs"]);
 });
 
 test("one that is being deleted is going, and not off or gone yet; to delete it again is no error", async () => {
@@ -106,15 +191,6 @@ test("one that is being deleted is going, and not off or gone yet; to delete it 
   expect(await s.cloud.get(id)).toBeNull();
 });
 
-test("one that is being saved isn't deleted, and that is a refusal for the moment", async () => {
-  const s = start();
-  s.fake.next.saveTakes = 60_000;
-  const id = await s.cloud.create(await want(s));
-  await s.cloud.off(id);
-  await s.cloud.save(id, "saved");
-  expect((await refusal(s.cloud.remove(id))).status).toBe(422);
-});
-
 test('"not there or not allowed" is never taken for gone, unless the list lacks it too', async () => {
   const s = start();
   const id = await s.cloud.create(await want(s));
@@ -126,7 +202,7 @@ test('"not there or not allowed" is never taken for gone, unless the list lacks 
   expect(denied.status).toBe(403);
   expect((await refusal(s.cloud.list(TAG))).status).toBe(403);
   expect(await s.cloud.images()).toEqual([]);
-  s.fake.next.deny = ["GET /images"];
+  s.fake.next.deny = ["GET /bootVolumes"];
   expect((await refusal(s.cloud.images())).status).toBe(403);
   s.fake.next.deny = undefined;
   expect(await s.cloud.get("ocid1.instance.oc1.ap-test-1.neverwas")).toBeNull();
@@ -192,7 +268,7 @@ test("a key that may not ask for the room or the limits starts what was wanted",
   expect(s.fake.machines.get(id)!.shape).toBe("VM.Standard.E5.Flex");
 });
 
-test("too many starts at the moment: it waits its turn, and gives up after 3 minutes", async () => {
+test("too many starts at the moment: it waits its turn, and gives up before the record does", async () => {
   const s = start();
   s.fake.next.tooMany = 3;
   const at = s.clock.now();
@@ -206,12 +282,22 @@ test("too many starts at the moment: it waits its turn, and gives up after 3 min
 
 test("while the one before is on its way out, the next waits for its place", async () => {
   const s = start();
-  Object.assign(s.fake.next, { saveTakes: 90_000, goingTakes: 30_000, countsOn: 40_000 });
+  Object.assign(s.fake.next, { goingTakes: 30_000, countsOn: 40_000, full: ["VM.Standard.E4.Flex"] });
   const id = await s.cloud.create(await want(s));
   await s.cloud.off(id);
-  await s.cloud.save(id, "saved");
-  const soon = want(s, { name: "heatpipe-ghijkl" }).then((w) => s.cloud.create(w));
-  while (s.fake.machines.get(id)!.lifecycleState === "CREATING_IMAGE") await Bun.sleep(1);
+  await s.cloud.save(id, "saved"); // (stopped, it still counts)
+  expect((await refusal(s.cloud.create(await want(s, { name: "heatpipe-mnopqr" })))).message).toContain(
+    "too few of them",
+  );
+  let isLate = false;
+  const soon = s.cloud
+    .room("e5-16-32", () => {
+      isLate = true;
+    })
+    .then(() => want(s, { name: "heatpipe-ghijkl" }))
+    .then((w) => s.cloud.create(w));
+  while (!isLate) await Bun.sleep(1);
+  expect(launches(s)).toBe(1);
   await s.cloud.remove(id);
   const next = await soon;
   expect(s.fake.machines.get(id)!.lifecycleState).toBe("TERMINATED");
@@ -246,8 +332,8 @@ test("the sizes: those the account may have, and the one that somebody wrote dow
 test("what the key may not do is named, and a good one lacks nothing", async () => {
   const s = start();
   expect(await s.cloud.missing()).toEqual([]);
-  s.fake.next.deny = ["GET /subnets", "GET /images"];
-  expect(await s.cloud.missing()).toEqual(["images", "the network"]);
+  s.fake.next.deny = ["GET /subnets", "GET /bootVolumes"];
+  expect(await s.cloud.missing()).toEqual(["disks", "the network"]);
   expect(await s.cloud.account()).toMatchObject({ id: s.fake.key.compartment, team: null });
 });
 

@@ -5,9 +5,6 @@ import type { ImageEntry } from "./db.ts";
 import type { Tools } from "./make.ts";
 import { removeImage } from "./remove.ts";
 
-/** How many finished ones are kept: the newest, and one to fall back on. */
-const KEEP = 2;
-
 export const imageName = (tag: string, now: number) =>
   `${tag}-${new Date(now).toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "-")}`;
 
@@ -55,5 +52,5 @@ export async function tendImages(d: Tools, account: string): Promise<void> {
       else if (d.clock.now() - i.madeAt >= times().maybe) await removeImage(i.name, d);
     }
   }
-  for (const old of newestFirst(d.db.images(account)).slice(KEEP)) await removeImage(old.name, d);
+  for (const old of newestFirst(d.db.images(account)).slice(d.cloud.keeps)) await removeImage(old.name, d);
 }

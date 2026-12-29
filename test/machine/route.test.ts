@@ -117,7 +117,7 @@ test.concurrent("one that nobody has timed waits for a machine from an image, an
   const [quick, plain] = await Promise.all([start(), start()]);
   pretendImage(quick);
   const [a, b] = await Promise.all([go(quick, "bun heavy.ts"), go(plain, "bun heavy.ts")]);
-  expect(a).toEqual({ out: "there\n", err: "heatpipe: starting a machine, which takes about 40 s\n", code: 0 });
+  expect(a).toEqual({ out: "there\n", err: "heatpipe: starting a machine, which takes about a minute\n", code: 0 });
   expect(b).toEqual({
     out: "here\n",
     err: "heatpipe: no machine was ready in time, so this runs on your laptop\n",

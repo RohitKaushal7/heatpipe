@@ -9,6 +9,12 @@ export type Cloud = {
   /** Whether it notices when a machine switches itself off. If not, one goes on as before, and costs the same, until it is stopped
    * from outside. */
   readonly seesOff: boolean;
+  /** How many saved machines are worth what it costs to keep them: the newest, and perhaps one to fall back on. */
+  readonly keeps: number;
+  /** Resolves once the account can have one more machine of this size. Where only a few fit, one that is on its way out holds its place
+   * until it is gone: then `late` is called, and it takes a minute or more. To be asked before a machine is in the record, which
+   * gives one up that takes long to appear. */
+  room(size: string, late: () => void): Promise<void>;
   /** A server of its own in that region, to tell by how far that is. */
   near(region: string): string;
   /** Where a person sees a machine. */

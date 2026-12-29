@@ -206,7 +206,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       if (!size) throw new Error(`${d.cloud.title} doesn't offer the machine size ${a.size} in ${a.region}.`);
       return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
     })();
+    const late = Promise.withResolvers<boolean>();
+    const room = from.then(({ size }) => d.cloud.room(size.slug, () => late.resolve(true)));
+    room.finally(() => late.resolve(false)).catch(() => {});
     const done = from.then(async ({ size, id }) => {
+      await room;
       const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || (await d.cloud.plain()));
       const about = { account: a.name, tag: d.tag, size, region: a.region, from: id ? "image" : "plain" } as const;
       const want = { ...about, image, keys: await keyIds(), fresh: d.fresh };
@@ -219,8 +223,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         throw error;
       });
     });
-    const line = from.then(({ id, tooLarge }) => {
-      if (id) return "starting a machine, which takes about 40 s";
+    const line = from.then(async ({ id, tooLarge }) => {
+      if (await late.promise)
+        return "waiting until the previous machine is deleted, then starting a new one, which takes about 2 minutes";
+      if (id) return "starting a machine, which takes about a minute";
       const why = tooLarge ? `the saved image doesn't fit on the disk of ${a.size}, so heatpipe is ` : "";
       return `${why}starting a machine and setting it up, which takes about 3 minutes`;
     });
@@ -440,10 +446,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       });
       d.db.changeMachine(e.name, { state: "saving", savingAt: now(), image });
       // Switched off first: an image of a running machine may be of a moment that never was.
-      await r.off().catch(() => {});
+      if (d.cloud.seesOff) await r.off().catch(() => {});
       r.stop();
       reached.delete(e.name);
-      if (!(await isOff(e, 30_000))) {
+      if (!d.cloud.seesOff || !(await isOff(e, 30_000))) {
         await d.cloud.off(e.id!);
         if (!(await isOff(e, 60_000))) throw new Error("it doesn't shut down");
       }
@@ -538,7 +544,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         const now = making;
         // (one that was up is only being reached again, by a new daemon, which takes a moment)
         if (!told && (now || e!.state !== "up"))
-          o.say(now ? await now.line : "starting a machine, which takes about 40 s");
+          o.say(now ? await now.line : "starting a machine, which takes about a minute");
         told = true;
         if (now) await now.done;
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)

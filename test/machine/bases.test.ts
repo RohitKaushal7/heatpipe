@@ -95,7 +95,7 @@ test.concurrent("with patience: a machine from an image is waited for, one that 
   await write(quick.l.configDir, { "projects/app.toml": 'repo = "github.com/acme/app"\n' });
   pretendImage(quick);
   const [a, b] = await Promise.all([impatient(quick, 40_000), impatient(plain, 40_000)]);
-  expect([a.got, a.lines]).toEqual(["a machine, without a base", ["starting a machine, which takes about 40 s"]]);
+  expect([a.got, a.lines]).toEqual(["a machine, without a base", ["starting a machine, which takes about a minute"]]);
   expect([b.got, b.ms < 2500]).toEqual(["later", true]);
   expect(await until(() => plain.l.db().machines()[0]?.state === "up")).toBe(true);
   const c = await impatient(plain, 40_000);

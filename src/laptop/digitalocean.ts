@@ -117,6 +117,8 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
   return {
     title: TITLES.digitalocean,
     seesOff: true,
+    keeps: 2,
+    room: async () => {},
     near: (region) => `${region}.digitaloceanspaces.com`,
     page: (id) => `https://cloud.digitalocean.com/droplets/${id}`,
     plain: async () => "ubuntu-24-04-x64",

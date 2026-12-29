@@ -3,16 +3,18 @@ import type { CloudAccount } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
 import { digitalOcean } from "../src/laptop/digitalocean.ts";
 import { type Keeper, makeKeeper, type Reached } from "../src/laptop/keeper.ts";
+import { oracleCloud } from "../src/laptop/oracle.ts";
 import type { MachineEntry } from "../src/laptop/rules.ts";
 import type { Holds, Load, Use } from "../src/shared/protocol.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
+import { fakeOracle } from "./cloud/fake-oracle.ts";
 import { movedClock, tempDir } from "./fixtures.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const SIX = 6 * HOUR;
 const TAG = "heatpipe-12345678";
-const fakes: FakeCloud[] = [];
+const fakes: Pick<FakeCloud, "stop">[] = [];
 afterEach(() => {
   for (const f of fakes.splice(0)) f.stop();
 });
@@ -1473,4 +1475,96 @@ test("a status has what the machine says of itself", async () => {
   expect((await s.keeper.status()).idleMinutes).toBe(10);
   box.silentFor = 7000;
   expect((await now()).silentFor).toBe(7000); // (what it said last isn't how it is now)
+});
+
+/** The same at Oracle: a machine that switches itself off isn't seen as off there, and what is saved is a copy of its disk. */
+async function atOracle(o: { cores?: number } = {}) {
+  const clock = movedClock();
+  const fake = fakeOracle({ clock, cores: o.cores });
+  fakes.push(fake);
+  const db = openDb(await tempDir());
+  const boxes = new Map<string, Box>();
+  const said: string[] = [];
+  const cloud = oracleCloud(fake.token, { api: fake.url, sleep: clock.sleep, size: "e5-16-32", disk: 47 });
+  const keeper = makeKeeper(account({ cloud: "oracle", region: "ap-test-1", size: "e5-16-32", disk: 47 }), {
+    ...{ cloud, db, clock, tag: TAG, keys: async () => ["ssh-ed25519 AAAA"] },
+    fresh: async () => ({ hostKey: "ssh-ed25519 AAAA", userData: "" }),
+    async reach(e: MachineEntry) {
+      const box = boxes.get(e.name) ?? new Box(e.name, clock);
+      boxes.set(e.name, box);
+      return box;
+    },
+    isWaitedFor: () => false,
+    notify: () => {},
+  });
+  return {
+    ...{ clock, fake, db, boxes, said, keeper },
+    need: () => keeper.need({ maxMs: SIX, say: (line) => void said.push(line) }),
+    async pass(ms: number) {
+      for (let gone = 0; gone < ms; gone += 10_000) {
+        clock.pass(10_000);
+        await keeper.tick();
+      }
+    },
+    up: () => [...fake.machines.values()].filter((m) => m.lifecycleState !== "TERMINATED").map((m) => m.displayName),
+    disks: fake.disks,
+  };
+}
+
+test("at Oracle an idle machine is stopped from outside, its disk is copied, and the next one starts from that", async () => {
+  const s = await atOracle();
+  Object.assign(s.fake.next, { copyTakes: 10_000, goingTakes: 40_000, diskStays: 10_000 });
+  const m = await s.need();
+  expect(s.said[0]).toContain("setting it up");
+  const box = s.boxes.get(m.name)!;
+  box.holds = HOLDS;
+  const before = s.clock.now();
+  await s.pass(10 * MIN);
+  const asked = s.clock.now();
+  await s.pass(2 * MIN);
+  expect([box.prepared, box.toldOff, box.stopped]).toEqual([1, 0, true]);
+  expect(asked - before).toBeLessThan(10.5 * MIN); // (it isn't waited for until it is seen as off by itself)
+  expect(s.up()).toEqual([]);
+  const [image] = s.db.images();
+  expect(image).toMatchObject({ state: "ready", bytes: 47e9, minDisk: 47, holds: HOLDS });
+  expect(s.disks()).toEqual([image!.name]);
+
+  const next = await s.need();
+  s.boxes.get(next.name)!.holds = HOLDS;
+  expect(s.said[1]).not.toContain("setting it up");
+  await s.pass(12 * MIN);
+  expect(s.up()).toEqual([]);
+  expect(s.disks()).toEqual([image!.name]); // (it learned nothing, so the copy that was made at its start stays)
+});
+
+test("at Oracle one saved disk is kept, not two: it costs more than an image", async () => {
+  const s = await atOracle();
+  for (const base of ["a", "b", "c"]) {
+    const m = await s.need();
+    s.boxes.get(m.name)!.holds = { bases: { app: base }, setup: {} };
+    await s.pass(13 * MIN);
+    expect(s.up()).toEqual([]);
+  }
+  expect(s.db.images().map((i) => i.holds.bases.app)).toEqual(["c"]);
+  expect(s.disks()).toEqual([s.db.images()[0]!.name]);
+});
+
+test("at Oracle, with room for one machine only: a command during the save gets the next one as soon as there is room", async () => {
+  const s = await atOracle({ cores: 13 });
+  Object.assign(s.fake.next, { copyTakes: 60_000, goingTakes: 40_000, full: ["VM.Standard.E4.Flex"] });
+  const m = await s.need();
+  s.boxes.get(m.name)!.holds = HOLDS;
+  while (s.db.machine(m.name)?.state !== "saving") await s.pass(10_000);
+  let isUp = false;
+  const next = s.need().then((r) => {
+    isUp = true;
+    return r;
+  });
+  for (let i = 0; i < 600 && !isUp; i++) {
+    await s.keeper.tick();
+    await Bun.sleep(1);
+  }
+  expect((await next).name).not.toBe(m.name);
+  expect(s.said[1]).toContain("waiting until the previous machine is deleted");
+  expect(s.up()).toEqual([(await next).name]);
 });

@@ -14,16 +14,24 @@ export type FakeInstance = {
   address: string;
   /** What it was asked for with. */
   asked: Record<string, unknown>;
+  /** The disk it starts from. */
+  disk: string;
   /** The state it goes to, and when. */
   next?: { at: number; state: string };
 };
-export type FakeOracleImage = {
+export type FakeOracleImage = { id: string; displayName: string; compartmentId: string | null };
+export type FakeVolume = {
   id: string;
   displayName: string;
-  compartmentId: string | null;
+  freeformTags: Record<string, string>;
+  lifecycleState: string;
+  sizeInGBs: number;
+  availabilityDomain: string;
+  timeCreated: string;
+  /** A copy is there after this, and filled after the other. */
   readyAt: number;
-  sizeInMBs: number;
-  billableSizeInGBs: number;
+  filledAt: number;
+  goesAt?: number;
 };
 type Next = {
   /** Does what this call asks, but the answer gets lost on the way. Once. */
@@ -40,10 +48,14 @@ type Next = {
   fullUnsaid?: string[];
   /** A login page answers everything. */
   portal?: boolean;
-  /** How long a machine takes to start, to be deleted, and to be saved. */
+  /** How long a machine takes to start and to be deleted, and a disk to be copied. */
   startTakes?: number;
   goingTakes?: number;
-  saveTakes?: number;
+  copyTakes?: number;
+  /** It copies no disks. */
+  noCopies?: boolean;
+  /** The disk of a machine that is gone is still shown for this long. */
+  diskStays?: number;
   /** A deleted machine is counted against the limits for this long. */
   countsOn?: number;
 };
@@ -69,12 +81,10 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     [key.fingerprint, pair.publicKey.export({ type: "spki", format: "pem" }) as string],
   ]);
   const machines = new Map<string, FakeInstance>();
-  const images = new Map<string, FakeOracleImage>();
-  for (let i = 0; i < 230; i++)
-    images.set(`plain${i}`, {
-      ...{ id: ocid("image"), displayName: i === 0 ? PLAIN : `Oracle-Linux-9-${i}`, compartmentId: null, readyAt: 0 },
-      ...{ sizeInMBs: 47694, billableSizeInGBs: 0 },
-    });
+  const images: FakeOracleImage[] = Array.from({ length: 230 }, (_, i) => ({
+    ...{ id: ocid("image"), displayName: i === 0 ? PLAIN : `Oracle-Linux-9-${i}`, compartmentId: null },
+  }));
+  const volumes = new Map<string, FakeVolume>();
   const tokens = new Map<string, { id: string; body: string }>();
   const calls: string[] = [];
   const next: Next = {};
@@ -95,7 +105,12 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     if (m.next && clock.now() >= m.next.at) {
       m.lifecycleState = m.next.state;
       m.next = undefined;
-      if (m.lifecycleState === "TERMINATED") goneAt.set(m.id, clock.now());
+      if (m.lifecycleState === "TERMINATED") {
+        goneAt.set(m.id, clock.now());
+        // (its disk is still shown for some seconds, as if nothing were the matter with it)
+        const disk = volumes.get(m.disk);
+        if (disk) disk.goesAt = clock.now() + (next.diskStays ?? 0);
+      }
     }
     return m;
   }
@@ -106,9 +121,31 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     if (takes === 0) sync(m);
   }
   const shown = (m: FakeInstance) => {
-    const { asked: _, next: __, address: ___, ...rest } = sync(m);
+    const { asked: _, next: __, address: ___, disk: ____, ...rest } = sync(m);
     return { ...rest, compartmentId: key.compartment, region: key.region };
   };
+  const putVolume = (v: Partial<FakeVolume> & { displayName: string }): FakeVolume => {
+    const made: FakeVolume = {
+      ...{ id: ocid("bootvolume"), freeformTags: {}, lifecycleState: "AVAILABLE", sizeInGBs: 47 },
+      ...{ availabilityDomain: key.ads[0]!, timeCreated: new Date(clock.now()).toISOString(), readyAt: 0, filledAt: 0 },
+      ...v,
+    };
+    volumes.set(made.id, made);
+    return made;
+  };
+  /** The disks there are at this moment. */
+  const there = (): FakeVolume[] => {
+    for (const m of machines.values()) sync(m);
+    for (const v of volumes.values()) if (v.goesAt !== undefined && clock.now() >= v.goesAt) volumes.delete(v.id);
+    for (const v of volumes.values())
+      if (v.lifecycleState === "PROVISIONING" && clock.now() >= v.readyAt) v.lifecycleState = "AVAILABLE";
+    return [...volumes.values()];
+  };
+  const holderOf = (disk: string) =>
+    [...machines.values()].map(sync).find((m) => m.disk === disk && m.lifecycleState !== "TERMINATED");
+  const volumeShown = ({ readyAt: _, filledAt, goesAt: __, ...v }: FakeVolume) => ({
+    ...{ ...v, compartmentId: key.compartment, isHydrated: clock.now() >= filledAt },
+  });
   const cores = (family: string) =>
     [...machines.values()]
       .map(sync)
@@ -136,18 +173,28 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
       return said(500, "InternalError", "Out of host capacity.");
     if (cores(family) + ocpus > limit)
       return said(400, "LimitExceeded", "Your resource creation limit has been reached. To unblock, please upgrade.");
-    const image = [...images.values()].find((i) => i.id === body.sourceDetails.imageId);
-    if (!image) return missing();
+    const { sourceType, imageId, bootVolumeId } = body.sourceDetails;
+    const image = images.find((i) => i.id === imageId);
+    let disk = sourceType === "bootVolume" ? there().find((v) => v.id === bootVolumeId) : undefined;
+    if (!image && !disk) return missing();
+    if (disk && (disk.lifecycleState !== "AVAILABLE" || holderOf(disk.id)))
+      return said(409, "Conflict", "The boot volume is in use, or not there yet.");
+    if (disk && disk.availabilityDomain !== body.availabilityDomain)
+      return said(400, "InvalidParameter", "The boot volume is in another availability domain.");
+    disk ??= putVolume({
+      displayName: `${body.displayName} (Boot Volume)`,
+      sizeInGBs: body.sourceDetails.bootVolumeSizeInGBs ?? 47,
+    });
     const m: FakeInstance = {
       ...{ id: ocid("instance"), displayName: body.displayName, freeformTags: body.freeformTags ?? {} },
       ...{ lifecycleState: "PROVISIONING", shape: body.shape, shapeConfig: body.shapeConfig },
       ...{ availabilityDomain: body.availabilityDomain, timeCreated: new Date(clock.now()).toISOString() },
-      ...{ address: "192.0.2.77", asked: body },
+      ...{ address: "192.0.2.77", asked: body, disk: disk.id },
     };
     if (o.host) {
       const userData = Buffer.from(body.metadata.user_data, "base64").toString();
       const tags = Object.values(m.freeformTags);
-      const from = image.compartmentId ? image.displayName : (process.env.HEATPIPE_PLAIN_IMAGE ?? PLAIN);
+      const from = image ? (process.env.HEATPIPE_PLAIN_IMAGE ?? PLAIN) : disk.displayName;
       Object.assign(
         m,
         await o.host.create({
@@ -195,44 +242,54 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
       const m = machines.get(id!.replace(/^vnic-/, ""));
       return m ? json({ id, publicIp: m.address, privateIp: "10.77.0.9" }) : missing();
     }
-    if (what === "images" && !id && req.method === "GET") {
-      if (!inOurs) return missing();
-      const q = url.searchParams;
-      let all = [...images.values()];
-      if (q.get("operatingSystem"))
-        all = all.filter((i) => i.compartmentId || i.displayName.startsWith("Canonical-Ubuntu-24.04"));
-      if (q.get("displayName")) all = all.filter((i) => i.displayName === q.get("displayName"));
-      all.sort((a, b) => b.readyAt - a.readyAt);
+    if (what === "images") {
+      const all = url.searchParams.get("operatingSystem")
+        ? images.filter((i) => i.displayName.startsWith("Canonical-Ubuntu-24.04"))
+        : images;
+      return inOurs && !id && req.method === "GET" ? paged(url, all) : missing();
+    }
+    if (what === "bootVolumeAttachments") {
+      if (!inOurs || !url.searchParams.get("availabilityDomain")) return missing();
+      const of = url.searchParams.get("instanceId");
+      const all = [...machines.values()].map(sync).filter((m) => m.disk && (!of || m.id === of));
       return paged(
         url,
-        all.map(({ readyAt, billableSizeInGBs, ...i }) => ({
-          ...i,
-          lifecycleState: clock.now() >= readyAt ? "AVAILABLE" : "PROVISIONING",
-          billableSizeInGBs: clock.now() >= readyAt ? billableSizeInGBs : 0,
+        all.map((m) => ({
+          ...{ id: `attachment-${m.id}`, instanceId: m.id, bootVolumeId: m.disk },
+          lifecycleState: m.lifecycleState === "TERMINATED" ? "DETACHED" : "ATTACHED",
         })),
       );
     }
-    if (what === "images" && !id) {
-      const body = JSON.parse(text);
-      const m = machines.get(body.instanceId);
-      if (!m || body.compartmentId !== key.compartment) return missing();
-      if (sync(m).lifecycleState !== "STOPPED")
-        return said(409, "IncorrectState", `The instance is ${m.lifecycleState}, and has to be stopped first.`);
-      await o.host?.save(m.displayName, body.displayName);
-      const takes = next.saveTakes ?? 0;
-      const i: FakeOracleImage = {
-        ...{ id: ocid("image"), displayName: body.displayName, compartmentId: key.compartment },
-        ...{ readyAt: clock.now() + takes, sizeInMBs: 47694, billableSizeInGBs: 7 },
-      };
-      images.set(i.id, i);
-      become(m, "CREATING_IMAGE", "STOPPED", takes);
-      return json({ ...i, lifecycleState: "PROVISIONING" });
-    }
-    if (what === "images" && req.method === "DELETE") {
-      const i = [...images.values()].find((x) => x.id === id);
-      if (i?.compartmentId !== key.compartment) return missing();
-      images.delete(i.id);
-      return empty();
+    if (what === "bootVolumes") {
+      if (!id && req.method === "GET")
+        return inOurs && url.searchParams.get("availabilityDomain") ? paged(url, there().map(volumeShown)) : missing();
+      if (!id) {
+        const token = req.headers.get("opc-retry-token") ?? "";
+        const before = tokens.get(token);
+        if (before) return json(volumeShown(volumes.get(before.id)!));
+        const body = JSON.parse(text);
+        const source = there().find((v) => v.id === body.sourceDetails?.id);
+        if (!source || body.compartmentId !== key.compartment) return missing();
+        if (next.noCopies) return said(400, "LimitExceeded", "The limit for volumes was reached.");
+        const holder = holderOf(source.id);
+        if (holder) await o.host?.save(holder.displayName, body.displayName);
+        const { displayName, freeformTags } = body;
+        const v = putVolume({ displayName, freeformTags, sizeInGBs: source.sizeInGBs });
+        v.readyAt = clock.now() + (next.copyTakes ?? 0);
+        v.filledAt = v.readyAt + 60_000;
+        v.lifecycleState = "PROVISIONING";
+        if (token) tokens.set(token, { id: v.id, body: text });
+        return json(volumeShown(v));
+      }
+      const v = there().find((x) => x.id === id);
+      if (!v) return missing();
+      if (req.method === "PUT") return json(volumeShown(Object.assign(v, JSON.parse(text))));
+      if (req.method === "DELETE") {
+        if (holderOf(v.id)) return said(409, "IncorrectState", "The boot volume is attached.");
+        volumes.delete(v.id);
+        return empty();
+      }
+      return json(volumeShown(v));
     }
     if (what !== "instances") return missing();
     if (!id && req.method === "GET") return inOurs ? paged(url, [...machines.values()].map(shown)) : missing();
@@ -242,8 +299,6 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     if (req.method === "GET") return json(shown(m));
     if (req.method === "DELETE") {
       if (/TERMINAT/.test(sync(m).lifecycleState)) return empty(); // (seen on 29 Dec 2026: no error, going or gone)
-      if (m.lifecycleState === "CREATING_IMAGE")
-        return said(409, "IncorrectState", `The instance is ${m.lifecycleState}.`);
       become(m, "TERMINATING", "TERMINATED", next.goingTakes);
       await o.host?.remove(m.displayName);
       return empty();
@@ -271,10 +326,10 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     if (tenancy !== key.tenancy || user !== key.user || !known || p.algorithm !== "rsa-sha256") return false;
     const names = (p.headers ?? "").split(" ");
     const need = ["x-date", "(request-target)", "host"];
-    if (req.method === "POST") need.push("content-length", "content-type", "x-content-sha256");
+    if (/POST|PUT/.test(req.method)) need.push("content-length", "content-type", "x-content-sha256");
     if (need.some((n) => !names.includes(n))) return false;
     if (Math.abs(Date.now() - Date.parse(req.headers.get("x-date") ?? "")) > 5 * 60_000) return false;
-    if (req.method === "POST") {
+    if (/POST|PUT/.test(req.method)) {
       if (req.headers.get("x-content-sha256") !== createHash("sha256").update(text).digest("base64")) return false;
       if (req.headers.get("content-length") !== `${Buffer.byteLength(text)}`) return false;
     }
@@ -316,6 +371,9 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     keys,
     machines,
     images,
+    volumes,
+    /** The names of the disks there are at this moment. */
+    disks: () => there().map((v) => v.displayName),
     calls,
     next,
     hooks,
@@ -325,7 +383,7 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
       const made: FakeInstance = {
         ...{ id: ocid("instance"), freeformTags: {}, lifecycleState: "RUNNING", shape: "VM.Standard.E4.Flex" },
         ...{ shapeConfig: { ocpus: 0, memoryInGBs: 1 }, availabilityDomain: key.ads[0]!, address: "192.0.2.78" },
-        ...{ timeCreated: new Date(clock.now()).toISOString(), asked: {} },
+        ...{ timeCreated: new Date(clock.now()).toISOString(), asked: {}, disk: "" },
         ...m,
       };
       machines.set(made.id, made);

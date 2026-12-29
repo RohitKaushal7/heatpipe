@@ -62,14 +62,20 @@ type Instance = {
   region: string;
   timeCreated: string;
 };
-type Image = {
+type Image = { id: string; displayName: string; compartmentId: string | null };
+type Disk = {
   id: string;
   displayName: string;
-  compartmentId: string | null;
+  freeformTags?: Record<string, string>;
   lifecycleState: string;
-  sizeInMBs?: number;
-  billableSizeInGBs?: number;
+  sizeInGBs: number;
+  timeCreated: string;
+  /** A copy can be used before all of it is there, but what is missing yet is read slowly. */
+  isHydrated?: boolean;
 };
+/** What marks a disk that heatpipe keeps to start machines from, as { heatpipe: "saved" }. */
+const SAVED = "saved";
+const FAST = 20; // (units of a disk's performance. The most that every machine can use)
 type Json = Record<string, unknown>;
 type Answer = { said: unknown; nextPage: string | null };
 
@@ -95,7 +101,7 @@ export function oracleCloud(
   const me = readOracleKey(token);
   const api = o.api ?? process.env.HEATPIPE_OCI_API;
   const sleep = o.sleep ?? Bun.sleep;
-  const disk = o.disk ?? DISK;
+  const size = o.disk ?? DISK;
   const q = encodeURIComponent;
   const ours = `compartmentId=${q(me.compartment)}`;
   const unreachable = (why: string) => new CloudUnreachable(`Oracle can't be reached: ${why}`);
@@ -104,7 +110,7 @@ export function oracleCloud(
   /** As Oracle wants it: what is asked, when, of whom, and what is sent, all signed. */
   function signed(method: string, url: URL, text: string): Record<string, string> {
     const h: Record<string, string> = { "x-date": new Date().toUTCString(), host: url.host };
-    if (method === "POST") {
+    if (method === "POST" || method === "PUT") {
       h["content-length"] = `${Buffer.byteLength(text)}`;
       h["content-type"] = "application/json";
       h["x-content-sha256"] = createHash("sha256").update(text).digest("base64");
@@ -130,7 +136,7 @@ export function oracleCloud(
       res = await fetch(url, {
         method,
         headers: { ...signed(method, url, text), ...(retryToken ? { "opc-retry-token": retryToken } : {}) },
-        body: method === "POST" ? text : undefined,
+        body: method === "POST" || method === "PUT" ? text : undefined,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT),
       });
@@ -206,7 +212,7 @@ export function oracleCloud(
     return publicIp ?? null;
   }
   const STATES: Record<string, CloudMachine["status"]> = {
-    ...{ PROVISIONING: "new", STARTING: "new", STOPPED: "off", CREATING_IMAGE: "off", TERMINATING: "going" },
+    ...{ PROVISIONING: "new", STARTING: "new", STOPPED: "off", TERMINATING: "going" },
   };
   const tagsOf = (i: Instance) =>
     Object.entries(i.freeformTags ?? {}).flatMap(([k, v]) => (k === "heatpipe" ? [k, v] : [`${k}:${v}`]));
@@ -237,6 +243,47 @@ export function oracleCloud(
     return machine(i);
   }
 
+  // What heatpipe saves there is a disk, not an image: a machine from an image waits for a minute more, because every part of its disk
+  // is fetched when it is first read. A machine starts from the kept disk itself, and a copy of that is made just before, for the next.
+  /** The disks that are kept, and used by nothing. Oracle still shows the disk of a machine that has just gone, as if it were free, but
+   * also that a machine had it. */
+  async function kept(name?: string): Promise<(Disk & { ad: string })[]> {
+    const found = await Promise.all(
+      me.ads.map(async (ad) => {
+        const about = `${ours}&availabilityDomain=${q(ad)}`;
+        const [disks, uses] = await Promise.all([
+          all<Disk>(`/20160918/bootVolumes?${about}`),
+          all<{ bootVolumeId: string }>(`/20160918/bootVolumeAttachments?${about}`),
+        ]);
+        const used = new Set(uses.map((u) => u.bootVolumeId));
+        return disks
+          .filter((d) => d.freeformTags?.heatpipe === SAVED && !used.has(d.id))
+          .filter((d) => /^(PROVISIONING|RESTORING|AVAILABLE)$/.test(d.lifecycleState))
+          .map((d) => ({ ...d, ad }));
+      }),
+    );
+    return found.flat().filter((d) => name === undefined || d.displayName === name);
+  }
+  async function copy(id: string, ad: string, name: string, retryToken: string): Promise<void> {
+    const about = {
+      ...{ compartmentId: me.compartment, availabilityDomain: ad, displayName: name, vpusPerGB: FAST },
+      ...{ freeformTags: { heatpipe: SAVED }, sourceDetails: { type: "bootVolume", id } },
+    };
+    await one<Disk>("POST", "/20160918/bootVolumes", about, retryToken);
+  }
+  /** One of the kept disks of this name that can be used now, those first that have everything on them. */
+  async function diskFor(name: string): Promise<{ all: Disk[]; ready: (Disk & { ad: string })[] }> {
+    for (let waited = 0; ; waited += 2 * SECOND, await sleep(2 * SECOND)) {
+      const there = await kept(name);
+      const ready = there
+        .filter((d) => d.lifecycleState === "AVAILABLE")
+        .sort((a, b) => Number(b.isHydrated ?? true) - Number(a.isHydrated ?? true));
+      if (ready.length > 0) return { all: there, ready };
+      if (there.length === 0 || waited >= 2 * MINUTE)
+        throw new CloudRefused(`Oracle has no disk ${name} any more. Try again: the next machine is set up anew.`, 404);
+    }
+  }
+
   /** How many cores of a kind the account may have in all, and has left. Null if the key may not ask. */
   async function limitOf(kind: Kind, ad: string): Promise<{ all: number; left: number } | null> {
     const path = `/20190729/services/compute/limits/standard-${kind}-core-count/resourceAvailability`;
@@ -265,38 +312,49 @@ export function oracleCloud(
   }
   /** Where a machine of these numbers can be, the kind that was asked for first. One of ours that is on its way out still counts,
    * also for a while after it is gone, so its place is waited for. */
-  async function placesFor(want: Kind, cores: number, memory: number): Promise<{ kind: Kind; ad: string }[]> {
+  async function placesFor(
+    want: Kind,
+    cores: number,
+    memory: number,
+    ads: string[],
+    /** Without it nothing is waited for. */
+    late?: () => void,
+  ): Promise<{ kind: Kind; ad: string }[]> {
     const kinds = [want, ...(Object.keys(KINDS) as Kind[]).filter((k) => k !== want)];
-    const rooms = await Promise.all(me.ads.map(async (ad) => ({ ad, room: await roomIn(ad, cores, memory) })));
+    const rooms = await Promise.all(ads.map(async (ad) => ({ ad, room: await roomIn(ad, cores, memory) })));
     let isWaiting = false;
     for (let waited = 0; ; waited += 5 * SECOND, await sleep(5 * SECOND)) {
-      const places = await Promise.all(
+      const options = await Promise.all(
         kinds.flatMap((kind) =>
           rooms.map(async ({ ad, room }) => ({ kind, ad, room, limit: await limitOf(kind, ad) })),
         ),
       );
-      const fits = places.filter((p) => (p.limit?.left ?? cores) >= cores);
+      const fits = options.filter((p) => (p.limit?.left ?? cores) >= cores);
       const free = fits.filter((p) => (p.room ? p.room.has(KINDS[p.kind].shape) : p.kind === want));
-      if (free.some((p) => p.kind === want)) return free;
-      const own = places.filter((p) => p.kind === want);
+      if (free.length > 0) return free;
+      const own = options.filter((p) => p.kind === want);
       const most = Math.max(...own.map((p) => p.limit?.all ?? cores));
       const hasRoom = own.some((p) => !p.room || p.room.has(KINDS[want].shape));
       // The place is there, and only taken: by one of ours that goes?
-      if (hasRoom && most >= cores) {
+      if (late && hasRoom && most >= cores) {
         const before = (await instances()).filter((i) => i.freeformTags?.heatpipe);
-        const isGoing = before.some((i) => /STOP|CREATING_IMAGE|TERMINATING/.test(i.lifecycleState));
+        const isGoing = before.some((i) => /STOP|TERMINATING/.test(i.lifecycleState));
         isWaiting ||= isGoing || before.some((i) => i.lifecycleState === "TERMINATED");
-        if (isGoing ? waited < 10 * MINUTE : isWaiting && waited < 2 * MINUTE) continue;
+        if (isGoing ? waited < 10 * MINUTE : isWaiting && waited < 2 * MINUTE) {
+          late();
+          continue;
+        }
       }
-      if (free.length > 0) return free;
-      if (hasRoom)
-        throw new CloudRefused(
-          `This Oracle account can have ${most * 2} CPUs of that kind at a time, and ${cores * 2} are asked for.`,
-          422,
-        );
-      throw noRoom(cores);
+      if (!hasRoom) throw noRoom(cores);
+      const why =
+        most < cores
+          ? `and ${cores * 2} are asked for`
+          : `and too few of them are free for a machine with ${cores * 2}`;
+      throw new CloudRefused(`This Oracle account can have ${most * 2} CPUs of that kind at a time, ${why}.`, 422);
     }
   }
+  /** What room() found, for the machine that is made right after. */
+  let places: { slug: string; found: { kind: Kind; ad: string }[] } | null = null;
   const noRoom = (cores: number) =>
     new CloudRefused(
       `Oracle has no room for a machine with ${cores * 2} CPUs in ${me.region} at the moment. Try again later.`,
@@ -309,7 +367,8 @@ export function oracleCloud(
         return (await one<Instance>("POST", "/20160918/instances", body, retryToken)).id;
       } catch (e) {
         if (!(e instanceof OracleRefused && e.status === 429)) throw e;
-        if (waited >= 3 * MINUTE)
+        if (waited >= 100 * SECOND)
+          // (longer than 2 minutes, and the record gives the machine up)
           throw new CloudRefused("Oracle takes no more starts from this account at the moment. Try again later.", 429);
       }
     }
@@ -320,12 +379,17 @@ export function oracleCloud(
     if (!s) return [];
     const { core, gb } = KINDS[s.kind];
     const price = Number(((s.cpus / 2) * core + s.memory * gb).toFixed(4));
-    return [{ slug, cpus: s.cpus, memory: s.memory * 1024, disk, price, regions: [me.region], isOffered }];
+    return [{ slug, cpus: s.cpus, memory: s.memory * 1024, disk: size, price, regions: [me.region], isOffered }];
   };
 
   return {
     title: TITLES.oracle,
     seesOff: false,
+    keeps: 1, // (a disk costs ten times what an image does)
+    async room(slug, late) {
+      const s = readSize(slug);
+      if (s) places = { slug, found: await placesFor(s.kind, s.cpus / 2, s.memory, me.ads, late) };
+    },
     near: (region) => `iaas.${region}.oraclecloud.com`,
     page: (id) => `https://cloud.oracle.com/compute/instances/${id}?region=${me.region}`,
     async plain() {
@@ -340,7 +404,7 @@ export function oracleCloud(
     async missing() {
       const needs: [string, () => Promise<unknown>][] = [
         ["machines", instances],
-        ["images", () => ask("GET", `/20160918/images?${ours}`)],
+        ["disks", () => kept()],
         ["the network", () => ask("GET", `/20160918/subnets/${q(me.subnet)}`)],
       ];
       const lacks = await Promise.all(
@@ -373,7 +437,22 @@ export function oracleCloud(
       const s = readSize(m.size);
       if (!s) throw new CloudRefused(`"${m.size}" is no size at Oracle. They are like e5-16-32: 16 CPUs, 32 GB.`, 422);
       const cores = s.cpus / 2;
-      for (const { kind, ad } of await placesFor(s.kind, cores, s.memory)) {
+      const isPlain = m.image.startsWith("ocid1.image.");
+      const disks = isPlain ? null : await diskFor(m.image);
+      const ads = disks ? [...new Set(disks.ready.map((d) => d.ad))] : me.ads;
+      const before = places?.slug === m.size ? places.found.filter((p) => ads.includes(p.ad)) : [];
+      places = null; // (good for once, right after it was looked at)
+      const found = before.length > 0 ? before : await placesFor(s.kind, cores, s.memory, ads);
+      let hasNext = !disks || disks.all.length > 1;
+      for (const { kind, ad } of found) {
+        const disk = disks?.ready.find((d) => d.ad === ad);
+        if (disk && !hasNext) {
+          hasNext = true;
+          // (without one the next machine is set up anew, which is no reason to have none now)
+          await copy(disk.id, ad, m.image, `${m.name}-next`).catch((e) =>
+            console.error(`${m.image} isn't copied for the next machine: ${(e as Error).message}`),
+          );
+        }
         const body = {
           compartmentId: me.compartment,
           availabilityDomain: ad,
@@ -381,17 +460,20 @@ export function oracleCloud(
           freeformTags: { heatpipe: m.tags.find((t) => t !== "heatpipe") ?? "" },
           shape: KINDS[kind].shape,
           shapeConfig: { ocpus: cores, memoryInGBs: s.memory },
-          sourceDetails: {
-            ...{ sourceType: "image", imageId: m.image },
-            ...{ bootVolumeSizeInGBs: disk, bootVolumeVpusPerGB: 20 },
-          },
+          sourceDetails: disk
+            ? { sourceType: "bootVolume", bootVolumeId: disk.id }
+            : { sourceType: "image", imageId: m.image, bootVolumeSizeInGBs: size, bootVolumeVpusPerGB: FAST },
           createVnicDetails: { subnetId: me.subnet, assignPublicIp: true },
           metadata: { ssh_authorized_keys: m.keys.join("\n"), user_data: Buffer.from(m.userData).toString("base64") },
           instanceOptions: { areLegacyImdsEndpointsDisabled: true },
           agentConfig: { areAllPluginsDisabled: true },
         };
         try {
-          return await launch(body, `${m.name}-${kind}-${me.ads.indexOf(ad)}`);
+          const id = await launch(body, `${m.name}-${kind}-${me.ads.indexOf(ad)}`);
+          // From now on it is this machine's, and goes with it. That it is in use says the same, so this may fail.
+          const its = { displayName: `${m.name} (Boot Volume)`, freeformTags: {} };
+          if (disk) await ask("PUT", `/20160918/bootVolumes/${q(disk.id)}`, its).catch(() => {});
+          return id;
         } catch (e) {
           if (!isFull(e)) throw e; // (full by now: the next)
         }
@@ -418,25 +500,28 @@ export function oracleCloud(
       await one("POST", `/20160918/instances/${q(id)}?action=SOFTSTOP`);
     },
     async save(id, name) {
-      const about = { compartmentId: me.compartment, instanceId: id, displayName: name };
-      await one("POST", "/20160918/images", about, name);
+      for (const ad of me.ads) {
+        const about = `${ours}&availabilityDomain=${q(ad)}&instanceId=${q(id)}`;
+        const [its] = await all<{ bootVolumeId: string }>(`/20160918/bootVolumeAttachments?${about}`);
+        if (its) return copy(its.bootVolumeId, ad, name, name);
+      }
+      throw new CloudRefused("Oracle says: this machine has no disk.", 404);
     },
+    /** They go by their names: there can be two disks of one, the one that is used next and a copy of it. */
     async images() {
-      const own = (await all<Image>(`/20160918/images?${ours}`)).filter((i) => i.compartmentId === me.compartment);
-      return own.map((i) => ({
-        ...{ id: i.id, name: i.displayName, bytes: (i.billableSizeInGBs ?? 0) * 1e9 },
-        ...{ minDisk: Math.ceil((i.sizeInMBs ?? 0) / 1024), regions: [me.region] },
-        ready: i.lifecycleState === "AVAILABLE",
+      const names = Map.groupBy(await kept(), (d) => d.displayName);
+      return [...names].map(([name, disks]) => ({
+        ...{ id: name, name, bytes: disks[0]!.sizeInGBs * 1e9, minDisk: disks[0]!.sizeInGBs, regions: [me.region] },
+        ready: disks.some((d) => d.lifecycleState === "AVAILABLE"),
       }));
     },
-    async removeImage(id) {
-      try {
-        await ask("DELETE", `/20160918/images/${q(id)}`);
-      } catch (e) {
-        if (!isMissing(e)) throw e;
-        if ((await this.images()).some((i) => i.id === id))
-          throw new CloudRefused("Oracle says: this key may not delete it.", 403);
-      }
+    async removeImage(name) {
+      for (const { id } of await kept(name))
+        await ask("DELETE", `/20160918/bootVolumes/${q(id)}`).catch(async (e) => {
+          if (!isMissing(e)) throw e;
+          if ((await kept(name)).some((d) => d.id === id))
+            throw new CloudRefused("Oracle says: this key may not delete it.", 403);
+        });
     },
   };
 }
