@@ -21,5 +21,10 @@
 - **Record**: the laptop's database of every machine and image it made. What isn't in it is never deleted by the laptop.
 - **In use**: a run is going, a result hasn't been fetched, a folder is kept, or a base is being built. A machine in use
   stays.
-- **Route**: where a machine gets something it lacks. Best first: itself, its image, the internet, the laptop.
+- **Source**: where a machine gets something it lacks. Best first: itself, its image, the internet, the laptop.
+- **Rule**: a command that a project calls heavy, as one would type it.
+- **Stand-in**: a small program that comes before the real one of its name in `PATH`. A command with a rule is **caught** by it and
+  **routed**: heatpipe decides whether it runs on a machine or **here**, on the laptop.
+- **Hook**: what a shell or an agent reads so that the stand-ins come first.
+- **Patience**: for how long a caught command waits for a machine that is ready.
 - **Account**: a cloud account or a machine of one's own, and the projects allowed to use it.

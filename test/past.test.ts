@@ -24,9 +24,10 @@ const NOW = at("2027-01-15T16:20:00");
 
 let ids = 0;
 /** A run that took `ms` and used that much of one core, unless said otherwise. */
-const run = (start: number, ms: number, o: Partial<RunRow> & { key?: string } = {}): RunRow => ({
+const run = (start: number, ms: number, o: Partial<RunRow> = {}): RunRow => ({
   ...{ id: `r${++ids}`, machine: "heatpipe-aaaaaa", project: "shop-0123abcd", command: "pnpm test" },
   ...{ pid: 1, pidStart: "1", at: start, endedAt: start + ms, code: 0, cpuMs: ms, ram: null },
+  ...{ rule: null, key: null, because: null, reason: null },
   ...o,
 });
 const machine = (madeAt: number, goneAt: number | null, o: Partial<PastMachine> = {}): PastMachine => ({

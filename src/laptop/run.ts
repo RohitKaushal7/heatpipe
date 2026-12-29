@@ -29,7 +29,7 @@ export type RunOn = {
   /** The longest it may take. */
   maxMs: number;
   maxBytes?: number;
-  /** The most that may be sent of files that git ignores and that were asked for. */
+  /** The most that may be sent of files that git ignores and that were asked for, and of each folder that goes along. */
   maxAlso?: number;
   tty?: Size | null;
   keep?: boolean;
@@ -51,7 +51,7 @@ export type RunIo = {
   log(line: string): void;
   file(f: Returned): void | Promise<void>;
   /** What of its changes doesn't come back. */
-  changes?(c: Changes): void;
+  changes?(c: Changes): void | Promise<void>;
   stdin: ReadableStream<Uint8Array> | null;
   /** The command is about to start there. */
   started?(): void;
@@ -82,7 +82,12 @@ export type Ended = { code: number; signal: string | null; ms: Timing; cpuMs?: n
 /** What a machine that holds `have` needs for this run. */
 export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; body: Uint8Array }> {
   const all = [r.snapshot, ...r.withs];
-  const packs = await Promise.all(all.map((s) => makePack(s, have, { maxBytes: r.maxBytes, maxAlso: r.maxAlso })));
+  const packs = await Promise.all(
+    all.map((s, i) => {
+      const maxBytes = i > 0 && r.maxAlso !== undefined ? r.maxAlso : r.maxBytes;
+      return makePack(s, have, { maxBytes, maxAlso: r.maxAlso });
+    }),
+  );
   const folders = all.map((s, i): SentFolder => {
     const { tree, commit, head, branch, mergeBase, isRepo, mainName, ignoreText, root } = s;
     const { bytes, shallow, whole } = packs[i]!;
@@ -204,7 +209,7 @@ export function runOn(
         const { msg, body } = await hear(l);
         if (msg.t === "sent") break;
         if (msg.t === "error") throw new Error(msg.message);
-        if (msg.t === "changes") io.changes?.(msg.changes);
+        if (msg.t === "changes") await io.changes?.(msg.changes);
         if (msg.t !== "file") continue;
         await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: body, more: msg.more });
         if (msg.more) part = { path: msg.path, at: (part?.path === msg.path ? part.at : 0) + body.length };

@@ -1,8 +1,9 @@
-import { fstatSync, readFileSync, type Stats, statSync } from "node:fs";
+import { fstatSync, readFileSync, readlinkSync, type Stats, statSync } from "node:fs";
 
-/** What shells, git, mise and heatpipe change by themselves, and what comes with a tool that has a version of its own there. */
+/** What shells, git, mise and heatpipe change by themselves, what comes with a tool that has a version of its own there, and what
+ * goes along with every run. */
 const THEIRS =
-  /^(PATH|PWD|OLDPWD|SHLVL|_|LINES|COLUMNS|TERM|TERM_PROGRAM.*|GIT_.*|_*MISE_.*|HEATPIPE.*|HUSKY.*|GOROOT|GOBIN|GOPATH|CARGO_HOME|RUSTUP_(HOME|TOOLCHAIN)|VIRTUAL_ENV)$/;
+  /^(PATH|PWD|OLDPWD|SHLVL|_|LINES|COLUMNS|TERM|TERM_PROGRAM.*|GIT_.*|_*MISE_.*|HEATPIPE.*|HUSKY.*|GOROOT|GOBIN|GOPATH|CARGO_HOME|RUSTUP_(HOME|TOOLCHAIN)|VIRTUAL_ENV|TZ|LANG|LC_\w+)$/;
 
 /** As hook.sh notes a variable: with its value if that is short, or else only its length. Values may be secrets. */
 const note = (name: string, value: string) => (value.length <= 3 ? `${name}=${value}` : `${name}:${value.length}`);
@@ -11,9 +12,11 @@ const note = (name: string, value: string) => (value.length <= 3 ? `${name}=${va
 export function setForIt(env: Record<string, string | undefined>, known: string | undefined): string[] {
   const before = new Set((known ?? "").split(" ").filter(Boolean));
   const has = (name: string, value: string) => before.has(note(name, value).replace(/\s/g, "_"));
-  const now = Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined && !THEIRS.test(e[0]));
+  // (bash hands functions on under names that no variable can have)
+  const isOne = (name: string) => /^\w+$/.test(name) && !THEIRS.test(name);
+  const now = Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined && isOne(e[0]));
   const set = now.filter(([name, value]) => !has(name, value)).map(([name]) => name);
-  const gone = [...before].map((b) => b.replace(/[:=].*$/, "")).filter((n) => !THEIRS.test(n) && env[n] === undefined);
+  const gone = [...before].map((b) => b.replace(/[:=].*$/, "")).filter((n) => isOne(n) && env[n] === undefined);
   return [...new Set([...set, ...gone])].sort();
 }
 
@@ -44,4 +47,20 @@ export function inputOf(): "none" | "given" {
   } catch {
     return "given";
   }
+}
+
+/** The laptop's time zone and language: a test about dates or sorting can tell. */
+export function placeAndLanguage(env: Record<string, string | undefined>): Record<string, string> {
+  const set = Object.entries(env).filter(
+    (e): e is [string, string] => /^(TZ|LANG|LC_\w+)$/.test(e[0]) && Boolean(e[1]),
+  );
+  const zone = () => {
+    try {
+      // (by the name the system has for it: others know some zones by names that a small system lacks)
+      return readlinkSync("/etc/localtime").split("/zoneinfo/")[1];
+    } catch {
+      return undefined;
+    }
+  };
+  return { TZ: zone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...Object.fromEntries(set) };
 }

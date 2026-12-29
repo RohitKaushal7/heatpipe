@@ -27,6 +27,7 @@ test("what shells, git, mise and heatpipe itself change isn't counted", () => {
       HEATPIPE: "on",
       HEATPIPE_KNOWN: "",
     },
+    ...{ TZ: "UTC", LANG: "C", LC_ALL: "C" }, // (these go along with every run)
     ...{ HUSKY: "1", GOROOT: "/x", GOBIN: "/x", CARGO_HOME: "/x", RUSTUP_TOOLCHAIN: "x", VIRTUAL_ENV: "/x" },
   };
   expect(setForIt(theirs, " ")).toEqual([]);

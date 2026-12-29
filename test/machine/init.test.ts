@@ -228,3 +228,39 @@ test.concurrent("a link to nowhere among the projects' configurations doesn't st
   await symlink("/nowhere/old.toml", `${s.l.configDir}/projects/old.toml`);
   expect((await s.l.heatpipe(s.dir, ["init"])).stderr).toContain("wrote");
 }, 30_000);
+
+test.concurrent("a project with heavy commands: they are shown, and on a yes they go there by themselves", async () => {
+  const s = await nothing();
+  await write(s.dir, { "heavy.ts": 'console.log(process.env.USER === "hp" ? "there" : "here")\n' });
+  await write(s.l.configDir, {
+    "projects/shop.toml": 'repo = "github.com/acme/shop"\n[route]\ncommands = ["bun heavy.ts", "tsc"]\n',
+  });
+  const home = await tempDir({ ".bashrc": "echo mine >/dev/null\n", ".claude/settings.json": "{}\n" });
+  s.l.env.HEATPIPE_HOME = home;
+  const t = init(s);
+  await agree(t, s, "echo proof");
+  await t.answer("Do that?", "y");
+  const nth = (n: number) => new RegExp(`(Add it\\?[\\s\\S]*){${n}}`); // (the first was about the watcher)
+  await t.answer(nth(2), "y");
+  await t.answer(nth(3), "n");
+  expect((await t.end()).code).toBe(0);
+  expect(t.seen()).toMatch(/go to the machine by themselves: bun heavy\.ts, tsc\./);
+  expect(await Bun.file(path.join(home, ".bashrc")).text()).toContain("hook.sh");
+  expect(await Bun.file(path.join(home, ".claude/settings.json")).text()).toBe("{}\n");
+  const typed = (script: string) =>
+    sh(
+      s.dir,
+      "env",
+      ...Object.entries(s.l.env).map(([k, v]) => `${k}=${v}`),
+      "bash",
+      "-c",
+      `. ${home}/.bashrc; ${script} </dev/null`,
+    );
+  expect(typed("bun heavy.ts 2>/dev/null").trim()).toBe("there");
+  expect(typed("HEATPIPE=off bun heavy.ts").trim()).toBe("here");
+
+  // Asked again it only asks about what is missing.
+  const again = await s.l.heatpipe(s.dir, ["route", "on"]);
+  expect(again.stderr).toContain("For Claude Code");
+  expect(again.stderr).not.toContain(".bashrc");
+}, 100_000);

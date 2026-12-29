@@ -2,7 +2,7 @@ import { type GitCtx, gitBytes } from "../shared/git.ts";
 import type { ToolsConfig } from "./config.ts";
 
 /** The tools heatpipe installs by version, and what other files call them. */
-export const TOOLS = ["node", "npm", "pnpm", "yarn", "bun", "deno", "go", "rust", "python", "uv"];
+export const TOOLS = ["node", "npm", "pnpm", "yarn", "bun", "deno", "go", "rust", "python", "uv", "ffmpeg"];
 const ALIASES: Record<string, string> = { nodejs: "node", golang: "go", python3: "python" };
 
 /** A version, or a name for one as "lts/iron". Never a range, and nothing that a program could take for an option. */

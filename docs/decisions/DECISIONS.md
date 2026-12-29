@@ -93,3 +93,26 @@ the machine.
 for all. One that breaks or leaks concerns one account, and two accounts' watchers can be in different Cloudflare accounts.
 The price: each is updated by itself, and each takes one of the five timers Cloudflare's free plan has, for every laptop.
 When those run short, it becomes one Worker for each Cloudflare account.
+
+## D-13: Heavy commands are caught by stand-ins in PATH
+
+29 Dec 2026, active. Small programs named `pnpm`, `node` and so on come before the real ones. The other way was to have each agent's hooks
+rewrite the command: that has to understand shell text, where a third of the calls with a heavy command held several, it has to be
+built for each agent, and people get nothing. The price: a line in the shell's start-up file, a hook of its own for Claude Code, and
+3 ms for every command with one of these names. `docs/routing.md` has the rest.
+
+## D-14: When in doubt, a caught command runs on the laptop
+
+29 Dec 2026, active. Nobody typed `heatpipe`, so nobody expects its troubles. Until a command has been sent, any failure means it runs
+here. It goes only if the machine can have everything that was seen to matter: the files it names, the variables that were set for
+it, the version of ffmpeg. A variable that the project doesn't name keeps it here, whatever it is called: `DATABASE_URL` holds a
+password too. The price: a few commands in a hundred stay that could have gone.
+
+What it changed comes back unasked, but not files that start something by themselves. The laptop checks that by its own list,
+because others can log in to a rented machine.
+
+## D-15: One number for what the parts say to each other
+
+29 Dec 2026, active. A command, the daemon and a machine's runner of different versions work together as long as `SPEAKS` is the same, and the
+newer ones take over when nothing runs. Before, a new version waited until every run of the old one was over, which held up commands of
+people who never typed `heatpipe`. A test fails when a message changes, and says when the number has to be raised.

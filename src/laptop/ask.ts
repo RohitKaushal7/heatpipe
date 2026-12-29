@@ -5,7 +5,7 @@ import { connectWire, type Wire } from "../shared/wire.ts";
 import { daemonSocket } from "./daemon.ts";
 import { openDb } from "./db.ts";
 import { LinkLostError, openLink, openProject, RunnerError } from "./link.ts";
-import type { FromDaemon, Need, ToDaemon } from "./messages.ts";
+import type { FromDaemon, Need, Route, ToDaemon } from "./messages.ts";
 import { stateRoot } from "./places.ts";
 import { identity, whereIs } from "./process.ts";
 import { type Dial, GoneError } from "./run.ts";
@@ -90,11 +90,13 @@ export function needMachine(
     say(line: string): void;
     /** Hears each step of a base that is built. */
     step?(line: string): void;
+    /** Asked when the run is sent. */
+    route?(): Route | undefined;
     /** This machine and no other: it has something. */
     on?: string;
   },
 ): Machine {
-  const { command, say, step, on, ...rest } = o;
+  const { command, say, step, route, on, ...rest } = o;
   const who = { pid: process.pid, start: identity(process.pid)!, version: version(), speaks: speaks() };
   const need: Need = { ...rest, who, command };
   let talk: Talk | null = null;
@@ -117,7 +119,8 @@ export function needMachine(
     talk = null;
     return null;
   }
-  const told = async () => void (run && (await talk?.wire.send({ t: "run", id: run, machine: name, command })));
+  const told = async () =>
+    void (run && (await talk?.wire.send({ t: "run", id: run, machine: name, command, route: route?.() })));
 
   return {
     async first() {

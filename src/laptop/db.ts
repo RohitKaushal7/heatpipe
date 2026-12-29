@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Holds, Load } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import type { CloudAccount } from "./config.ts";
+import type { Guess } from "./decide.ts";
 import type { MachineEntry } from "./rules.ts";
 
 export type ImageEntry = {
@@ -36,7 +37,18 @@ export type RunRow = {
   /** The CPU time it used, and the most memory it had, in bytes. Null when the machine didn't say. */
   cpuMs: number | null;
   ram: number | null;
+  /** Of a command that the project calls heavy: the rule, what tells it from others, and why it ran there or here, as a word
+   * and in words. Null for all others, and `because` too for one that was sent by hand. */
+  rule: string | null;
+  key: string | null;
+  because: string | null;
+  reason: string | null;
 };
+/** What is known of a run when it begins. */
+export type NewRun = Omit<RunRow, "endedAt" | "code" | "cpuMs" | "ram" | "rule" | "key" | "because" | "reason"> &
+  Partial<RunRow>;
+/** Where a heavy command ran when it wasn't on a machine. */
+export const HERE = "here";
 
 /** A machine of heatpipe's as it was, or is. What wasn't noted at the time is null. */
 export type PastMachine = {
@@ -81,9 +93,18 @@ export function openDb(stateRoot: string) {
   db.run(`create table if not exists runs (
     id text primary key, machine text not null, project text not null, command text not null,
     pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
-  for (const column of ["cpuMs", "ram"])
-    if (!db.query("select 1 from pragma_table_info('runs') where name = $column").get({ column }))
-      db.run(`alter table runs add column ${column} integer`);
+  const addColumn = (table: string, name: string, type: string) => {
+    const has = () => db.query(`select 1 from pragma_table_info('${table}') where name = '${name}'`).get() !== null;
+    if (has()) return;
+    try {
+      db.run(`alter table ${table} add column ${name} ${type}`);
+    } catch (e) {
+      if (!has()) throw e; // (another process was a moment quicker)
+    }
+  };
+  for (const name of ["rule", "key", "because", "reason"]) addColumn("runs", name, "text");
+  for (const name of ["cpuMs", "ram"]) addColumn("runs", name, "integer");
+  db.run("create table if not exists routing (at integer not null, isOn integer not null)");
   db.run(`create table if not exists minutes (
     machine text not null, at integer not null, cores real not null, most real not null, ram integer not null,
     primary key (machine, at)) without rowid`);
@@ -101,8 +122,7 @@ export function openDb(stateRoot: string) {
     "create table if not exists wrote (path text primary key, size integer not null, mtimeMs real not null, at integer not null)",
   );
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
-  if (!db.query("select 1 from pragma_table_info('broken') where name = 'at'").get())
-    db.run("alter table broken add column at integer not null default 0");
+  addColumn("broken", "at", "integer not null default 0");
 
   type Row = { entry: string };
   const entries = <T>(rows: Row[]) => rows.map((r) => JSON.parse(r.entry) as T);
@@ -181,12 +201,53 @@ export function openDb(stateRoot: string) {
       },
     },
 
-    startRun(r: Omit<RunRow, "endedAt" | "code" | "cpuMs" | "ram">): void {
+    startRun({ id, machine, project, command, pid, pidStart, at, ...r }: NewRun): void {
+      const { rule = null, key = null, because = null, reason = null } = r;
       db.query(
-        `insert or replace into runs (id, machine, project, command, pid, pidStart, at)
-         values ($id, $machine, $project, $command, $pid, $pidStart, $at)`,
-      ).run(r);
+        `insert or replace into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason)
+         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason)`,
+      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason });
     },
+    /** A heavy command that ran on the laptop. Noted when it is over, so it is never among the runs that are going. */
+    ranHere(
+      r: Pick<RunRow, "project" | "command" | "at"> &
+        Record<"rule" | "key" | "because" | "reason", string> & { endedAt: number; code: number },
+    ): void {
+      const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+      db.query(
+        `insert into runs (id, machine, project, command, pid, pidStart, at, endedAt, code, rule, key, because, reason)
+         values ($id, '${HERE}', $project, $command, 0, '', $at, $endedAt, $code, $rule, $key, $because, $reason)`,
+      ).run({ id, ...r });
+    },
+    /** What a command will take, going by those that came to their own end, wherever they ran. */
+    guess(project: string, m: { key: string; rule: string }): Guess | null {
+      const done =
+        "project = $project and endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
+      type Took = { ms: number };
+      const same = db
+        .query<Took, { project: string; key: string }>(
+          `select endedAt - at as ms from runs where ${done} and key = $key order by at desc limit 1`,
+        )
+        .get({ project, key: m.key });
+      if (same) return { ms: same.ms, of: "same" };
+      const kind = db
+        .query<Took, { project: string; rule: string }>(
+          `select endedAt - at as ms from runs where ${done} and rule = $rule order by at desc limit 20`,
+        )
+        .all({ project, rule: m.rule })
+        .map((r) => r.ms)
+        .sort((a, b) => a - b);
+      return kind.length < 5 ? null : { ms: kind[Math.floor(kind.length * 0.75)]!, of: "kind" };
+    },
+    /** Switched on or off for the whole laptop. While it is off, nothing is noted of heavy commands. */
+    routingIs(isOn: boolean, at = Date.now()): void {
+      db.query("insert into routing (at, isOn) values ($at, $isOn)").run({ at, isOn: isOn ? 1 : 0 });
+    },
+    routing: (): { at: number; isOn: boolean }[] =>
+      db
+        .query<{ at: number; isOn: number }, []>("select at, isOn from routing order by at")
+        .all()
+        .map((r) => ({ at: r.at, isOn: r.isOn === 1 })),
     endRun(id: string, r: { code: number | null; at: number; cpuMs?: number; ram?: number }): void {
       const { code, at, cpuMs = null, ram = null } = r;
       db.query(

@@ -148,6 +148,14 @@ test("it can say how long a command would wait: not at all, for a start from an 
   await second;
   t.db.changeImage(image.name, { bad: true });
   expect(t.keeper.expect(SIX)).toBe("up");
+
+  const spent = await start({ monthlyLimit: 1 });
+  const up = await spent.need();
+  spent.clock.pass(10 * 3_600_000);
+  expect(spent.keeper.expect(SIX)).toBe("up"); // (the one there is goes on)
+  spent.boxes.get(up.name)!.closed = true;
+  spent.db.dropMachine(up.name, "idle", spent.clock.now());
+  expect(spent.keeper.expect(SIX)).toBe("refused");
 });
 
 test("three commands at once get one machine, and each is told once what it waits for", async () => {

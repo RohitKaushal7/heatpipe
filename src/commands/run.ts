@@ -2,8 +2,11 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
-import { allowedOn, isCloud, readSettings, resolveProject } from "../laptop/config.ts";
+import { allowedOn, isCloud, type Resolved, readSettings, resolveProject } from "../laptop/config.ts";
+import { openDb } from "../laptop/db.ts";
+import { matchRule } from "../laptop/heavy.ts";
 import { RunnerError } from "../laptop/link.ts";
+import type { Route } from "../laptop/messages.ts";
 import { keepOutput, sweepOutput } from "../laptop/output.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
@@ -11,7 +14,9 @@ import { receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
 import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
+import { placeAndLanguage } from "../laptop/variables.ts";
 import { depsKey } from "../shared/deps.ts";
+import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { FAILED, raise, say, write } from "./common.ts";
 
@@ -26,6 +31,27 @@ export type RunOptions = {
   maxMs?: number;
   keep: boolean;
   command: string[];
+  /** Nobody typed heatpipe: the command was caught. */
+  routed?: Routed;
+};
+/** What is different for a command that a stand-in caught. */
+export type Routed = {
+  rule: string;
+  key: string;
+  /** Why it waits for a machine, or doesn't. */
+  why: string;
+  /** For how many ms it does. */
+  patience: number;
+  /** Files in the project that git ignores and it needs. */
+  also: string[];
+  /** The most to send of those, and of each folder outside. */
+  maxSend: number;
+  /** Files in the project that git ignores and are wanted back. */
+  brings: string[];
+  /** Throws if it runs on the laptop by now. */
+  check(): void;
+  /** From here on it is there, and nowhere else. False: the machine took nothing after all. */
+  sent(is: boolean): void;
 };
 
 /** `what` is the subcommand the options are for. */
@@ -127,6 +153,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     took[what] = performance.now() - start;
     return got;
   };
+  const { routed } = o;
   const maxMs = o.maxMs ?? (isCloud(p.account) ? p.account.maxRunHours * 3_600_000 : times().maxRun);
   const machine = needMachine({
     account: p.account.name,
@@ -137,7 +164,21 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     maxMs,
     command: asShell ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
     say: (line) => say(`heatpipe: ${line}`),
+    patience: routed?.patience,
+    route: () => routeOf(),
   });
+  /** For the record. One that was sent by hand says as well how long such a command takes. */
+  const routeOf = (): Route | undefined => {
+    if (routed) {
+      const waited = Math.round(took.connect / 1000);
+      const { rule, key, why } = routed;
+      if (waited < 3) return { rule, key, because: "ready", reason: "a machine was ready" };
+      return { rule, key, because: "waited", reason: `it waited ${waited} s for a machine: ${why}` };
+    }
+    const cwdIn = path.relative(p.root, cwd);
+    const m = p.project.route && !asShell ? matchRule(o.command, p.project.route, { cwd: cwdIn }) : null;
+    return m ? { rule: m.rule, key: m.key, because: null, reason: null } : undefined;
+  };
   const opening = timed("connect", machine.first());
   opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
   const snapshots = await timed(
@@ -147,9 +188,15 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         stateRoot: stateRoot(),
         exclude: p.project.exclude,
         mainRef: `refs/remotes/origin/${p.project.branch}`,
+        also: routed?.also,
         maxBytes,
       }),
-      ...withs.map((w) => takeSnapshot(w.dir, { stateRoot: stateRoot(), exclude: w.exclude, plain: true, maxBytes })),
+      ...withs.map((w) =>
+        takeSnapshot(w.dir, {
+          ...{ stateRoot: stateRoot(), exclude: w.exclude, plain: true },
+          maxBytes: routed?.maxSend ?? maxBytes,
+        }),
+      ),
     ]),
   ).catch(async (e) => {
     await opening.catch(() => {});
@@ -166,15 +213,24 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   let started = false;
   try {
     await opening;
+    routed?.check();
     const spec = p.project.base;
     await refuseHidden(snapshot!.ctx, snapshot!.tree, spec, { name: p.project.name, root: snapshot!.root });
     const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
     const rewrite = [1, 2].map(() => (o.raw || asShell ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
-    const back = receiver(out, snapshots, began);
-    const env = Object.fromEntries(
-      p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])),
+    const { wrote } = openDb(stateRoot());
+    const within = snapshots.map((s) => s.root);
+    const back = receiver(
+      out,
+      snapshots,
+      began,
+      routed ? { wrote, within, packages: spec?.packages, brings: routed.brings } : { wrote },
     );
+    const env = {
+      ...placeAndLanguage(process.env),
+      ...Object.fromEntries(p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]]))),
+    };
     if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
     let returning = false;
     let first = 0;
@@ -188,7 +244,19 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     // Not before the machine is there: until then Ctrl-C is to end this in the usual way.
     const terminal = asShell ? takeTerminal() : null;
     const job = runOn(
-      { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
+      {
+        ...machine,
+        first() {
+          if (first++ === 0) return opening;
+          routed?.sent(false); // (the machine was about to go, and has taken nothing)
+          return machine.first();
+        },
+        async sending(id) {
+          routed?.check();
+          routed?.sent(true);
+          await machine.sending(id);
+        },
+      },
       {
         maxMs,
         snapshot: snapshot!,
@@ -201,6 +269,8 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps, needs.tools)),
         ...needs,
         maxBytes,
+        maxAlso: routed?.maxSend,
+        changes: routed && { brings: routed.brings, maxBytes: MAX_BACK },
         tty: terminal?.size() ?? null,
         keep: o.keep,
       },
@@ -213,16 +283,17 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         log: (line) => say(`heatpipe: ${line}`),
         async file(f) {
           returning = true;
-          if (f.kind === "missing") say(`heatpipe: ${f.path} wasn't there when the command ended`);
-          else await back.put(f);
+          if (f.kind !== "missing") await back.put(f);
+          else if (!routed) say(`heatpipe: ${f.path} wasn't there when the command ended`);
         },
+        changes: (c) => tellChanges(c, p),
         stdin: terminal
           ? terminal.typed(
               () => started && !link.away,
               () => void stop(130),
             )
-          : isInBackground()
-            ? null // (reading the terminal would stop it, as it does any program there)
+          : routed || isInBackground()
+            ? null // (one that was given something to read isn't routed; in the background, reading the terminal would stop it)
             : Bun.stdin.stream(),
         started() {
           started = true;
@@ -281,7 +352,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     if (timeUp) throw timeUp;
     return code;
   } catch (e) {
-    if (e instanceof RunnerError && e.code === "tools" && p.project.file)
+    if (e instanceof RunnerError && e.code === "tools" && p.project.file && !routed)
       throw new Error(`${e.message}\nWhat this project needs is set in ${p.project.file}.`);
     throw e;
   } finally {
@@ -291,15 +362,46 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   }
 }
 
+/** What a run brings back unasked, at most. */
+const MAX_BACK = 50_000_000;
+const listed = (files: string[]) =>
+  files.length > 10 ? `${files.slice(0, 10).join(", ")} and ${files.length - 10} more` : files.join(", ");
+
+/** What a routed command wrote or deleted there and isn't so here. */
+async function tellChanges(c: Changes, p: Resolved): Promise<void> {
+  const short = (file: string) => (file.startsWith(`${p.root}/`) ? file.slice(p.root.length + 1) : file);
+  const because = (why: Changes["left"][number]["why"]) => c.left.filter((l) => l.why === why);
+  const names = (why: Changes["left"][number]["why"]) => because(why).map((l) => short(l.path));
+  const brings = `brings under [route] in ${p.project.file}`;
+  if (c.deleted.length > 0) say(`heatpipe: it deleted on the machine, but not here: ${listed(c.deleted.map(short))}`);
+  const starters = names("starts something");
+  if (starters.length > 0)
+    say(
+      `heatpipe: it changed ${listed(starters)} on the machine, but not here: such files can start something by themselves. If you want them back, name them in ${brings}`,
+    );
+  for (const l of because("too large"))
+    say(
+      `heatpipe: what it wrote is ${Math.round(l.bytes! / 1e6)} MB, too much to bring back unasked, so all of it stayed on the machine. The largest is ${short(l.path)}. heatpipe run --out brings what you name.`,
+    );
+  await nameOnce(`${p.key}.back`, names("ignored"), (some) => {
+    say(
+      `heatpipe: it wrote ${some} on the machine, which git ignores. If you want such files back, name them in ${brings}`,
+    );
+  });
+}
+
 /** Once per list: agents run this hundreds of times a day. */
-async function nameLeftOut(key: string, files: string[]): Promise<void> {
+export async function nameOnce(key: string, files: string[], tell: (some: string) => void): Promise<void> {
   if (files.length === 0) return;
   const mark = path.join(stateRoot(), "named", `${key}.${Bun.hash(files.join("\0")).toString(16)}`);
   if (await Bun.file(mark).exists()) return;
-  const some = files.length > 10 ? `${files.slice(0, 10).join(", ")} and ${files.length - 10} more` : files.join(", ");
-  say(
-    `heatpipe: not sent: ${some} (likely secrets, git repos of their own, names that aren't UTF-8, or excluded by the project's config)`,
-  );
+  tell(listed(files));
   await mkdir(path.dirname(mark), { recursive: true });
   await Bun.write(mark, "");
 }
+const nameLeftOut = (key: string, files: string[]) =>
+  nameOnce(key, files, (some) => {
+    say(
+      `heatpipe: not sent: ${some} (likely secrets, git repos of their own, names that aren't UTF-8, or excluded by the project's config)`,
+    );
+  });

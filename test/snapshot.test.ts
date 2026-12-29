@@ -257,7 +257,7 @@ test("many at once in one folder all agree, also the first ones ever and while t
     ]);
     expect((await snap(dir, { stateRoot })).tree).toBe(all[0]!.tree);
   }
-});
+}, 30_000); // (over a thousand processes, on a laptop that may have other work)
 
 // From here: what the first review found.
 

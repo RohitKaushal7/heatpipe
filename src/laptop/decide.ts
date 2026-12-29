@@ -1,0 +1,68 @@
+import type { RouteConfig } from "./config.ts";
+import type { Named } from "./named.ts";
+
+/** Why a command ran where it did, as a word that can be counted. `ready` and `waited`: there. All others: on the laptop. */
+export type Because =
+  /** A machine was ready, or was within the command's patience. */
+  | "ready"
+  | "waited"
+  /** None was up, and it doesn't take long. One was started. */
+  | "short"
+  /** None was ready in time. */
+  | "late"
+  /** None could be had. */
+  | "no-machine"
+  /** It names a file that can't go along, or that is too large. */
+  | "file"
+  | "variable"
+  | "input"
+  | "ffmpeg";
+
+/** What it took: this very command last time, or most of its kind. */
+export type Guess = { ms: number; of: "same" | "kind" };
+export type Facts = {
+  input: "none" | "given";
+  /** Set for it, and not named in the project's configuration. Null: heatpipe's hook wasn't read, so nobody can tell. */
+  variables: string[] | null;
+  named: Named;
+  /** For a render: what is wrong with the machine's ffmpeg. */
+  ffmpeg: string | null;
+  guess: Guess | null;
+};
+export type Verdict =
+  | { where: "here"; because: Because; why: string }
+  /** `patience`: for how many ms it waits for a machine. None is needed at once. */
+  | { where: "there"; patience: number; why: string };
+
+/** Agents mostly let a command take two minutes in all, and a machine is there after 45 to 54 seconds. */
+export const PATIENCE = 75_000;
+
+const seconds = (ms: number) => `${ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000)} s`;
+
+export function decide(f: Facts, r: RouteConfig): Verdict {
+  const here = (because: Because, why: string): Verdict => ({ where: "here", because, why });
+  if (f.input === "given") return here("input", "it was given something to read");
+  if (!f.variables)
+    return here("variable", "this shell hasn't read heatpipe's hook, which tells what is set for a command");
+  if (f.variables.length > 0) {
+    const one = f.variables.length === 1;
+    const names = f.variables.join(", ").replace(/, ([^,]*)$/, " and $1");
+    return here(
+      "variable",
+      `${names} ${one ? "is" : "are"} set for it, and env in the project's configuration doesn't name ${one ? "it" : "them"}`,
+    );
+  }
+  if (f.named.refused) return here("file", f.named.refused);
+  if (f.ffmpeg) return here("ffmpeg", f.ffmpeg);
+  const { guess } = f;
+  const why = !guess
+    ? "it was never run before"
+    : guess.of === "same"
+      ? `it took ${seconds(guess.ms)} last time`
+      : `commands like it take about ${seconds(guess.ms)}`;
+  // (as long as nobody knows, it may take minutes, unless the project says that nothing is to wait)
+  const isShort = guess ? guess.ms < r.hereUnder : r.hereUnder >= NEVER;
+  return { where: "there", patience: isShort ? 0 : PATIENCE, why };
+}
+/** Whoever sets more than a day doesn't want to wait at all. */
+const NEVER = 24 * 3_600_000;

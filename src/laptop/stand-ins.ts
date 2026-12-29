@@ -1,0 +1,112 @@
+import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { openDb } from "./db.ts";
+import { plainForm, wordsOf } from "./heavy.ts";
+import hook from "./hook.sh" with { type: "text" };
+import { configDir, shareDir, stateRoot } from "./places.ts";
+import standIn from "./stand-in.sh" with { type: "text" };
+import { ownCommand } from "./version.ts";
+
+// Small programs named pnpm, node, ffmpeg and so on, in a folder that comes first in PATH. Each looks for a word of the projects'
+// rules in what it was called with, hands the command to heatpipe if there is one, and otherwise starts the real program.
+
+/** These start others, so every rule needs them. */
+const STARTERS = ["mise", "pnpm", "npm", "npx", "yarn", "bun", "bunx", "node"];
+
+export type Places = {
+  configDir: string;
+  share: string;
+  state: string;
+  /** How heatpipe is started. */
+  program: string[];
+  /** Where the real programs are. */
+  path: string;
+};
+async function usual(): Promise<Places> {
+  const [first, ...rest] = ownCommand() as [string, ...string[]];
+  // By the link that was installed, which stays the same through an update.
+  const link = Bun.which("heatpipe");
+  const isIt = link !== null && (await realpath(link)) === (await realpath(first));
+  const program = [isIt ? link : first, ...rest];
+  return { configDir: configDir(), share: shareDir(), state: stateRoot(), program, path: process.env.PATH ?? "" };
+}
+const folderOf = (p: Places) => path.join(p.share, "stand-ins");
+const inDouble = (text: string) => text.replace(/["$`\\]/g, "\\$&");
+const inSingle = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/** The rules in one configuration. A mistake in it is for whoever uses that project to hear of. */
+async function rulesIn(file: string): Promise<string[]> {
+  try {
+    const { route } = Bun.TOML.parse(await readFile(file, "utf8")) as { route?: Record<string, unknown> };
+    const lists = [route?.commands, route?.renders].filter(Array.isArray).flat();
+    return lists.filter((r): r is string => typeof r === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Writes the stand-ins and the hook if a configuration has changed since. `carried`: a repo's own configuration, to be looked at
+ * from now on as well. Only once somebody has switched routing on: that is what `force` is for. True if anything was written. */
+export async function refresh(at?: Places, o: { force?: boolean; carried?: string } = {}): Promise<boolean> {
+  const p = at ?? (await usual());
+  const mark = path.join(p.share, "made.json");
+  const made = (await Bun.file(mark)
+    .json()
+    .catch(() => null)) as { of: string; carried: string[] } | null;
+  if (!made && !o.force) return false;
+  const carried = [...new Set([...(made?.carried ?? []), ...(o.carried ? [o.carried] : [])])];
+  const own = path.join(p.configDir, "projects");
+  const names = (await readdir(own).catch(() => [])).filter((f) => f.endsWith(".toml")).sort();
+  const files = [...names.map((f) => path.join(own, f)), ...carried];
+  const times = await Promise.all(files.map(async (f) => (await stat(f).catch(() => null))?.mtimeMs ?? 0));
+  const of = Bun.hash(JSON.stringify([files, times, p.program, hook, standIn])).toString(16);
+  if (made?.of === of && !o.force) return false;
+
+  const rules = (await Promise.all(files.map(rulesIn))).flat();
+  const words = wordsOf(rules).map((w) => `*${inSingle(w)}*`);
+  const folder = folderOf(p);
+  await mkdir(folder, { recursive: true });
+  const real = p.path
+    .split(":")
+    .filter((d) => d !== folder)
+    .join(":");
+  const programs = rules.map((r) => plainForm(r.split(/\s+/).filter(Boolean))[0] ?? "");
+  const wanted = [...new Set([...STARTERS, ...programs])].filter(
+    (n) => /^[\w.+-]+$/.test(n) && Bun.which(n, { PATH: real }),
+  );
+  const fill = (text: string, name = "") =>
+    text
+      .replaceAll("@DIR@", inDouble(folder))
+      .replaceAll("@SHARE@", inDouble(p.share))
+      .replaceAll("@PROGRAM@", inDouble(p.program[0]!))
+      .replaceAll("@HEATPIPE@", p.program.map(inSingle).join(" "))
+      .replaceAll("@WORDS@", words.join(" | ") || "''")
+      .replaceAll("@NAME@", name);
+  // Each one whole or not at all: a shell may be about to start it.
+  const put = async (file: string, text: string, mode: number) => {
+    const part = path.join(p.share, `part.${crypto.randomUUID().slice(0, 8)}`);
+    await writeFile(part, text);
+    await chmod(part, mode);
+    await rename(part, file);
+  };
+  for (const name of wanted) await put(path.join(folder, name), fill(standIn, name), 0o755);
+  for (const old of await readdir(folder)) if (!wanted.includes(old)) await rm(path.join(folder, old), { force: true });
+  await put(path.join(p.share, "hook.sh"), fill(hook), 0o644);
+  await put(mark, JSON.stringify({ of, carried }), 0o644);
+  return true;
+}
+
+/** Whether anybody has ever switched it on. */
+export const isSetUp = (share = shareDir()): Promise<boolean> => Bun.file(path.join(share, "made.json")).exists();
+export const isOff = (share = shareDir()): Promise<boolean> => Bun.file(path.join(share, "off")).exists();
+/** For the whole laptop, and at once: the stand-ins look each time. */
+export async function turn(on: boolean, at?: Places): Promise<void> {
+  const p = at ?? (await usual());
+  if ((await isOff(p.share)) !== on) return;
+  if (on) await rm(path.join(p.share, "off"), { force: true });
+  else {
+    await mkdir(p.share, { recursive: true });
+    await writeFile(path.join(p.share, "off"), "heatpipe route on switches it on again\n");
+  }
+  openDb(p.state).routingIs(on);
+}

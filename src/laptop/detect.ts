@@ -22,6 +22,10 @@ type Found = {
   tools: string[];
   apt?: string[];
   proof: string;
+  /** Commands that could go to the machine by themselves. */
+  heavy: string[];
+  /** The same for those that make films. */
+  renders?: string[];
 };
 /** The files that would be sent, and the text of one of them. */
 type Files = { names: string[]; has(name: string): boolean; text(name: string): Promise<string> };
@@ -79,7 +83,18 @@ async function write(
       tools.push(`${tool} = ${q(tool === "node" ? "lts" : tool === "rust" ? "stable" : "latest")}`);
     }
   }
+  const ffmpeg = f.renders ? await o.here("ffmpeg") : null;
+  if (ffmpeg) tools.push(`ffmpeg = ${q(ffmpeg)}`); // (a film has to come out as it does here)
   if (f.apt) tools.push(`apt = ${list(f.apt)}`);
+  const renders = ffmpeg ? `renders = ${list([...f.renders!, "ffmpeg"])}\n` : "";
+  const route =
+    f.heavy.length > 0 || renders
+      ? `
+# These go to the machine by themselves, once "heatpipe route on" says so. HEATPIPE=off in front of one runs it here.
+[route]
+commands = ${list(f.heavy)}
+${renders}`
+      : "";
   const toml = `${top}
 # What every run starts with: the main branch with its packages installed and its caches filled.
 [base]
@@ -91,7 +106,7 @@ deps = ${list(f.deps)}   # when one of these changes, the packages are installed
 
 # Beside what the project's own files say.
 [tools]
-${tools.join("\n")}${tools.length > 0 ? "\n" : ""}`;
+${tools.join("\n")}${tools.length > 0 ? "\n" : ""}${route}`;
   return { kind, toml, proof: f.proof, why };
 }
 
@@ -99,16 +114,44 @@ ${tools.join("\n")}${tools.length > 0 ? "\n" : ""}`;
 const TYPES = ["typecheck", "type-check", "check-types", "check:types", "types", "tsc"];
 const OTHERS = ["check", "lint", "build", "test"];
 type Package = { scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
+/** One that never ends proves nothing, and has no place on a machine. */
+const watches = (script: string) => /(^|\s)(--watch|-w|watch|dev|serve)(\s|$)/.test(script);
+async function packageOf(f: Files): Promise<Package> {
+  try {
+    return JSON.parse(await f.text("package.json"));
+  } catch {
+    return {}; // (none, or not well-formed: whoever installs will say so)
+  }
+}
+
+/** Tests and type checks. Not builds: what they make would stay on the machine. */
+async function heavyOf(f: Files, manager: string): Promise<Pick<Found, "heavy" | "renders">> {
+  const p = await packageOf(f);
+  const { scripts = {} } = p;
+  const has = (name: string) => name in { ...p.dependencies, ...p.devDependencies };
+  const named = ["test", ...TYPES].filter((name) => scripts[name] !== undefined && !watches(scripts[name]!));
+  const isTested = Object.values(scripts).some((s) => /\bnode\b.*--test\b/.test(s));
+  const films = [
+    ...(has("remotion") || has("@remotion/cli") ? ["remotion render"] : []),
+    ...(has("hyperframes") ? ["hyperframes render"] : []),
+  ];
+  return {
+    heavy: [
+      ...named.map((name) => `${manager} ${name}`),
+      ...(isTested ? ["node --test"] : []),
+      ...(has("typescript") && f.names.some((n) => /(^|\/)tsconfig[^/]*\.json$/.test(n)) ? ["tsc"] : []),
+      ...["vitest", "jest"].filter((t) => has(t) && Object.values(scripts).some((s) => s.includes(t) && !watches(s))),
+    ],
+    renders: films.length > 0 ? films : undefined,
+  };
+}
 
 /** What pnpm, npm and Bun have in common. */
 async function javascript(f: Files, o: { script(name: string): string; tsc: string; last: string }) {
-  let p: Package = {};
-  try {
-    p = JSON.parse(await f.text("package.json"));
-  } catch {} // (none, or not well-formed: whoever installs will say so)
+  const p = await packageOf(f);
   const ends = (name: string) => {
     const text = p.scripts?.[name];
-    return text !== undefined && !/(^|\s)(--watch|-w|watch|dev|serve)(\s|$)/.test(text); // (one that never ends proves nothing)
+    return text !== undefined && !watches(text);
   };
   const types = TYPES.find(ends);
   const typescript = "typescript" in { ...p.dependencies, ...p.devDependencies } && f.has("tsconfig.json");
@@ -129,6 +172,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       kept: ["~/pnpm-store"], // (machine/setup.sh has pnpm keep its store there)
       deps: ["pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "**/package.json", "patches/**"],
       tools: ["node", "pnpm"],
+      ...(await heavyOf(f, "pnpm")),
       proof: await javascript(f, {
         script: (name) => `pnpm run ${name}`,
         tsc: "pnpm exec tsc --noEmit",
@@ -145,6 +189,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       kept: ["~/.npm"],
       deps: ["package-lock.json", "npm-shrinkwrap.json", ".npmrc", "**/package.json"],
       tools: ["node"],
+      ...(await heavyOf(f, "npm")),
       proof: await javascript(f, {
         script: (name) => `npm run ${name}`,
         tsc: "npx tsc --noEmit",
@@ -155,7 +200,10 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
   async bun(f) {
     if (!f.has("bun.lock") && !f.has("bun.lockb")) return null;
     const tests = f.names.some((n) => /[._](test|spec)\.[cm]?[jt]sx?$/.test(n));
+    const { heavy, renders } = await heavyOf(f, "bun");
+    const own = tests && !heavy.includes("bun test") ? ["bun test"] : [];
     return {
+      ...{ heavy: [...own, ...heavy], renders },
       what: "Bun project",
       install: "bun install --frozen-lockfile",
       packages: PACKAGES,
@@ -182,6 +230,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       tools: ["rust"],
       apt: ["build-essential", ...(openssl ? ["pkg-config", "libssl-dev"] : [])],
       proof: "cargo check --all-targets",
+      heavy: ["cargo test", "cargo clippy", "cargo check"],
     };
   },
   async go(f) {
@@ -195,6 +244,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       tools: ["go"],
       apt: ["build-essential"],
       proof: "go vet ./...",
+      heavy: ["go test", "go vet"],
     };
   },
   async python(f) {
@@ -208,6 +258,10 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       ["ruff", "ruff check ."],
       ["pytest", "pytest -x -q"],
     ] as const;
+    const starts = (tool: string) => [tool, ...(uv ? [`uv run ${tool}`] : [])];
+    const heavy = ["pytest", "mypy", "pyright"]
+      .filter(has)
+      .flatMap((tool) => [...starts(tool), ...(tool === "pytest" ? ["python -m pytest"] : [])]);
     const check = checks.find(([tool]) => has(tool))?.[1] ?? "compileall -q .";
     if (uv)
       return {
@@ -218,6 +272,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
         deps: ["uv.lock", "**/pyproject.toml", ".python-version"],
         tools: ["python", "uv"],
         apt: ["build-essential"],
+        heavy,
         proof: check.startsWith("compileall") ? `uv run python -m ${check}` : `uv run ${check}`,
       };
     return {
@@ -228,6 +283,7 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
       deps: ["requirements*.txt", ".python-version"],
       tools: ["python", "uv"],
       apt: ["build-essential"],
+      heavy,
       proof: `.venv/bin/python -m ${check}`,
     };
   },
@@ -250,6 +306,7 @@ const ASK: Record<string, string[]> = {
   go: ["go", "env", "GOVERSION"],
   rust: ["rustc", "--version"],
   python: ["python3", "--version"],
+  ffmpeg: ["ffmpeg", "-version"],
 };
 /** The version this laptop uses. Asked from outside the project: some tools run what a project's own files point at. */
 async function versionHere(tool: string): Promise<string | null> {

@@ -125,6 +125,7 @@ test("runs: which are open, on which machine, and the last ones", async () => {
       code: null,
       cpuMs: null,
       ram: null,
+      ...{ rule: null, key: null, because: null, reason: null },
     },
   ]);
   expect(db.lastRuns(2).map((r) => r.id)).toEqual(["c", "b"]);
@@ -261,4 +262,71 @@ test("past has what touches the time asked for", async () => {
   ]);
   expect(past.runs.map((r) => r.id)).toEqual(["across", "going", "after"]);
   expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [] });
+});
+
+test("how long a command will take: as the same one last time, or as most of its kind", async () => {
+  const db = openDb(await tempDir());
+  const start = Date.parse("2027-01-15T12:00:00Z");
+  let n = 0;
+  const ran = (key: string, seconds: number, o: { code?: number | null; project?: string; rule?: string } = {}) => {
+    const at = start + n++ * MIN;
+    const { project = "app-1", rule = "pnpm test", code = 0 } = o;
+    const row = { project, command: key, rule, key, because: "short", reason: "x", at };
+    if (code === null) return; // (still going: only a machine's runs are noted before they end)
+    db.ranHere({ ...row, endedAt: at + seconds * 1000, code });
+  };
+  const guess = (key: string, rule = "pnpm test") => db.guess("app-1", { key, rule });
+  expect(guess("a")).toBeNull();
+  ran("a", 5);
+  ran("a", 7, { code: 1 });
+  expect(guess("a")).toEqual({ ms: 7000, of: "same" });
+  for (const code of [125, 130, 137, 143]) ran("a", 1, { code }); // (stopped before it was done)
+  ran("a", 900, { project: "other-2" });
+  expect(guess("a")).toEqual({ ms: 7000, of: "same" });
+  expect(guess("b")).toBeNull(); // (two say nothing about their kind)
+  for (const s of [10, 20, 30, 40, 50, 60]) ran(`c${s}`, s);
+  expect(guess("b")).toEqual({ ms: 50_000, of: "kind" }); // (5 7 10 20 30 40 50 60)
+  expect(guess("b", "tsc")).toBeNull();
+  for (let i = 0; i < 20; i++) ran(`d${i}`, 3);
+  expect(guess("b")).toEqual({ ms: 3000, of: "kind" }); // (only the last 20 count)
+});
+
+test("a machine's runs count for that as well, and older records have none of it", async () => {
+  const dir = await tempDir();
+  const db = openDb(dir);
+  const run = { id: "a1", machine: "heatpipe-abcdef", project: "app-1", command: "x", pid: 1, pidStart: "1", at: 1000 };
+  db.startRun({ ...run, rule: "tsc", key: "k", because: "ready", reason: "a machine was ready" });
+  expect(db.guess("app-1", { key: "k", rule: "tsc" })).toBeNull();
+  db.endRun("a1", { code: 0, at: 5000 });
+  expect(db.guess("app-1", { key: "k", rule: "tsc" })).toEqual({ ms: 4000, of: "same" });
+  db.startRun({ ...run, id: "a2" });
+  expect(db.run("a2")).toMatchObject({ rule: null, key: null, because: null, reason: null });
+});
+
+test("what ran on the laptop is among the last runs, and never among those that are going", async () => {
+  const db = openDb(await tempDir());
+  const row = { project: "app-1", command: "pnpm test", rule: "pnpm test", key: "k", because: "short", reason: "r" };
+  db.ranHere({ ...row, at: 1000, endedAt: 2000, code: 3 });
+  expect(db.openRuns()).toEqual([]);
+  expect(db.lastRuns(5)).toMatchObject([{ ...row, machine: "here", at: 1000, endedAt: 2000, code: 3 }]);
+});
+
+test("when routing was switched off and on is noted", async () => {
+  const db = openDb(await tempDir());
+  db.routingIs(false, 1000);
+  db.routingIs(true, 2000);
+  expect(db.routing()).toEqual([
+    { at: 1000, isOn: false },
+    { at: 2000, isOn: true },
+  ]);
+});
+
+test("a record from before keeps its runs", async () => {
+  const dir = await tempDir();
+  const old = new Database(path.join(dir, "heatpipe.db"), { create: true });
+  old.run(`create table runs (id text primary key, machine text not null, project text not null, command text not null,
+    pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
+  old.run("insert into runs values ('a', 'm', 'p', 'c', 1, '1', 5, 6, 0)");
+  old.close();
+  expect(openDb(dir).lastRuns(3)).toMatchObject([{ id: "a", rule: null, code: 0 }]);
 });

@@ -8,7 +8,7 @@ import { type Enter, makeScratch } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
 import { type Layer, openLayer, untouched } from "./layer.ts";
 import type { Store } from "./store.ts";
-import { ensureSetup, toolEnv } from "./tools.ts";
+import { ensureSetup, languages, toolEnv } from "./tools.ts";
 
 type Send = (msg: ToLaptop, body?: Uint8Array) => Promise<void>;
 /** What the laptop has already: whole files, and the first part of one. */
@@ -71,7 +71,7 @@ export async function runRequest(
       ...placed.map((o): [string, string] => [o.from, at(o.laptop)]),
       ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
     ],
-    env: { ...tools, ...req.env },
+    env: { ...tools, ...(await languages(req.env)) },
     cgroup,
   };
 

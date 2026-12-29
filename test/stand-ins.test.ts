@@ -1,0 +1,229 @@
+import { beforeAll, expect, test } from "bun:test";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { openDb } from "../src/laptop/db.ts";
+import { isOff, refresh, turn } from "../src/laptop/stand-ins.ts";
+import { executable, tempDir, write } from "./fixtures.ts";
+
+// The stand-ins with real shells. Behind them are programs that say how they were called, and in place of heatpipe one that says
+// what it was given.
+
+const TELL = `#!/bin/sh
+printf '%s' "$(basename "$0")"; for a in "$@"; do printf ' [%s]' "$a"; done; echo
+case ":$PATH:" in *stand-ins*) echo "the folder is still in PATH";; esac
+exit \${EXIT:-0}
+`;
+type Place = Awaited<ReturnType<typeof place>>;
+async function place(rules = ["pnpm test", "tsc", "node --test", "ffmpeg", "./it's odd.sh"]) {
+  const [config, state, share, real, dir] = await Promise.all([tempDir(), tempDir(), tempDir(), tempDir(), tempDir()]);
+  for (const name of ["pnpm", "tsc", "node", "ffmpeg", "npx", "mise"]) {
+    await writeFile(path.join(real, name), TELL);
+    await executable(path.join(real, name));
+  }
+  const heatpipe = path.join(real, "heatpipe");
+  await writeFile(
+    heatpipe,
+    `#!/bin/sh\nshift; printf CAUGHT; for a in "$@"; do printf ' [%s]' "$a"; done; echo\nexit 7\n`,
+  );
+  await executable(heatpipe);
+  await write(config, {
+    "projects/app.toml": `repo = "github.com/acme/app"\n[route]\ncommands = ${JSON.stringify(rules)}\n`,
+  });
+  const env = {
+    ...{ HOME: process.env.HOME!, PATH: `${real}:/usr/bin:/bin`, LANG: "C.UTF-8" },
+    ...{ HEATPIPE_CONFIG: config, HEATPIPE_STATE: state, HEATPIPE_SHARE: share },
+  };
+  const as = { configDir: config, share, state, program: [heatpipe], path: env.PATH };
+  await refresh(as, { force: true });
+  const run = (script: string, o: { shell?: string[]; env?: Record<string, string> } = {}) => {
+    const r = Bun.spawnSync([...(o.shell ?? ["bash", "-c"]), `. '${share}/hook.sh'\n${script}`], {
+      ...{ cwd: dir, env: { ...env, ...o.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+    });
+    return { code: r.exitCode, out: r.stdout.toString().trimEnd(), err: r.stderr.toString().trimEnd() };
+  };
+  return { ...as, as, config, real, dir, env, heatpipe, run };
+}
+let p: Place;
+beforeAll(async () => {
+  p = await place();
+});
+
+for (const [script, want] of [
+  ["pnpm test a.ts", "CAUGHT [pnpm] [test] [a.ts]"],
+  ["pnpm --filter x test", "CAUGHT [pnpm] [--filter] [x] [test]"],
+  ["mise exec -- pnpm test", "CAUGHT [mise] [exec] [--] [pnpm] [test]"],
+  ["npx tsc -p .", "CAUGHT [npx] [tsc] [-p] [.]"],
+  ["tsc", "CAUGHT [tsc]"],
+  ["ffmpeg -i a b", "CAUGHT [ffmpeg] [-i] [a] [b]"],
+  ["pnpm test | cat", "CAUGHT [pnpm] [test]"],
+  ["for i in 1; do pnpm test $i; done", "CAUGHT [pnpm] [test] [1]"],
+  ["timeout 5 nice pnpm test", "CAUGHT [pnpm] [test]"],
+  ["cd /tmp && FOO=1 pnpm test", "CAUGHT [pnpm] [test]"],
+  ["bash -c 'pnpm test'", "CAUGHT [pnpm] [test]"],
+  ["pnpm install", "pnpm [install]"],
+  ["pnpm", "pnpm"],
+  ["node server.js", "node [server.js]"],
+  ["HEATPIPE=off pnpm test", "pnpm [test]"],
+  ["HEATPIPE=off tsc -p .", "tsc [-p] [.]"],
+] as const)
+  test(`in a shell: ${script}`, () => expect(p.run(script).out).toBe(want));
+
+test("what is caught and what isn't both give the program's own exit code", () => {
+  expect(p.run("pnpm test").code).toBe(7);
+  expect(p.run("EXIT=3 pnpm install").code).toBe(3);
+});
+
+test("every argument arrives as it was", () => {
+  const odd = `'a b' "it's" '"q"' '' $'two\\nlines' '*' '--' -- 'ü' '\\\\'`;
+  const want = `[a b] [it's] ["q"] [] [two\nlines] [*] [--] [--] [ü] [\\\\]`;
+  expect(p.run(`pnpm test ${odd}`).out).toBe(`CAUGHT [pnpm] [test] ${want}`);
+  expect(p.run(`pnpm add ${odd}`).out).toBe(`pnpm [add] ${want}`);
+});
+
+test("in a script file, and in a function", async () => {
+  await write(p.dir, { "check.sh": "#!/bin/sh\npnpm test from-a-script\n" });
+  expect(p.run("sh check.sh").out).toBe("CAUGHT [pnpm] [test] [from-a-script]");
+  expect(p.run('f() { pnpm test "$@"; }; f x').out).toBe("CAUGHT [pnpm] [test] [x]");
+});
+
+test("a program that isn't there: 127, as without heatpipe", async () => {
+  const q = await place();
+  await rm(path.join(q.real, "ffmpeg"));
+  const r = q.run("ffmpeg x", { env: { HEATPIPE: "off", PATH: q.real }, shell: ["/bin/bash", "-c"] });
+  expect([r.code, r.err]).toEqual([127, expect.stringContaining("not found")]);
+});
+
+test("heatpipe gone, moved or not allowed to run: the real program", async () => {
+  const q = await place();
+  await chmod(q.heatpipe, 0o644);
+  expect(q.run("pnpm test").out).toBe("pnpm [test]");
+  await rm(q.heatpipe);
+  expect(q.run("pnpm test").out).toBe("pnpm [test]");
+  await rm(path.join(q.share, "stand-ins"), { recursive: true });
+  expect(q.run("pnpm test").out).toStartWith("pnpm [test]\n");
+});
+
+test("switched off for the whole laptop and on again, also for a shell that is open, and it is noted when", async () => {
+  const q = await place();
+  await turn(false, q.as);
+  expect([q.run("pnpm test").out, await isOff(q.share)]).toEqual(["pnpm [test]", true]);
+  await turn(false, q.as);
+  await turn(true, q.as);
+  expect([q.run("pnpm test").out, await isOff(q.share)]).toEqual(["CAUGHT [pnpm] [test]", false]);
+  expect(
+    openDb(q.state)
+      .routing()
+      .map((r) => r.isOn),
+  ).toEqual([false, true]); // (a word for each change, not for each call)
+});
+
+test("the hook notes the variables there are, never a long value, and is the same when read twice", () => {
+  const secret = "s3cr3t-value";
+  const r = p.run(`. '${p.share}/hook.sh'; . '${p.share}/hook.sh'; echo "$HEATPIPE_KNOWN"; echo "$PATH"`, {
+    env: { TOKEN: secret, CI: "1", ODD: "a b", EMPTY: "", UE: "übergrößenträger" },
+  });
+  const [known, PATH] = r.out.split("\n");
+  for (const word of [` TOKEN:${secret.length} `, " CI=1 ", " ODD=a_b ", " EMPTY= ", " UE:16 "])
+    expect(known).toContain(word);
+  expect(known).not.toContain(secret);
+  expect(PATH!.split(":").filter((d) => d.endsWith("stand-ins")).length).toBe(1);
+  expect(p.run("compgen -v | grep -i heatpipe_").out.split("\n")).not.toContain("heatpipe_name");
+});
+
+test("which variables were set for a command, as real shells hand them on", async () => {
+  const file = path.resolve(import.meta.dir, "../src/laptop/variables.ts");
+  await write(p.dir, {
+    "ask.ts": `import { setForIt } from ${JSON.stringify(file)}; console.log(setForIt(process.env, process.env.HEATPIPE_KNOWN).join(" "));`,
+  });
+  const ask = `'${process.execPath}' ask.ts`;
+  const env = { CI: "1", LONG: "something longer", UE: "ü" };
+  for (const [script, want] of [
+    [ask, ""],
+    [`FOO=1 ${ask}`, "FOO"],
+    [`export FOO=1; ${ask}`, "FOO"],
+    [`FOO=1 timeout 5 ${ask}`, "FOO"],
+    [`FOO=1 bash -c "${ask}"`, "FOO"],
+    [`S=1; ${ask}`, ""],
+    [`CI=0 ${ask}`, "CI"],
+    [`LONG=else ${ask}`, "LONG"],
+    [`env -u CI ${ask}`, "CI"],
+    [`f() { :; }; export -f f; ${ask}`, ""],
+  ] as const)
+    expect([script, p.run(script, { env }).out]).toEqual([script, want]);
+});
+
+test("new rules reach the stand-ins when the configuration changes, and only then is anything written", async () => {
+  const q = await place(["tsc"]);
+  expect(q.run("pnpm test").out).toBe("pnpm [test]");
+  const names = async () => (await readdir(path.join(q.share, "stand-ins"))).sort();
+  // Those that this laptop has: what starts others, and the rules' own.
+  for (const name of ["mise", "node", "npx", "pnpm", "tsc"]) expect(await names()).toContain(name);
+  expect(await names()).not.toContain("ffmpeg");
+  expect(await refresh(q.as)).toBe(false);
+  await Bun.sleep(10);
+  await write(q.config, {
+    "projects/two.toml": 'repo = "github.com/acme/two"\n[route]\ncommands = ["pnpm test"]\nrenders = ["ffmpeg"]\n',
+  });
+  expect(await refresh(q.as)).toBe(true);
+  expect(q.run("pnpm test").out).toBe("CAUGHT [pnpm] [test]");
+  expect(await names()).toContain("ffmpeg");
+  await write(q.config, { "projects/two.toml": "this is [no toml\n" });
+  await refresh(q.as); // (a mistake in one doesn't take the others with it)
+  expect(q.run("npx tsc").out).toBe("CAUGHT [npx] [tsc]");
+});
+
+test("where nobody has switched it on, nothing is written", async () => {
+  const [configDir, share, state] = await Promise.all([tempDir(), tempDir(), tempDir()]);
+  await rm(share, { recursive: true });
+  expect(await refresh({ configDir, share, state, program: ["/bin/true"], path: "/usr/bin" })).toBe(false);
+  expect(await Bun.file(path.join(share, "hook.sh")).exists()).toBe(false);
+});
+
+test("a command that isn't caught loses at most 5 ms", async () => {
+  await mkdir(path.join(p.dir, "t"), { recursive: true });
+  const took = (cmd: string[]) => {
+    const all = Array.from({ length: 50 }, () => {
+      const start = performance.now();
+      Bun.spawnSync(cmd, {
+        env: { ...p.env, PATH: `${p.share}/stand-ins:${p.env.PATH}` },
+        stdin: "ignore",
+        stdout: "ignore",
+      });
+      return performance.now() - start;
+    });
+    return all.sort((a, b) => a - b)[25]!;
+  };
+  const [direct, through] = [took([path.join(p.real, "pnpm"), "x"]), took([path.join(p.share, "stand-ins/pnpm"), "x"])];
+  expect(through - direct).toBeLessThan(5);
+});
+
+test("with mise active in an interactive shell, also after it changed PATH", async () => {
+  if (!Bun.which("mise")) return;
+  await write(p.dir, { "mise.toml": "[env]\nX = '1'\n" });
+  const rc = path.join(p.dir, "rc");
+  await writeFile(rc, `eval "$('${Bun.which("mise")}' activate bash)"\n. '${p.share}/hook.sh'\nPS1='$ '\n`);
+  let seen = "";
+  const t = Bun.spawn(["bash", "--rcfile", rc, "-i"], {
+    ...{ cwd: "/", env: { ...p.env, MISE_TRUSTED_CONFIG_PATHS: p.dir, TERM: "dumb" } },
+    terminal: {
+      ...{ cols: 200, rows: 50 },
+      data(_, b) {
+        seen += Buffer.from(b).toString();
+      },
+    },
+  });
+  for (const line of [
+    `cd ${p.dir}`,
+    'echo "A:$(pnpm test)"',
+    "cd /; cd -",
+    'echo "B:$(mise exec -- pnpm test)"',
+    "mise --version >/dev/null; echo C:$?",
+    "exit",
+  ]) {
+    await Bun.sleep(250);
+    t.terminal!.write(`${line}\r`);
+  }
+  await t.exited;
+  const said = Object.fromEntries([...seen.matchAll(/^([ABC]):(.*?)\r?$/gm)].map((m) => [m[1], m[2]]));
+  expect(said).toEqual({ A: "CAUGHT [pnpm] [test]", B: "CAUGHT [mise] [exec] [--] [pnpm] [test]", C: "0" });
+});

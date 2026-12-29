@@ -494,12 +494,20 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
       }
     },
-    /** How long a command would wait: one that is up, one that comes from an image or doesn't answer at this moment, or minutes. */
-    expect(maxMs: number): "up" | "soon" | "long" {
+    /** How long a command would wait: one that is up, one that comes from an image or doesn't answer at this moment, or minutes.
+     * Or none is made, and need() says why. */
+    expect(maxMs: number): "up" | "soon" | "long" | "refused" {
       const e = usable(maxMs);
       const r = e && reached.get(e.name);
       if (r) return r.silentFor === 0 ? "up" : "soon";
       if (e) return fromPlain.has(e.name) ? "long" : "soon";
+      if (!making) {
+        try {
+          refuse();
+        } catch {
+          return "refused";
+        }
+      }
       const images = d.db.images(a.name);
       return images.some((i) => i.state === "ready" && !i.bad && i.region === a.region) ? "soon" : "long";
     },

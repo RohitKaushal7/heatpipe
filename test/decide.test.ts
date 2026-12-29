@@ -1,0 +1,49 @@
+import { expect, test } from "bun:test";
+import type { RouteConfig } from "../src/laptop/config.ts";
+import { decide, type Facts, PATIENCE } from "../src/laptop/decide.ts";
+
+const route = (o: Partial<RouteConfig> = {}): RouteConfig => ({
+  ...{ commands: ["pnpm test"], renders: [], needs: [], brings: [], hereUnder: 20_000, maxSend: 10e6 },
+  ...o,
+});
+const nothing = { inside: [], folders: [], outs: [], refused: null };
+const facts = (o: Partial<Facts> = {}): Facts => ({
+  ...{ input: "none", variables: [], named: nothing, ffmpeg: null, guess: null },
+  ...o,
+});
+const last = (seconds: number) => ({ ms: seconds * 1000, of: "same" as const });
+
+test("a command goes there, and how long it waits for a machine depends on how long it took last time", () => {
+  expect(PATIENCE).toBe(75_000);
+  expect(decide(facts(), route())).toEqual({ where: "there", patience: PATIENCE, why: "it was never run before" });
+  expect(decide(facts({ guess: last(6) }), route())).toEqual({
+    ...{ where: "there", patience: 0, why: "it took 6 s last time" },
+  });
+  expect(decide(facts({ guess: last(20) }), route())).toMatchObject({ patience: PATIENCE });
+  expect(decide(facts({ guess: last(19.9) }), route())).toMatchObject({ patience: 0 });
+  expect(decide(facts({ guess: { ms: 90_000, of: "kind" } }), route())).toEqual({
+    ...{ where: "there", patience: PATIENCE, why: "commands like it take about 90 s" },
+  });
+});
+
+test("that is one setting: 0 always waits, and a large one never does", () => {
+  expect(decide(facts({ guess: last(0.1) }), route({ hereUnder: 0 }))).toMatchObject({ patience: PATIENCE });
+  expect(decide(facts({ guess: last(3600) }), route({ hereUnder: 1e9 }))).toMatchObject({ patience: 0 });
+  expect(decide(facts(), route({ hereUnder: 1e9 }))).toMatchObject({ patience: 0 });
+});
+
+test("it runs here when the machine couldn't have what it needs, and says what that is", () => {
+  const here = (o: Partial<Facts>) => decide(facts(o), route());
+  expect(here({ variables: ["SLOW_TESTS"] })).toEqual({
+    ...{ where: "here", because: "variable" },
+    why: "SLOW_TESTS is set for it, and env in the project's configuration doesn't name it",
+  });
+  expect(here({ variables: ["A", "B"] })).toMatchObject({
+    why: "A and B are set for it, and env in the project's configuration doesn't name them",
+  });
+  expect(here({ variables: null })).toMatchObject({ where: "here", because: "variable" });
+  expect(here({ input: "given" })).toEqual({ where: "here", because: "input", why: "it was given something to read" });
+  const refused = "~/x.mp4 lies outside the project";
+  expect(here({ named: { ...nothing, refused } })).toEqual({ where: "here", because: "file", why: refused });
+  expect(here({ ffmpeg: "the machine's ffmpeg is 6.1" })).toMatchObject({ where: "here", because: "ffmpeg" });
+});

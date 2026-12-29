@@ -244,11 +244,15 @@ export async function runDaemon(): Promise<void> {
           command ??= { wire, need: msg, machine: null, run: null, waitsSince: null, waitsForBase: false };
           if (msg.t === "need") command.waitsSince ??= performance.now();
           if (msg.who.version !== own) {
+            isOld = true;
             if (msg.who.speaks !== speaks()) {
+              if (msg.t === "need" && msg.patience !== undefined) {
+                await wire.send(LATER);
+                continue;
+              }
               await outlive(say);
               return stop();
             }
-            isOld = true;
           }
           if (!commands.has(command)) {
             const one = command;
@@ -271,10 +275,18 @@ export async function runDaemon(): Promise<void> {
           if (gave.t !== "machine") command.waitsSince = null;
           await wire.send(gave);
         } else if (msg.t === "run") {
-          const { id, machine, command: text } = msg;
+          const { id, machine, command: text, route } = msg;
           Object.assign(command!, { run: id, waitsSince: null });
           connected.add(id);
-          db.startRun({ id, machine, project: command!.need.project.key, command: text, ...pidOf(), at: Date.now() });
+          db.startRun({
+            id,
+            machine,
+            project: command!.need.project.key,
+            command: text,
+            ...pidOf(),
+            at: Date.now(),
+            ...route,
+          });
         } else if (msg.t === "ended") {
           connected.delete(msg.id);
           const { code, cpuMs, ram } = msg;
@@ -404,8 +416,9 @@ export async function runDaemon(): Promise<void> {
     });
     const tooLong = async () => {
       const how = await expected(command.need);
+      if (how === "refused") return ready; // (which says why)
       if (how === "long") isQuiet = true;
-      // (a moment in any case: for what is up to be handed over, and for a refusal, which says more than "later")
+      // (a moment in any case, for what is up to be handed over)
       const wait = Math.max(how === "long" ? 0 : patience, how === "up" ? 1000 : 50);
       await Bun.sleep(start + wait - performance.now());
       return LATER;
@@ -415,7 +428,7 @@ export async function runDaemon(): Promise<void> {
       ready.catch(() => {});
     });
   }
-  async function expected(need: Need): Promise<"up" | "soon" | "long"> {
+  async function expected(need: Need): Promise<"up" | "soon" | "long" | "refused"> {
     const account = (await readAccounts(configDir())).find((a) => a.name === need.account);
     if (account && isCloud(account) && !need.host) return (await keeperFor(account, false)).expect(need.maxMs);
     const c = account && contacts.get(handName(account.name, need.host ?? (account as HandAccount).host));

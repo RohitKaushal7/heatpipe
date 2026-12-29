@@ -23,12 +23,14 @@ export type Need = {
   patience?: number;
   maxMs: number;
 };
+/** For the record of a heavy command: what tells it from others, and why it is on a machine if nobody sent it there. */
+export type Route = { rule: string; key: string; because: string | null; reason: string | null };
 export type ToDaemon =
   | ({ t: "need" } & Need)
   /** The connection to the machine is gone, or the daemon was. */
   | ({ t: "again"; machine: string } & Need)
   /** Said before a run is sent, so that no run is ever unknown here. */
-  | { t: "run"; id: string; machine: string; command: string }
+  | { t: "run"; id: string; machine: string; command: string; route?: Route }
   | { t: "ended"; id: string; code: number; cpuMs?: number; ram?: number }
   /** `live`: from someone who goes on looking and asks every second, so what costs something is left as it was. */
   | { t: "status"; live?: boolean }

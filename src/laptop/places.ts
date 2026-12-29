@@ -9,6 +9,14 @@ export const stateRoot = () =>
   process.env.HEATPIPE_STATE ||
   path.join(process.env.XDG_STATE_HOME || path.join(homedir(), ".local/state"), "heatpipe");
 
+/** What shells read: the stand-ins and the hook that puts them in PATH. A heatpipe that was told to keep its things elsewhere,
+ * as in tests, keeps these there too: what is in it comes from its configuration. */
+export function shareDir(): string {
+  if (process.env.HEATPIPE_SHARE) return process.env.HEATPIPE_SHARE;
+  if (process.env.HEATPIPE_CONFIG || process.env.HEATPIPE_STATE) return path.join(stateRoot(), "share");
+  return path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "heatpipe");
+}
+
 /** Where the sockets are. Short, because a socket's path may have 107 bytes and no more, and closed to others, because whoever
  * can open one can run commands on the machine. */
 export function socketDir(): string {

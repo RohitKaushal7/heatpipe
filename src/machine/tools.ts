@@ -103,6 +103,40 @@ export function ensureSetup(
   return mine;
 }
 
+const spoken = new Map<string, Promise<boolean>>();
+/** Whether programs here know this language. One that is missing is made, which takes a third of a second, once. */
+function speaks(name: string): Promise<boolean> {
+  let known = spoken.get(name);
+  if (!known) {
+    known = (async () => {
+      const plain = (n: string) => n.toLowerCase().replace("utf-8", "utf8");
+      const has = async () => {
+        const r = await run(["locale", "-a"], { allowFail: true });
+        return Buffer.from(r.stdout)
+          .toString()
+          .split("\n")
+          .some((l) => plain(l) === plain(name));
+      };
+      if (/^(C|POSIX)(\.utf-?8)?$/i.test(name) || (await has())) return true;
+      const [, language] = name.match(/^([a-z]{2,3}(?:_[A-Z]{2})?)\.utf-?8$/i) ?? [];
+      if (!language || !(await isOurs())) return false;
+      await run(["localedef", "-i", language, "-f", "UTF-8", `${language}.UTF-8`], { allowFail: true });
+      return has();
+    })().catch(() => false);
+    spoken.set(name, known);
+  }
+  return known;
+}
+/** A run's environment, without the languages that can't be had here: a program would complain about each. */
+export async function languages(env: Record<string, string>): Promise<Record<string, string>> {
+  const all = await Promise.all(
+    Object.entries(env).map(async ([k, v]) =>
+      /^(LANG|LC_\w+)$/.test(k) && (!(await speaks(v)) || v === "C") ? [] : [[k, v]],
+    ),
+  );
+  return Object.fromEntries(all.flat());
+}
+
 /** For apt: it asks nothing, and restarts no services after an update, of which our runner would be one. */
 export const APT_ENV = { DEBIAN_FRONTEND: "noninteractive", NEEDRESTART_SUSPEND: "1", NEEDRESTART_MODE: "l" };
 const limit = () => AbortSignal.timeout(times().building);

@@ -181,3 +181,20 @@ test.concurrent("a setup script that never ends is stopped after a while, and th
   expect(r.code).toBe(125);
   expect(r.stderr).toMatch(/script was stopped after[\s\S]*waiting for a key/);
 }, 60_000);
+
+test.concurrent("the laptop's time zone and language, and C.UTF-8 for a language that can't be had", async () => {
+  const s = await cloudy(host, { saves: false });
+  const script = "date +%Z; echo $LANG; locale 2>&1 | grep -c 'Cannot set'; printf 'b\\nB\\na\\n' | sort | tr -d '\\n'";
+  const said = async (env: Record<string, string>, l = s.l) =>
+    (await l.heatpipe(s.dir, ["run", "--", "sh", "-c", script], { env: { LC_ALL: "", ...env } })).stdout.split("\n");
+  expect(await said({ TZ: "Asia/Kolkata", LANG: "en_US.UTF-8" })).toEqual(["IST", "en_US.UTF-8", "0", "abB"]);
+  expect(await said({ TZ: "UTC", LANG: "xx_YY.UTF-8" })).toEqual(["UTC", "C.UTF-8", "0", "Bab"]);
+  expect((await said({ TZ: "UTC", LANG: "C" }))[1]).toBe("C.UTF-8");
+  expect((await said({ TZ: "UTC", LANG: "de_DE.UTF-8" }, await own()))[1]).toBe("C.UTF-8"); // (no language is made on your own)
+}, 60_000);
+
+test.concurrent("ffmpeg is a tool with a version like the others", async () => {
+  const l = await own("", { "projects/film.toml": 'repo = "github.com/acme/film"\n[tools]\nffmpeg = "9.1.0"\n' });
+  const r = await l.heatpipe(await repo({ "a.txt": "a\n" }, "film"), ["run", "--", "ffmpeg"]);
+  expect([r.code, r.stdout]).toEqual([0, "ffmpeg 9.1.0\n"]);
+}, 30_000);

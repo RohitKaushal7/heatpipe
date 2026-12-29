@@ -24,10 +24,12 @@ import { digitalOcean } from "../laptop/digitalocean.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { installService } from "../laptop/service.ts";
+import { isOff, isSetUp } from "../laptop/stand-ins.ts";
 import { readToken, saveToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
-import { say, UsageError } from "./common.ts";
+import { say, tilde, UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
+import { offerHooks, switchOn } from "./route.ts";
 import { inFolder, parseRun } from "./run.ts";
 import { setUpWatcher } from "./watcher.ts";
 
@@ -40,7 +42,6 @@ const SCOPES = [
   "account, regions, sizes, actions, vpc      read",
 ];
 const TOKENS = "https://cloud.digitalocean.com/account/api/tokens/new";
-const tilde = (file: string) => file.replace(process.env.HOME ?? "\0", "~");
 const dollars = (n: number) => `$${n < 1 ? n.toFixed(2) : Number(n.toFixed(2))}`;
 const step = (n: number, what: string) => say(`\n${n}  ${what}`);
 const done = (what: string) => say(`   ✓ ${what}`);
@@ -67,6 +68,7 @@ export async function initCommand(args: string[]): Promise<number> {
   else if (isCloud(account)) await tokenFor(account.name, asker, piped);
   const p = await project(cwd, place, asker);
   if (isCloud(p.resolved.account)) await offerWatcher(p.resolved.account, asker);
+  await offerRouting(p.resolved, asker);
   asker.close();
   await install();
   return firstRun(cwd, p.resolved, p.proof);
@@ -277,6 +279,24 @@ async function project(cwd: string, place: Place, asker: Asker): Promise<{ resol
       line((e as Error).message);
     }
   }
+}
+
+/** Asked until somebody has said yes. After that only about shells and agents that don't have the hook. */
+async function offerRouting(p: Resolved, asker: Asker): Promise<void> {
+  const { route } = p.project;
+  const rules = [...(route?.commands ?? []), ...(route?.renders ?? [])];
+  if (rules.length === 0) return;
+  if ((await isSetUp()) && !(await isOff())) return switchOn(p); // (this project's rules are new)
+  line(`heatpipe can have these go to the machine by themselves: ${rules.join(", ")}.`);
+  line(
+    "Then pnpm test, or whatever it is, is enough, for you and for agents. HEATPIPE=off in front of one runs it here.",
+  );
+  if (!(await asker.yes("   Do that?"))) {
+    line("Not now. heatpipe route on does it later.");
+    return;
+  }
+  await switchOn(p);
+  await offerHooks(asker, say);
 }
 
 /** Asked once for each account; heatpipe watcher on does it later. */

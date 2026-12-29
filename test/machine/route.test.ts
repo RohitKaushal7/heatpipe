@@ -1,0 +1,272 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import path from "node:path";
+import { resolveProject } from "../../src/laptop/config.ts";
+import type { DropletHost } from "../cloud/fake.ts";
+import { sh as plain, tempDir, write } from "../fixtures.ts";
+import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
+import { dockerDroplets, UBUNTU_READY } from "./droplets.ts";
+
+// Commands as an agent types them, in a shell that has read heatpipe's hook. `bun heavy.ts` is the heavy one: it says where it
+// ran, and does what it is told.
+
+let host: DropletHost;
+beforeAll(async () => {
+  host = await dockerDroplets();
+}, 300_000);
+afterAll(async () => {
+  await closeCloudy();
+  await host?.removeAll();
+});
+const until = async (what: () => boolean | Promise<boolean>, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) if (await what()) return true;
+  return false;
+};
+const HEAVY = `import { $ } from "bun";
+console.log(process.env.USER === "hp" ? "there" : "here");
+if (process.env.SAY) console.log(process.env.SAY);
+const script = process.argv[2] ?? "";
+process.exit((await $\`sh -c \${script}\`.nothrow()).exitCode);
+`;
+async function start(o: Parameters<typeof cloudy>[1] & { route?: string; project?: string } = {}) {
+  const { route = "", project = "", ...rest } = o;
+  const s = await cloudy(host, { saves: false, times: { here: 300 }, ...rest });
+  const scratch = await tempDir();
+  const config = await Bun.file(path.join(s.l.configDir, "config.toml")).text();
+  await write(s.l.configDir, {
+    "config.toml": `${config}folders = ["${scratch}"]\n`,
+    "projects/app.toml": `repo = "github.com/acme/app"\n${project}\n[route]\ncommands = ["bun heavy.ts"]\n${route}\n`,
+  });
+  await write(s.dir, { "heavy.ts": HEAVY, ".gitignore": "out/\n" });
+  plain(s.dir, "git", "add", "-A");
+  plain(s.dir, "git", "commit", "-qm", "heavy");
+  expect((await s.l.heatpipe(s.dir, ["route", "on"])).code).toBe(0);
+  const { key } = await resolveProject(s.dir, s.l.configDir);
+  return { ...s, scratch, key };
+}
+type Place = Awaited<ReturnType<typeof start>>;
+/** A shell of an agent's: a new one for each call, with nothing to read. */
+function type(s: Cloudy, script: string, env: Record<string, string> = {}) {
+  const proc = Bun.spawn(["setsid", "--wait", "bash", "-c", `. '${s.l.state}/share/hook.sh'; ${script}`], {
+    ...{ cwd: s.dir, env: { ...s.l.env, ...env } as Record<string, string> },
+    ...{ stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+  });
+  const all = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { proc, end: async () => all.then(([out, err, code]) => ({ out, err, code })) };
+}
+const go = (s: Cloudy, script: string, env?: Record<string, string>) => type(s, script, env).end();
+/** As if commands like it had taken so long. */
+function took(s: Place, seconds: number) {
+  const row = { command: "bun heavy.ts", rule: "bun heavy.ts", because: "short", reason: "a test says so" };
+  for (let i = 0; i < 5; i++) {
+    const at = Date.now() - 3_600_000 + i;
+    s.l.db().ranHere({ ...row, project: s.key, key: `seed${i}`, at, endedAt: at + seconds * 1000, code: 0 });
+  }
+}
+/** As if a machine had been saved: the next one starts from that. */
+function pretendImage(s: Cloudy) {
+  const image = { name: UBUNTU_READY, region: "blr1", bytes: 1e9, minDisk: 25 };
+  s.fake.images.set(UBUNTU_READY, { ...image, id: 77, readyAt: 0 });
+  s.l.db().addImage({
+    ...{ ...image, account: "work", id: "77", state: "ready", madeAt: Date.now() },
+    ...{ holds: { bases: {}, setup: {} } },
+  });
+}
+const isUp = (s: Cloudy) => until(() => s.l.db().machines()[0]?.state === "up");
+/** A place whose machine is up and has been used. */
+async function warm(o?: Parameters<typeof start>[0]) {
+  const s = await start(o);
+  expect((await s.l.heatpipe(s.dir, ["run", "--", "true"])).code).toBe(0);
+  return s;
+}
+const last = (s: Cloudy) => s.l.db().lastRuns(1)[0]!;
+
+test.concurrent("a short command runs here while a machine starts, and the next one goes there", async () => {
+  const s = await start();
+  took(s, 3);
+  expect(await go(s, "bun heavy.ts 'exit 3'")).toEqual({ out: "here\n", err: "", code: 3 });
+  expect(last(s)).toMatchObject({ machine: "here", because: "short", rule: "bun heavy.ts", code: 3 });
+  expect(await isUp(s)).toBe(true);
+  expect(await go(s, "bun heavy.ts 'echo x > out.txt'")).toEqual({ out: "there\n", err: "", code: 0 });
+  expect(last(s)).toMatchObject({ because: "ready", reason: "a machine was ready", rule: "bun heavy.ts", code: 0 });
+  expect(await Bun.file(path.join(s.dir, "out.txt")).text()).toBe("x\n");
+  expect(s.names().length).toBe(1);
+}, 60_000);
+
+test.concurrent("one that nobody has timed waits for a machine from an image, and not for one that takes minutes", async () => {
+  const [quick, plain] = await Promise.all([start(), start()]);
+  pretendImage(quick);
+  const [a, b] = await Promise.all([go(quick, "bun heavy.ts"), go(plain, "bun heavy.ts")]);
+  expect(a).toEqual({ out: "there\n", err: "heatpipe: starting a machine, which takes about 40 s\n", code: 0 });
+  expect(b).toEqual({ out: "here\n", err: "heatpipe: no machine was ready in time, so this runs here\n", code: 0 });
+  expect(last(plain)).toMatchObject({ machine: "here", because: "late" });
+}, 60_000);
+
+test.concurrent("five at once with no machine up: each decides for itself, one machine is made, and none is forgotten", async () => {
+  const s = await start();
+  took(s, 3);
+  const all = await Promise.all([1, 2, 3, 4, 5].map((n) => go(s, `bun heavy.ts 'echo ${n}'`)));
+  expect(all.map((r) => r.out)).toEqual([1, 2, 3, 4, 5].map((n) => `here\n${n}\n`));
+  expect(
+    s.l
+      .db()
+      .lastRuns(20)
+      .filter((r) => r.because === "short" && r.command.includes("echo")).length,
+  ).toBe(5);
+  expect(await isUp(s)).toBe(true);
+  expect(s.fake.calls.filter((c) => c === "POST /v2/droplets").length).toBe(1);
+}, 60_000);
+
+test.concurrent("no machine can be had: it runs here with its own exit code, and says why", async () => {
+  const limit = await start({ more: "monthly_limit = 1\n" });
+  const m = { name: "heatpipe-aaaaaa", account: "work", tag: "t", id: "1", address: null, hostKey: "", size: "c-16" };
+  limit.l.db().addMachine({
+    ...{ ...m, price: 1000, region: "blr1", madeAt: Date.now() - 300_000, state: "maybe", heard: null },
+    ...{ savingAt: null, image: null, matchedAt: null, refused: null },
+  });
+  const a = await go(limit, "bun heavy.ts 'exit 4'");
+  expect(a).toEqual({ out: "here\n", err: expect.stringMatching(/limit.*, so this runs here\n$/), code: 4 });
+  expect(last(limit)).toMatchObject({ because: "no-machine", code: 4 });
+
+  const token = await start({ token: "" });
+  expect(await go(token, "bun heavy.ts 'exit 5'")).toMatchObject({ out: "here\n", code: 5 });
+  const cloud = await start();
+  cloud.fake.stop();
+  expect(await go(cloud, "bun heavy.ts 'exit 6'")).toMatchObject({ out: "here\n", code: 6 });
+}, 60_000);
+
+test.concurrent("a daemon that hangs, or is another version's with something to do, holds nothing up", async () => {
+  const s = await start({ env: { HEATPIPE_VERSION: "1" }, times: { here: 300, answer: 500 } });
+  took(s, 3);
+  await s.l.heatpipe(s.dir, ["status"]);
+  process.kill(s.l.daemon()!, "SIGSTOP");
+  const start_ = performance.now();
+  expect(await go(s, "bun heavy.ts")).toMatchObject({ out: "here\n", code: 0 });
+  expect(performance.now() - start_).toBeLessThan(5000);
+
+  const busy = await s.l.start(s.dir, "echo up; sleep 6");
+  await busy.until("up");
+  const other = await go(s, "bun heavy.ts", { HEATPIPE_VERSION: "2", HEATPIPE_SPEAKS: "99" });
+  expect(other).toMatchObject({ out: "here\n", code: 0 });
+  expect(busy.proc.exitCode).toBeNull();
+  await busy.end();
+}, 60_000);
+
+test.concurrent("Ctrl-C and an agent's time limit end it with nothing left behind, waiting or running, here or there", async () => {
+  const s = await start({ token: "" }); // (so that all of them run here)
+  const left = async (what: string) =>
+    !(await until(() => Bun.spawnSync(["pgrep", "-fx", what]).stdout.toString().trim() === "", 5000));
+  for (const [signal, code, n] of [
+    ["TERM", 143, "4191"],
+    ["INT", 130, "4192"],
+  ] as const) {
+    const r = type(s, `exec timeout -s ${signal} 2 bun heavy.ts 'sleep ${n}'`);
+    const { out } = await r.end();
+    expect([out, await left(`sleep ${n}`)]).toEqual(["here\n", false]);
+    expect(last(s)).toMatchObject({ code });
+  }
+  const up = await warm();
+  const there = type(up, "exec timeout -s TERM 3 bun heavy.ts 'sleep 4193'");
+  expect((await there.end()).out).toBe("there\n");
+  expect(
+    await until(async () => (await host.sh(up.names()[0]!, "pgrep -fxc 'sleep 4193' || true")) === "0", 8000),
+  ).toBe(true);
+  // While it waits: a machine that never comes.
+  const w = await start();
+  pretendImage(w);
+  w.fake.next.listAfter = 60_000;
+  const waiting = await go(w, "timeout -s INT 2 bun heavy.ts; echo $?");
+  expect(waiting.out).toBe("124\n"); // (timeout's own)
+  expect(await left("bun .*src/cli.ts caught bun heavy.ts")).toBe(false);
+}, 60_000);
+
+test.concurrent("variables: one that was set for it keeps it here, unless the project names it; others never leave the laptop", async () => {
+  const s = await warm({ project: 'env = ["SAY"]' });
+  const env = { SECRET_TOKEN: "s3cr3t-of-the-session" };
+  const other = await go(s, "FOO=1 bun heavy.ts", env);
+  expect(other).toEqual({ out: "here\n", err: expect.stringContaining("FOO is set for it"), code: 0 });
+  expect((await go(s, "FOO=1 bun heavy.ts", env)).err).toBe(""); // (said once a day)
+  expect((await go(s, "SAY=hello bun heavy.ts", env)).out).toBe("there\nhello\n");
+  const all = await go(s, "bun heavy.ts env", env);
+  expect(all.out).toStartWith("there\n");
+  expect(all.out).not.toContain("SECRET_TOKEN");
+  expect((await go(s, "export TOKEN=x; bun heavy.ts")).out).toBe("here\n");
+}, 60_000);
+
+test.concurrent("something to read keeps it here, also in a loop, and it gets all of it", async () => {
+  const s = await warm();
+  expect((await go(s, "echo typed | bun heavy.ts cat")).out).toBe("here\ntyped\n");
+  expect((await go(s, "printf '1\\n2\\n' | while read n; do bun heavy.ts </dev/null; echo $n; done")).out).toBe(
+    "there\n1\nthere\n2\n",
+  );
+}, 60_000);
+
+test.concurrent("files: an ignored one that it names goes along, so does an agent's folder, and what it makes comes back", async () => {
+  const s = await warm();
+  await write(s.dir, { "out/clip.txt": "clip\n", "out/secret.json": "no\n" });
+  await write(s.scratch, { "in.txt": "in\n", "beside.txt": "b\n" });
+  const run = (script: string, more = "") => go(s, `bun heavy.ts '${script}' ${more}`);
+  expect(await run("cat out/clip.txt; ls out", "out/clip.txt")).toMatchObject({
+    out: "there\nclip\nclip.txt\n",
+    code: 0,
+  });
+  const { scratch } = s;
+  const r = await run(`cat ${scratch}/in.txt; ls ${scratch}; echo made > ${scratch}/new.txt`, `${scratch}/in.txt`);
+  expect(r).toMatchObject({ out: "there\nin\nbeside.txt\nin.txt\n", code: 0 });
+  expect(await Bun.file(path.join(scratch, "new.txt")).text()).toBe("made\n");
+  const back = await run("mkdir -p out; echo o > out/report.txt; echo l > out/log.txt; rm heavy.ts", "out/report.txt");
+  expect(await Bun.file(path.join(s.dir, "out/report.txt")).text()).toBe("o\n");
+  expect(await Bun.file(path.join(s.dir, "out/log.txt")).exists()).toBe(false);
+  expect(back.err).toContain("it deleted on the machine, but not here: heavy.ts");
+  const far = await run("true", path.join(await tempDir({ "x.txt": "x" }), "x.txt"));
+  expect(far).toMatchObject({ out: "here\n", err: expect.stringContaining("outside the project") });
+}, 60_000);
+
+test.concurrent("too much to send, and ignored files that a command could miss, are both said", async () => {
+  const s = await warm({ route: "max_send = 0.1" });
+  await write(s.dir, {
+    "out/big.bin": Buffer.from(crypto.getRandomValues(new Uint8Array(200_000))).toString("base64"),
+  });
+  const big = await go(s, "bun heavy.ts true out/big.bin");
+  expect(big).toMatchObject({
+    out: "here\n",
+    err: expect.stringMatching(/most of it out\/big.bin, and max_send is 0.1 MB/),
+  });
+  const small = await go(s, "bun heavy.ts true");
+  expect(small).toMatchObject({
+    out: "there\n",
+    err: expect.stringContaining("git ignores out/, so commands on the machine"),
+  });
+  expect((await go(s, "bun heavy.ts true")).err).toBe("");
+}, 60_000);
+
+test.concurrent("a command that fails there says that it was there, and how to run it here", async () => {
+  const s = await warm();
+  expect(await go(s, "bun heavy.ts 'echo no >&2; exit 9'")).toEqual({
+    ...{ out: "there\n", code: 9 },
+    err: "no\nheatpipe: this ran on the machine. HEATPIPE=off in front of it runs it here.\n",
+  });
+  expect((await go(s, "HEATPIPE=off bun heavy.ts 'exit 9'")).out).toBe("here\n");
+}, 60_000);
+
+test.concurrent("heatpipe why says where a command would run and because of what, and runs nothing", async () => {
+  const s = await start();
+  const why = async (...argv: string[]) => {
+    const line = `'${process.execPath}' '${path.resolve(import.meta.dir, "../../src/cli.ts")}' why -- ${argv.join(" ")}`;
+    return (await go(s, line)).out;
+  };
+  expect(await why("bun", "heavy.ts")).toMatch(
+    /^on the machine, if one is ready within 75 s, else here: none is up, and it was never run/,
+  );
+  took(s, 3);
+  expect(await why("bun", "heavy.ts")).toMatch(
+    /^here, while a machine starts: none is up, and commands like it take about 3 s\nrule: bun heavy.ts, in .*app.toml\n$/,
+  );
+  expect(await why("bun", "other.ts")).toContain("here: none of app's rules is about it");
+  expect(await why("bun", "heavy.ts", "/etc/hosts")).toContain("here: /etc/hosts lies outside the project");
+  expect([s.names(), s.l.daemon()]).toEqual([[], null]);
+  await s.l.heatpipe(s.dir, ["run", "--", "true"]);
+  expect(await why("bun", "heavy.ts")).toContain("on the machine: one is up");
+  await s.l.heatpipe(s.dir, ["route", "off"]);
+  expect(await why("bun", "heavy.ts")).toContain("routing is switched off");
+  expect((await go(s, "bun heavy.ts")).out).toBe("here\n");
+}, 60_000);

@@ -7,7 +7,7 @@ RUN mkdir -p /var/cache/heatpipe && cd /var/cache/heatpipe && \
   curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip && \
   curl -fsSLO https://github.com/jdx/mise/releases/download/v2026.12.15/mise-v2026.12.15-linux-x64.tar.xz && \
   mkdir -p /etc/heatpipe-test && unzip -qj bun-linux-x64.zip '*/bun' -d /etc/heatpipe-test
-RUN apt-get update -q && apt-get install -yq --no-install-recommends libatomic1
+RUN apt-get update -q && apt-get install -yq --no-install-recommends libatomic1 locales tzdata zsh
 RUN systemctl enable ssh && systemctl mask systemd-resolved systemd-networkd getty.target console-getty.service && rm -f /etc/ssh/ssh_host_*
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

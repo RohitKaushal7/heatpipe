@@ -186,3 +186,47 @@ test("asking this laptop for its versions runs nothing that lies in the project"
   }
   expect(await Bun.file(path.join(root, "evil-ran")).exists()).toBe(false);
 });
+
+/** The commands that would go to the machine by themselves. */
+async function heavy(files: Record<string, string>, has = HERE) {
+  const root = await tempRepo(files);
+  const d = await detect(root, has);
+  sh(root, "git", "remote", "add", "origin", "git@github.com:acme/shop.git");
+  const configDir = await tempDir({ "config.toml": '[accounts.a]\nhost = "h"\nowners = ["acme"]\n' });
+  await write(configDir, { "projects/shop.toml": `repo = "github.com/acme/shop"\n${d.toml}` });
+  const { project } = await resolveProject(root, configDir);
+  return { commands: project.route?.commands, renders: project.route?.renders, ffmpeg: project.tools?.versions.ffmpeg };
+}
+
+test("what is proposed as heavy: tests and type checks, never what watches or builds", async () => {
+  const scripts = { dev: "vite", build: "vite build", test: "vitest run", typecheck: "tsc -b", lint: "biome check" };
+  const devDependencies = { typescript: "5", vitest: "3" };
+  const pnpm = { "pnpm-lock.yaml": "x\n", "tsconfig.json": "{}" };
+  expect((await heavy({ ...pnpm, "package.json": json({ scripts, devDependencies }) })).commands).toEqual([
+    ...["pnpm test", "pnpm typecheck", "tsc", "vitest"],
+  ]);
+  const watching = json({ scripts: { test: "vitest --watch", dev: "vite" } });
+  expect((await heavy({ ...pnpm, "package.json": watching })).commands).toBeUndefined();
+  expect(
+    (await heavy({ "package-lock.json": "{}", "package.json": json({ scripts: { test: "node --test" } }) })).commands,
+  ).toEqual(["npm test", "node --test"]);
+  expect((await heavy({ "bun.lock": "x", "package.json": "{}", "a.test.ts": "" })).commands).toEqual(["bun test"]);
+  expect((await heavy({ "Cargo.toml": "[package]\n" })).commands).toEqual([
+    "cargo test",
+    "cargo clippy",
+    "cargo check",
+  ]);
+  expect((await heavy({ "go.mod": "module x\n" })).commands).toEqual(["go test", "go vet"]);
+  expect((await heavy({ "uv.lock": 'name = "pytest"\nname = "mypy"\n' })).commands).toEqual([
+    ...["pytest", "uv run pytest", "python -m pytest", "mypy", "uv run mypy"],
+  ]);
+  expect((await heavy({ "a.txt": "" })).commands).toBeUndefined();
+});
+
+test("a project that renders films gets the laptop's ffmpeg with it", async () => {
+  const remotion = { "package-lock.json": "{}", "package.json": json({ dependencies: { "@remotion/cli": "5" } }) };
+  expect(await heavy(remotion, { ...HERE, ffmpeg: "9.1" })).toEqual({
+    ...{ commands: [], renders: ["remotion render", "ffmpeg"], ffmpeg: "9.1" },
+  });
+  expect((await heavy(remotion)).renders).toBeUndefined(); // (without one here, there is nothing to go by)
+});

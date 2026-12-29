@@ -6,6 +6,7 @@ import { FAILED, say, UsageError } from "./commands/common.ts";
 import { downCommand } from "./commands/down.ts";
 import { imageCommand } from "./commands/image.ts";
 import { initCommand } from "./commands/init.ts";
+import { caughtCommand, routeCommand, whyCommand } from "./commands/route.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
@@ -32,6 +33,12 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       a terminal on the machine, in an exact copy of the folder you're in. It closes after ten quiet minutes
   heatpipe shell --run RUN
       the same in the folder that a failed run with --keep left
+
+  heatpipe route on|off
+      have the commands that a project calls heavy go to the machine by themselves, or no longer. HEATPIPE=off in front of
+      one runs it here
+  heatpipe why -- <command...>
+      where that command would run, and because of what
 
   heatpipe status [--json]
       the machine, what runs on it, what this month has cost, and anything that needs you
@@ -64,6 +71,9 @@ async function main(args: string[]): Promise<number> {
   if (first === "init") return initCommand(args.slice(1));
   if (first === "allow") return allowCommand(args.slice(1));
   if (first === "watcher") return watcherCommand(args.slice(1));
+  if (first === "route") return routeCommand(args.slice(1));
+  if (first === "why") return whyCommand(args.slice(1));
+  if (first === "caught") return caughtCommand(args.slice(1)); // (the stand-ins call it)
   if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);
