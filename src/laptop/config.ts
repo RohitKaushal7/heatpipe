@@ -110,6 +110,14 @@ function reader(t: Table, where: string, known: string[]) {
   };
 }
 
+/** What isn't about an account. `keepOutput`: the end of what a run prints is kept on the laptop for a week. */
+export async function readSettings(configDir: string): Promise<{ keepOutput: boolean }> {
+  const file = path.join(configDir, "config.toml");
+  const { keep_output = true } = (await readToml(file)) ?? {};
+  if (typeof keep_output !== "boolean") throw new Error(`${file}: keep_output should be true or false`);
+  return { keepOutput: keep_output };
+}
+
 export async function readAccounts(configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");
   const accounts = ((await readToml(file))?.accounts ?? {}) as Record<string, Table>;

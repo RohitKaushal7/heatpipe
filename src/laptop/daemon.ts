@@ -4,7 +4,15 @@ import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
 import { CloudRefused } from "./cloud.ts";
-import { type CloudAccount, type HandAccount, isCloud, type Resolved, readAccounts, resolveProject } from "./config.ts";
+import {
+  type CloudAccount,
+  type HandAccount,
+  isCloud,
+  type Resolved,
+  readAccounts,
+  readSettings,
+  resolveProject,
+} from "./config.ts";
 import { type Contact, contact, StoppedError } from "./contact.ts";
 import { openDb, type RunRow } from "./db.ts";
 import { digitalOcean } from "./digitalocean.ts";
@@ -12,6 +20,7 @@ import { type Keeper, makeKeeper } from "./keeper.ts";
 import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts";
+import { sweepOutput } from "./output.ts";
 import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
@@ -643,6 +652,14 @@ export async function runDaemon(): Promise<void> {
       if (use.load && newest !== (last?.newest ?? -1)) db.addMinutes(name, use.load, Date.now());
     }
   }
+  /** The check does it too, but there is none where there is no systemd. */
+  let sweptAt = Number.NEGATIVE_INFINITY;
+  async function sweep(): Promise<void> {
+    if (performance.now() - sweptAt < 3_600_000) return;
+    sweptAt = performance.now();
+    const { keepOutput: keep } = await readSettings(configDir()).catch(() => ({ keepOutput: true }));
+    await sweepOutput({ stateRoot: stateRoot(), now: Date.now(), keep });
+  }
   let freshenedAt = 0;
   const clock = setInterval(() => {
     if (performance.now() - freshenedAt > Math.min(times().quiet, 15_000)) {
@@ -651,6 +668,7 @@ export async function runDaemon(): Promise<void> {
     }
     void reap().catch(console.error);
     void noteMinutes().catch(console.error);
+    void sweep().catch(console.error);
     void askWatchers().catch(console.error);
     if (!tending) {
       tending = true;

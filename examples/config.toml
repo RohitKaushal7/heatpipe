@@ -1,5 +1,8 @@
 # ~/.config/heatpipe/config.toml: where commands run, and whose work may go there. heatpipe init writes the first account.
 
+# The last 200 lines each command printed are kept on the laptop for a week, for heatpipe status. false: none are.
+keep_output = true
+
 [accounts.work]
 cloud = "digitalocean"
 owners = ["acme"]              # GitHub owners whose repos run there

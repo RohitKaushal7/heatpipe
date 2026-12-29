@@ -1,7 +1,14 @@
 import { beforeAll, expect, test } from "bun:test";
 import { symlink } from "node:fs/promises";
 import path from "node:path";
-import { allowedOn, NoAccountError, type Resolved, readAccounts, resolveProject } from "../src/laptop/config.ts";
+import {
+  allowedOn,
+  NoAccountError,
+  type Resolved,
+  readAccounts,
+  readSettings,
+  resolveProject,
+} from "../src/laptop/config.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 let configDir: string;
@@ -321,4 +328,13 @@ test("a project is the same from a subfolder and through a link", async () => {
 
 test("a repo's own file can say what is heavy, but not have ignored files sent", async () => {
   await expect(routeOf("", { carried: '[route]\nneeds = [".env"]\n' })).rejects.toThrow("needs, which has files sent");
+});
+
+test("whether output is kept: yes, unless it says no, and anything else is refused with its name", async () => {
+  const settings = async (toml?: string) =>
+    readSettings(await tempDir(toml === undefined ? {} : { "config.toml": toml }));
+  expect(await settings()).toEqual({ keepOutput: true });
+  expect(await settings('[accounts.a]\nhost = "x"\n')).toEqual({ keepOutput: true });
+  expect(await settings("keep_output = false\n[accounts.a]\nhost = 'x'\n")).toEqual({ keepOutput: false });
+  expect(settings('keep_output = "no"\n')).rejects.toThrow(/config\.toml: keep_output should be true or false/);
 });

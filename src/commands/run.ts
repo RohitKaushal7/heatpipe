@@ -2,8 +2,9 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
-import { allowedOn, isCloud, resolveProject } from "../laptop/config.ts";
+import { allowedOn, isCloud, readSettings, resolveProject } from "../laptop/config.ts";
 import { RunnerError } from "../laptop/link.ts";
+import { keepOutput, sweepOutput } from "../laptop/output.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
@@ -104,7 +105,8 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   const cwd = process.cwd();
   const leave = () => process.exit(130); // (until there is a run that a Ctrl-C could be for)
   process.on("SIGINT", leave);
-  const p = await resolveProject(cwd, configDir());
+  const [p, settings] = await Promise.all([resolveProject(cwd, configDir()), readSettings(configDir())]);
+  if (!settings.keepOutput) await sweepOutput({ stateRoot: stateRoot(), now: began, keep: false });
   const withs = await Promise.all(
     o.with.map(async (w) => {
       const dir = await realpath(path.resolve(cwd, w)).catch(() => raise(`--with ${w}: there is no such folder`));
@@ -160,6 +162,8 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     snapshots.flatMap((s) => s.leftOut),
   );
 
+  let kept: ReturnType<typeof keepOutput> | null = null;
+  let started = false;
   try {
     await opening;
     const spec = p.project.base;
@@ -178,12 +182,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
       asShell ? "The shell is still there. Ctrl-C ends it." : "The command goes on there, and this waits for it.",
     );
     const stop = async (code: number) => {
-      await back.drop();
+      await Promise.all([back.drop(), kept?.end()]);
       process.exit(code);
     };
     // Not before the machine is there: until then Ctrl-C is to end this in the usual way.
     const terminal = asShell ? takeTerminal() : null;
-    let started = false;
     const job = runOn(
       { ...machine, first: () => (first++ === 0 ? opening : machine.first()) },
       {
@@ -202,7 +205,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         keep: o.keep,
       },
       {
-        out: (n, bytes) => write(streams[n - 1]!, rewrite[n - 1]?.push(bytes) ?? bytes),
+        out(n, bytes) {
+          const text = rewrite[n - 1]?.push(bytes) ?? bytes;
+          kept?.push(text);
+          return write(streams[n - 1]!, text);
+        },
         log: (line) => say(`heatpipe: ${line}`),
         async file(f) {
           returning = true;
@@ -224,6 +231,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         back: link.back,
       },
     );
+    if (settings.keepOutput && !asShell) kept = keepOutput(job.id, { stateRoot: stateRoot() });
     terminal?.onResize(job.resize);
     // The first Ctrl-C is the command's, to end in its own way. When it has ended and only results are on their way, or when it
     // is asked again and again, heatpipe stops itself, which takes whatever still runs with it.
@@ -252,8 +260,10 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         return back.drop();
       });
     const code = end?.code ?? FAILED;
+    const rest = rewrite.map((r) => r?.end() ?? new Uint8Array());
+    for (const text of rest) kept?.push(text);
     await machine.ended(job.id, code, end ?? undefined);
-    for (const [i, r] of rewrite.entries()) await write(streams[i]!, r?.end() ?? new Uint8Array());
+    for (const [i, text] of rest.entries()) await write(streams[i]!, text);
     for (const n of back.notes) say(`heatpipe: ${n}`);
     if (o.timing && end) {
       const { pack, wait, apply, verify, command } = end.ms;
@@ -276,6 +286,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     throw e;
   } finally {
     process.off("SIGINT", leave);
+    if (started) await kept?.end();
     machine.close();
   }
 }

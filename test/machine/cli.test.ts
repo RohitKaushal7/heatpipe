@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { readOutput } from "../../src/laptop/output.ts";
 import { sh, tempDir, write } from "../fixtures.ts";
 import { byHand, closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
 import { type Machine, startMachine } from "./machine.ts";
@@ -341,3 +342,24 @@ test("when it stays away for longer than the machine waits, the command ends wit
     "The machine was given up an hour after your laptop left, and the result with it. Run it again.",
   );
 });
+
+test("what a command printed can be read afterwards, and while it runs, by the laptop's own paths", async () => {
+  const dir = await repo({ "a.txt": "a\n" });
+  const r = await l.start(dir, "pwd; echo oh no >&2; sleep 2.5; echo done");
+  await r.until("oh no", "err");
+  const { id } = l
+    .db()
+    .openRuns()
+    .find((x) => x.command.includes("oh no"))!;
+  const kept = () => readOutput(id, { stateRoot: l.state });
+  for (let i = 0; i < 40 && (await kept()) === null; i++) await Bun.sleep(50);
+  expect((await kept())!.toSorted()).toEqual([dir, "oh no"].toSorted());
+  expect((await r.end()).code).toBe(0);
+  expect((await kept())!.at(-1)).toBe("done");
+  // Not when it isn't wanted, and then what was kept goes as well.
+  const config = await Bun.file(path.join(l.configDir, "config.toml")).text();
+  await write(l.configDir, { "config.toml": `keep_output = false\n${config}` });
+  expect((await heatpipe(dir, ["run", "--", "echo", "private"])).stdout).toBe("private\n");
+  expect(await readdir(path.join(l.state, "output"))).toEqual([]);
+  await write(l.configDir, { "config.toml": config });
+}, 30_000);

@@ -1,10 +1,11 @@
 import path from "node:path";
 import { type Asked, check } from "../laptop/check.ts";
-import { type Account, isCloud, readAccounts } from "../laptop/config.ts";
+import { type Account, isCloud, readAccounts, readSettings } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { digitalOcean } from "../laptop/digitalocean.ts";
 import { openLink } from "../laptop/link.ts";
 import { ownKey } from "../laptop/make.ts";
+import { sweepOutput } from "../laptop/output.ts";
 import { configDir, socketDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
 import type { MachineEntry } from "../laptop/rules.ts";
@@ -16,6 +17,8 @@ import { realClock, times } from "../shared/times.ts";
 /** `heatpipe check`, which a timer runs every 15 minutes. */
 export async function checkCommand(): Promise<number> {
   const db = openDb(stateRoot());
+  const { keepOutput } = await readSettings(configDir()).catch(() => ({ keepOutput: true }));
+  await sweepOutput({ stateRoot: stateRoot(), now: Date.now(), keep: keepOutput });
   if (db.machines().length === 0) return 0;
   // A mistake in the configuration is for a command to tell: the machines have to go all the same.
   const accounts = (await readAccounts(configDir()).catch((): Account[] => [])).filter(isCloud);
