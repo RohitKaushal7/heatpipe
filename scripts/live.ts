@@ -7,9 +7,9 @@
 // "Gone" means here: every process of heatpipe's on this laptop is ended and the check's timer stopped, until the machine is deleted.
 // bench/start.ts and bench/edit-loop.ts measure the everyday case.
 import { parseArgs } from "node:util";
+import { openCloud } from "../src/laptop/clouds.ts";
 import { isCloud, resolveProject } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
-import { digitalOcean } from "../src/laptop/digitalocean.ts";
 import { configDir, laptopId, stateRoot } from "../src/laptop/places.ts";
 import { whereIs } from "../src/laptop/process.ts";
 import { readToken } from "../src/laptop/token.ts";
@@ -22,7 +22,7 @@ const [what, how] = positionals;
 const { account } = await resolveProject(process.cwd(), configDir());
 if (!isCloud(account)) throw new Error("this project's account isn't a cloud");
 const db = openDb(stateRoot());
-const cloud = digitalOcean((await readToken(account.name))!);
+const cloud = openCloud(account, (await readToken(account.name))!);
 const tag = `heatpipe-${await laptopId()}`;
 const heatpipe = (...args: string[]) =>
   Bun.spawn(["heatpipe", ...args], { stdin: "ignore", stdout: "pipe", stderr: "inherit" });

@@ -1,24 +1,22 @@
 import { lookup } from "node:dns/promises";
 import type { Size } from "./cloud.ts";
 
-/** The sizes offered: CPUs of one's own, which a test suite needs all the time. */
-const OFFERED = ["c-4", "c-8", "c-16", "c-32"];
 export const offered = (sizes: Size[], region: string): Size[] =>
-  sizes.filter((s) => OFFERED.includes(s.slug) && s.regions.includes(region)).sort((a, b) => a.cpus - b.cpus);
+  sizes.filter((s) => s.isOffered && s.regions.includes(region)).sort((a, b) => a.cpus - b.cpus);
 
 /** 16 CPUs, or the most there is below that. */
 export function suggestSize(sizes: Size[], region: string): Size {
   const all = sizes.filter((s) => s.regions.includes(region) && s.cpus <= 16);
   const best = offered(sizes, region).filter((s) => s.cpus <= 16);
   const found = best.at(-1) ?? all.sort((a, b) => a.cpus - b.cpus || b.price - a.price).at(-1);
-  if (!found) throw new Error(`DigitalOcean offers this account no machine in ${region}.`);
+  if (!found) throw new Error(`This account can have no machine in ${region}.`);
   return found;
 }
 
-/** How long it takes to reach a region, by the one server of the cloud's that is there. Null if there is none, or it is silent. */
-async function distance(region: string): Promise<number | null> {
+/** How long it takes to reach a server, in ms. Null if there is none, or it is silent. */
+export async function distance(host: string): Promise<number | null> {
   try {
-    const { address } = await lookup(`${region}.digitaloceanspaces.com`); // (looking up the name isn't distance)
+    const { address } = await lookup(host); // (looking up the name isn't distance)
     let best: number | null = null;
     for (let i = 0; i < 2; i++) {
       const start = performance.now();
@@ -45,7 +43,7 @@ async function distance(region: string): Promise<number | null> {
 export async function nearest(
   regions: { slug: string; name: string }[],
   sells: (region: string) => boolean,
-  measure: (region: string) => Promise<number | null> = distance,
+  measure: (region: string) => Promise<number | null>,
 ): Promise<{ slug: string; name: string; ms: number | null }[]> {
   const all = await Promise.all(
     regions.filter((r) => sells(r.slug)).map(async (r) => ({ ...r, ms: await measure(r.slug) })),

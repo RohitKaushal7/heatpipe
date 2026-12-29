@@ -32,7 +32,9 @@ test("the account, sizes with prices, and regions that are open", async () => {
     disk: 200,
     price: 0.5,
     regions: ["blr1", "fra1"],
+    isOffered: true,
   });
+  expect((await cloud.sizes()).find((s) => s.slug === "s-1vcpu-1gb")!.isOffered).toBe(false);
   expect((await cloud.regions()).map((r) => r.slug)).toEqual(["blr1", "fra1"]);
 });
 

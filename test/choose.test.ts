@@ -3,7 +3,7 @@ import { nearest, offered, suggestSize } from "../src/laptop/choose.ts";
 import type { Size } from "../src/laptop/cloud.ts";
 
 const size = (slug: string, cpus: number, price: number, regions = ["blr1"]): Size => ({
-  ...{ slug, cpus, price, regions, memory: cpus * 2048, disk: 100 },
+  ...{ slug, cpus, price, regions, memory: cpus * 2048, disk: 100, isOffered: slug.startsWith("c-") },
 });
 const ALL = [
   size("c-32", 32, 1),

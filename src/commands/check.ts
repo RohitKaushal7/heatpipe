@@ -1,8 +1,8 @@
 import path from "node:path";
 import { type Asked, check } from "../laptop/check.ts";
+import { openCloud } from "../laptop/clouds.ts";
 import { type Account, isCloud, readAccounts, readSettings } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
-import { digitalOcean } from "../laptop/digitalocean.ts";
 import { openLink } from "../laptop/link.ts";
 import { ownKey } from "../laptop/make.ts";
 import { sweepOutput } from "../laptop/output.ts";
@@ -31,8 +31,8 @@ export async function checkCommand(): Promise<number> {
     },
     async cloudFor(name) {
       const token = await readToken(name);
-      const idle = ((accounts.find((a) => a.name === name) ?? db.account(name))?.idleMinutes ?? 10) * times().minute;
-      return token ? { cloud: digitalOcean(token), idle } : null;
+      const a = accounts.find((x) => x.name === name) ?? db.account(name);
+      return token ? { cloud: openCloud(a, token), idle: (a?.idleMinutes ?? 10) * times().minute } : null;
     },
   });
   for (const line of said) process.stdout.write(`heatpipe: ${line}\n`);

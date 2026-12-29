@@ -1,14 +1,16 @@
 import path from "node:path";
+import { TITLES } from "../laptop/cloud.ts";
+import { openCloud } from "../laptop/clouds.ts";
 import {
   addAllowed,
   allowedFile,
+  type CloudAccount,
   isCloud,
   NoAccountError,
   placeOf,
   readAccounts,
   resolveProject,
 } from "../laptop/config.ts";
-import { digitalOcean } from "../laptop/digitalocean.ts";
 import { configDir } from "../laptop/places.ts";
 import { openAsker } from "../laptop/prompt.ts";
 import { readToken } from "../laptop/token.ts";
@@ -43,16 +45,8 @@ export async function allowCommand(args: string[]): Promise<number> {
     throw new Error(
       `Only a person can allow ${what} to run in "${account.name}": what runs there can be read by others. Ask them to run heatpipe allow${name ? ` ${name}` : ""} in a terminal, in this folder.`,
     );
-  const token = isCloud(account) ? await readToken(account.name) : null;
-  const team =
-    token &&
-    (
-      await digitalOcean(token)
-        .account()
-        .catch(() => null)
-    )?.team;
   const who = isCloud(account)
-    ? `Everyone who may open ${team ? `the DigitalOcean team "${team}"` : "that DigitalOcean account"}`
+    ? `Everyone who may open ${await cloudOf(account)}`
     : `Everyone who can log in to ${account.host}`;
   say(`${what} will run on the machine of the account "${account.name}"${its ? ", and nowhere else" : ""}.`);
   say(`${who} can then read it there: its files, uncommitted ones too, and what it prints.`);
@@ -66,4 +60,14 @@ export async function allowCommand(args: string[]): Promise<number> {
   await addAllowed(configDir(), { ...one, account: account.name });
   say(`heatpipe: allowed. To take it back, remove its line from ${allowedFile(configDir())}`);
   return 0;
+}
+
+/** What to call the account at the cloud: its team, if that can be asked. */
+async function cloudOf(account: CloudAccount): Promise<string> {
+  const token = await readToken(account.name);
+  if (!token) return `that ${TITLES[account.cloud]} account`;
+  const team = await openCloud(account, token)
+    .account()
+    .catch(() => null);
+  return team ? `the ${TITLES[account.cloud]} team "${team.team}"` : `that ${TITLES[account.cloud]} account`;
 }

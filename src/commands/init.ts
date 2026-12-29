@@ -13,7 +13,7 @@ import {
   recordOf,
   useBox,
 } from "../laptop/box.ts";
-import { nearest, offered, suggestSize } from "../laptop/choose.ts";
+import { distance, nearest, offered, suggestSize } from "../laptop/choose.ts";
 import { type Cloud, CloudRefused, type Size } from "../laptop/cloud.ts";
 import {
   type Account,
@@ -272,9 +272,9 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
     ? sells
     : (region: string) => sizes.some((s) => s.regions.includes(region));
   // (another API than the cloud's own, as in tests, has its machines nowhere)
-  const measure = process.env.HEATPIPE_DO_API ? async () => null : undefined;
+  const measure = async (r: string) => (process.env.HEATPIPE_DO_API ? null : distance(cloud.near(r)));
   const [region] = await nearest(regions, some, measure);
-  if (!region) throw new Error("DigitalOcean offers this account no machine anywhere.");
+  if (!region) throw new Error(`${cloud.title} offers this account no machine anywhere.`);
   line(`Region   ${region.name}${region.ms === null ? "" : `, ${Math.round(region.ms)} ms away (the closest)`}`);
   const size = await chooseSize(sizes, region.slug, asker);
   const limit = await number(asker, "   Limit    Dollars a month, then no new machine is made:", 50, 1, 1_000_000);

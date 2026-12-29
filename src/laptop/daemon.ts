@@ -7,6 +7,7 @@ import type { Glance } from "../status/glance.ts";
 import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
 import { BoxError, isCurrent, isThere, targetOf, useBox } from "./box.ts";
 import { CloudRefused } from "./cloud.ts";
+import { openCloud } from "./clouds.ts";
 import {
   type Account,
   type CloudAccount,
@@ -19,7 +20,6 @@ import {
 } from "./config.ts";
 import { type Contact, contact, StoppedError } from "./contact.ts";
 import { openDb, type RunRow } from "./db.ts";
-import { digitalOcean } from "./digitalocean.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
 import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
@@ -113,7 +113,7 @@ export async function runDaemon(): Promise<void> {
     const token = asked ? await readToken(account.name) : null;
     if (token && token !== kept.token) {
       kept.token = token;
-      kept.keeper.renew(account, digitalOcean(token));
+      kept.keeper.renew(account, openCloud(account, token));
     }
     return kept.keeper;
   }
@@ -124,7 +124,7 @@ export async function runDaemon(): Promise<void> {
     const [key, id] = await Promise.all([ownKey(stateRoot()), laptopId()]);
     db.keepAccount(account);
     const keeper = makeKeeper(account, {
-      ...{ cloud: digitalOcean(token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
+      ...{ cloud: openCloud(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
       keys: async (cloud) => [await cloud.addKey("heatpipe", key.public)],
       reach: (e, giveUp, about) => reach(e, key.file, giveUp, about),
     });

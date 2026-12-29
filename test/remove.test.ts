@@ -157,6 +157,21 @@ for (const [what, spoil] of spoiled)
     expect(s.db.machine(e.name)).not.toBeNull();
   });
 
+test("one that the cloud says is going is left alone, and forgotten as soon as it is gone", async () => {
+  const s = await start();
+  const e = await s.make();
+  const going = {
+    ...s.d,
+    cloud: { ...s.d.cloud, get: async (id: string) => ({ ...(await s.d.cloud.get(id))!, status: "going" as const }) },
+  };
+  expect(await lookAt(e, going)).toBe("fading");
+  expect(await removeMachine(e.name, going, { why: "idle" })).toBe("asked");
+  expect(s.deletes()).toEqual([]);
+  s.fake.machines.clear();
+  expect(await removeMachine(e.name, s.d, { why: "idle" })).toBe("gone");
+  expect(s.db.machines()).toEqual([]);
+});
+
 test("an answer about another machine than the one asked for counts as no match", async () => {
   const s = await start();
   const e = await s.make();

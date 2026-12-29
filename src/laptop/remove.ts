@@ -12,8 +12,8 @@ const RECENT = 60_000;
 const matches = (e: MachineEntry, m: CloudMachine) =>
   m.name === e.name && m.tags.includes(e.tag) && (e.id === null || m.id === e.id);
 
-/** fading: the cloud shows it with no tags at all. That is how DigitalOcean shows a machine that it is just deleting, for about 8
- * seconds. It isn't a match, so nothing is done to it. */
+/** fading: it is just being deleted. Oracle says so; DigitalOcean shows such a machine with no tags at all, for about 8 seconds. That
+ * isn't a match, so nothing is done to it. */
 export type Look = Seen["cloud"] | "mismatch" | "fading";
 /** Asks the cloud about a machine and notes what it says. An entry without an id is looked for by its name and tag. */
 export async function lookAt(e: MachineEntry, d: Tools): Promise<Look> {
@@ -33,6 +33,10 @@ export async function lookAt(e: MachineEntry, d: Tools): Promise<Look> {
     d.db.changeMachine(e.name, { matchedAt: null, bareAt });
     // (longer than that, and somebody has taken the tags away)
     return bareAt !== null && Math.abs(now - bareAt) < times().unanswered ? "fading" : "mismatch";
+  }
+  if (m.status === "going") {
+    d.db.changeMachine(e.name, { id: m.id, matchedAt: null, bareAt: e.bareAt ?? d.clock.now() });
+    return "fading";
   }
   d.db.changeMachine(e.name, { id: m.id, address: m.address, matchedAt: d.clock.now(), bareAt: null });
   return m.status === "off" || m.status === "archive" ? "off" : "on";

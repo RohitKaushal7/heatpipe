@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { BaseSpec, ToolVersions } from "../shared/protocol.ts";
+import type { CloudName } from "./cloud.ts";
 import { HERE_UNDER } from "./decide.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { isVersion, TOOLS } from "./versions.ts";
@@ -20,7 +21,7 @@ export type HandAccount = Allowed & {
 };
 /** A cloud account in which heatpipe makes machines and deletes them. */
 export type CloudAccount = Allowed & {
-  cloud: "digitalocean";
+  cloud: CloudName;
   region: string;
   size: string;
   /** Dollars. */

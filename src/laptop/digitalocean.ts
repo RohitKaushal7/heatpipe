@@ -1,8 +1,10 @@
-import { type Cloud, type CloudMachine, CloudRefused, CloudUnreachable } from "./cloud.ts";
+import { type Cloud, type CloudMachine, CloudRefused, CloudUnreachable, TITLES } from "./cloud.ts";
 
 const API = "https://api.digitalocean.com";
 const TRIES = 4;
 const TIMEOUT = 15_000;
+/** The sizes with CPUs of their own. */
+const OFFERED = ["c-4", "c-8", "c-16", "c-32"];
 
 type Json = Record<string, unknown>;
 type Droplet = {
@@ -113,6 +115,11 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
   ];
 
   return {
+    title: TITLES.digitalocean,
+    seesOff: true,
+    near: (region) => `${region}.digitaloceanspaces.com`,
+    page: (id) => `https://cloud.digitalocean.com/droplets/${id}`,
+    plain: async () => "ubuntu-24-04-x64",
     async missing() {
       const lacks = await Promise.all(
         NEEDS.map(async ([what, method, path, body]) => {
@@ -160,6 +167,7 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
           disk,
           price: price_hourly,
           regions,
+          isOffered: OFFERED.includes(slug),
         }));
     },
     async regions() {

@@ -88,15 +88,12 @@ export type Keeper = ReturnType<typeof makeKeeper>;
 /** A machine that was made and never came up. */
 class NoAnswerError extends Error {}
 
-/** The cloud's plain system, which machine/setup.sh is written for. */
-const PLAIN = "ubuntu-24-04-x64";
 /** While nothing is wrong, the cloud is asked this often whether it still knows the machine. More recent than the minute that
  * the sleep signal relies on. */
 const LOOK = 45_000;
 const LOOK_AGAIN = 10_000;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-const page = (e: MachineEntry) => `https://cloud.digitalocean.com/droplets/${e.id}`;
 const NEW_TOKEN = "Run heatpipe init for a new token.";
 const dollars = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
@@ -133,6 +130,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   let sizes: Size[] | null = null;
   let ticking = false;
   const idle = () => a.idleMinutes * times().minute;
+  const page = (e: MachineEntry) => d.cloud.page(e.id ?? "");
   const now = () => d.clock.now();
   const ago = (at: number | undefined) => (at === undefined ? Number.POSITIVE_INFINITY : Math.abs(now() - at));
   const entries = () => d.db.machines(a.name);
@@ -197,11 +195,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const from = (async () => {
       sizes ??= await d.cloud.sizes();
       const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
-      if (!size) throw new Error(`DigitalOcean has no machines of the size ${a.size} in ${a.region}.`);
+      if (!size) throw new Error(`${d.cloud.title} has no machines of the size ${a.size} in ${a.region}.`);
       return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
     })();
     const done = from.then(async ({ size, id }) => {
-      const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || PLAIN);
+      const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || (await d.cloud.plain()));
       const about = { account: a.name, tag: d.tag, size, region: a.region, from: id ? "image" : "plain" } as const;
       const want = { ...about, image, keys: await keyIds(), fresh: d.fresh };
       const e = await makeMachine(d, want);

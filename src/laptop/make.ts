@@ -32,11 +32,11 @@ export async function makeMachine(d: Tools, o: Wanted): Promise<MachineEntry> {
   await d.cloud.list(o.tag); // (without a network this says so now, before there is anything to keep track of)
   const e = await tryOnce(d, o);
   // The answer was lost and the list doesn't show it. The first stays in the record, to be deleted should it turn up.
-  return e ?? (await tryOnce(d, o)) ?? raise();
+  return e ?? (await tryOnce(d, o)) ?? raise(d.cloud.title);
 }
-function raise(): never {
+function raise(cloud: string): never {
   throw new CloudUnreachable(
-    "DigitalOcean was asked for a machine twice, and neither has turned up. Try again in a minute.",
+    `${cloud} was asked for a machine twice, and neither has turned up. Try again in a minute.`,
   );
 }
 

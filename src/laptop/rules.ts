@@ -25,7 +25,7 @@ export type MachineEntry = {
   image: string | null;
   /** When the cloud's name, id and tag last matched this entry. */
   matchedAt: number | null;
-  /** Since when it has no tags at all in the cloud. */
+  /** Since when the cloud shows it on its way out: it says so, or shows it with no tags at all. */
   bareAt?: number | null;
   /** Why the cloud refused to delete it. */
   refused: string | null;

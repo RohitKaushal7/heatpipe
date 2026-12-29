@@ -1,5 +1,20 @@
+/** What people call the clouds there are. */
+export const TITLES = { digitalocean: "DigitalOcean", oracle: "Oracle Cloud" };
+export type CloudName = keyof typeof TITLES;
+
 /** What heatpipe needs of a cloud. One adapter per provider. */
 export type Cloud = {
+  /** What people call it. */
+  readonly title: string;
+  /** Whether it notices when a machine switches itself off. If not, one goes on as before, and costs the same, until it is stopped
+   * from outside. */
+  readonly seesOff: boolean;
+  /** A server of its own in that region, to tell by how far that is. */
+  near(region: string): string;
+  /** Where a person sees a machine. */
+  page(id: string): string;
+  /** Its plain Ubuntu 24.04, which machine/setup.sh is written for. */
+  plain(): Promise<string>;
   /** `id` tells one team from another, whatever they are called. */
   account(): Promise<{ id: string; team: string; machines: number }>;
   /** The permissions the token lacks of those heatpipe needs, deletion first. Asking changes nothing in the cloud. */
@@ -37,7 +52,8 @@ export type CloudMachine = {
   id: string;
   name: string;
   tags: string[];
-  status: "new" | "active" | "off" | "archive";
+  /** going: it is being deleted. */
+  status: "new" | "active" | "off" | "archive" | "going";
   address: string | null;
   size: string;
   region: string;
@@ -52,7 +68,16 @@ export type CloudImage = {
   ready: boolean;
 };
 /** Memory in MB, disk in GB, price in dollars an hour. */
-export type Size = { slug: string; cpus: number; memory: number; disk: number; price: number; regions: string[] };
+export type Size = {
+  slug: string;
+  cpus: number;
+  memory: number;
+  disk: number;
+  price: number;
+  regions: string[];
+  /** Has CPUs of its own, which a test suite needs all the time, and so is one to choose from. */
+  isOffered?: boolean;
+};
 
 /** The cloud understood and said no. */
 export class CloudRefused extends Error {
