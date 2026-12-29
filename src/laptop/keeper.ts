@@ -15,6 +15,8 @@ export type Reached = {
   readonly socket: string;
   /** What the runner said last. */
   readonly use: Use | null;
+  /** How long ago that was, in ms. */
+  readonly useAge?: number;
   /** How long it hasn't answered, in ms. 0 while it does. */
   readonly silentFor: number;
   ask(): Promise<Use | null>;
@@ -670,8 +672,6 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     /** `live`: for someone who goes on looking. The cloud is asked once a minute then, since it only takes so many questions. */
     async status(o: { live?: boolean } = {}): Promise<AccountStatus> {
       await Promise.all([...reached.values()].map((r) => r.ask()));
-      const all = entries();
-      const known = new Set(d.db.machines().map((e) => e.name)); // (another account may be the same team's)
       if (!o.live || Math.abs(now() - listed.at) >= MINUTE) {
         let isDenied = false;
         const list = await d.cloud.list(d.tag).catch((e) => {
@@ -680,6 +680,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         });
         listed = { at: now(), names: list.map((m) => m.name), isDenied };
       }
+      return self.known(o);
+    },
+    /** The same without asking anybody: what the machines and the cloud said last. */
+    known(o: { live?: boolean } = {}): AccountStatus {
+      const all = entries();
+      const known = new Set(d.db.machines().map((e) => e.name)); // (another account may be the same team's)
       const strays = listed.names.filter((n) => !known.has(n));
       const machines = all.map((e) => {
         const r = reached.get(e.name);
@@ -694,7 +700,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           else if (use.building) why = "building a base";
           else {
             why = "idle";
-            goesAt = now() + Math.max(0, idle() - use.idleFor);
+            goesAt = now() + Math.max(0, idle() - use.idleFor - (r?.useAge ?? 0));
           }
         }
         const { load, runs } = use ?? {};

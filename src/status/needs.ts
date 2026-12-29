@@ -11,14 +11,17 @@ export const watcherTrouble = (a: Account): string | null =>
 export const brokenBase = (b: Status["broken"][number]): string =>
   `the base of ${projectName(b.project)} can't be built, so an older one or none is used: ${last(b.error)}`;
 
+/** What costs money while nobody does something about it, or keeps heatpipe from working at all. */
+export const pressing = (s: Status): string[] => [
+  ...s.accounts.flatMap((a) => ("error" in a ? [`${a.account}: ${a.error}`] : [])),
+  ...s.accounts.flatMap((a) => ("error" in a ? [] : a.needsYou)),
+];
 /** One line each, the most pressing first: what nobody can look after, what costs money, and what only doesn't work. */
 export function needsOf(s: Status): string[] {
-  const failed = s.accounts.filter((a) => "error" in a);
   const fine = s.accounts.filter((a) => !("error" in a)) as Account[];
   const several = s.accounts.length > 1;
   return [
-    ...failed.map((a) => `${a.account}: ${a.error}`),
-    ...fine.flatMap((a) => a.needsYou),
+    ...pressing(s),
     ...fine.flatMap((a) => {
       const text = watcherTrouble(a);
       return text ? [several ? `${a.account}: ${text}` : text] : [];

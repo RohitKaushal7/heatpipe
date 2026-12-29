@@ -1,7 +1,9 @@
+import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Use } from "../shared/protocol.ts";
 import { realClock, times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
+import type { Glance } from "../status/glance.ts";
 import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
 import { CloudRefused } from "./cloud.ts";
 import {
@@ -21,7 +23,7 @@ import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts";
 import { sweepOutput } from "./output.ts";
-import { configDir, laptopId, socketDir, stateRoot } from "./places.ts";
+import { configDir, glanceFile, laptopId, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
@@ -287,6 +289,11 @@ export async function runDaemon(): Promise<void> {
             at: Date.now(),
             ...route,
           });
+          // (a machine says how busy it is every ten seconds, and many commands are over by then)
+          void Bun.sleep(2000)
+            .then(all)
+            .then((cs) => cs.find((c) => c.name === machine)?.ask())
+            .catch(() => {});
         } else if (msg.t === "ended") {
           connected.delete(msg.id);
           const { code, cpuMs, ram } = msg;
@@ -666,6 +673,43 @@ export async function runDaemon(): Promise<void> {
       if (use.load && newest !== (last?.newest ?? -1)) db.addMinutes(name, use.load, Date.now());
     }
   }
+  /** What was written last for a desktop, and when. */
+  let shown: { is: Glance; text: string; at: number } | null = null;
+  let showing = false;
+  /** Keeps the file up to date that a desktop's bar watches, so that nothing has to ask again and again. It is worked out from what is
+   * known here anyway, and while no machine is up nothing is worked out and nothing written. */
+  async function show(): Promise<void> {
+    const isQuiet =
+      db.machines().length + db.openRuns().length === 0 && ![...commands].some((c) => c.waitsSince !== null);
+    if (showing || (isQuiet && shown?.is.state === "none")) return;
+    showing = true;
+    try {
+      const { glance, steady } = await import("../status/glance.ts");
+      const theirs = await Promise.all([...keepers.keys()].map(keeperNow));
+      const accounts: Status["accounts"] = theirs.flatMap((k) => (k ? [{ ...k.known(), watcher: null }] : []));
+      for (const name of new Set(db.machines().map((m) => m.account))) {
+        if (accounts.some((a) => a.account === name)) continue;
+        const error = complaints.get(name)?.text;
+        if (!error) return; // (its keeper is on its way)
+        accounts.push({ account: name, error });
+      }
+      const hands = [...contacts.values()].map((c) => ({ name: c.name, up: c.isUp, use: c.use }));
+      const rest = { hands, broken: [], kept: [], running: db.openRuns(), last: [], waiting: waiting() };
+      const is = steady(glance({ accounts, ...rest }, Date.now()), shown?.is);
+      const text = JSON.stringify(is);
+      // While a machine is up a reader has to see that the daemon is still there.
+      const isOld = is.state !== "none" && performance.now() - (shown?.at ?? 0) > times().here;
+      if (text === shown?.text && !isOld) return;
+      shown = { is, text, at: performance.now() };
+      const file = glanceFile();
+      const part = `${file}.${process.pid}`;
+      writeFileSync(part, JSON.stringify({ ...is, at: Date.now() }), { mode: 0o600 });
+      chmodSync(part, 0o600); // (a command can have a password in it)
+      renameSync(part, file);
+    } finally {
+      showing = false;
+    }
+  }
   /** The check does it too, but there is none where there is no systemd. */
   let sweptAt = Number.NEGATIVE_INFINITY;
   async function sweep(): Promise<void> {
@@ -682,6 +726,7 @@ export async function runDaemon(): Promise<void> {
     }
     void reap().catch(console.error);
     void noteMinutes().catch(console.error);
+    void show().catch(console.error);
     void sweep().catch(console.error);
     void askWatchers().catch(console.error);
     if (!tending) {

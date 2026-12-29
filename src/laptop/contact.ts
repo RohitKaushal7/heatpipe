@@ -18,6 +18,8 @@ export type Contact = {
   readonly silentFor: number;
   /** What the runner said last. */
   readonly use: Use | null;
+  /** How long ago that was, in ms. */
+  readonly useAge: number;
   /** Resolves once the machine answers. With `firstTry` it fails when the next try does, with the reason. */
   up(o?: { firstTry?: boolean }): Promise<void>;
   /** The same, and its runner says what this heatpipe does. One of another version is replaced as soon as it has nothing to do.
@@ -66,6 +68,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
   let tunnel = null as Tunnel | null;
   let control = null as Link | null;
   let use = null as Use | null;
+  let usedAt = performance.now();
   let up = false;
   let outdated = false;
   let wantsOwn = false;
@@ -105,6 +108,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
   const isFree = () => wantsOwn && !isBusy(use!) && !(fits(use!) && o.here().busy);
   const sayHere = async (l: Link): Promise<Use> => {
     use = (await request(l, { t: "here", ...o.here() }, "use")).use;
+    usedAt = performance.now();
     return use;
   };
 
@@ -251,6 +255,9 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     },
     get use() {
       return use;
+    },
+    get useAge() {
+      return performance.now() - usedAt;
     },
     async up(how = {}) {
       const before = failures;

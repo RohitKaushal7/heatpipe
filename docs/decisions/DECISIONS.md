@@ -146,3 +146,11 @@ never suggested, because the record can't say how much faster it would have been
 next to it in a desktop's bar and in a browser's tab. A pipe bent into an `h` was the clearest as a letter, but said nothing of the spreading; a laptop, a
 line and four cores said it best, but used half of a square's height. The price: in one colour it looks a little like a keyboard. `DESIGN.md` has the
 rules and `brand/` the files.
+
+## D-20: A desktop's bar watches a file, and asks nothing
+
+29 Dec 2026, active. The daemon keeps what a bar shows in a small file in memory, and the bar has the system tell it when that changes. Asking
+`heatpipe status` every few seconds would have started a program each time and kept the daemon there all day, and one that goes on running takes 60 MB;
+a machine is up for only a few hours. The file holds what the daemon knows anyway, so nothing more is asked of a machine, but for one
+question two seconds after a command starts, so that a short one is seen at work too. Everything else comes from `heatpipe status --follow`, which
+runs only while a panel is open. The price: the bar's cores are up to 10 seconds old.

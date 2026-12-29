@@ -41,14 +41,16 @@ const PATIENCE = 20_000;
 
 /** Asks the `heatpipe run` that waits for it, as Ctrl-C there would: so it ends in its own way, with its own exit code. Asked
  * again, that one gives up on it. */
-export function stopCommand(r: RunRow): string {
+export function askToStop(r: RunRow): { asked: boolean; text: string } {
   const where = whereIs(r.pid, r.pidStart);
   const name = `"${cut(clean(gist(r.command)), 40)}"`;
-  if (where === "elsewhere") return `${name} was started in a sandbox, so it can only be stopped there.`;
-  if (where !== "running") return `The command that waited for ${name} isn't there any more.`;
+  const no = (text: string) => ({ asked: false, text });
+  if (where === "elsewhere") return no(`${name} was started in a sandbox, so it can only be stopped there.`);
+  if (where !== "running") return no(`The command that waited for ${name} isn't there any more.`);
   process.kill(r.pid, "SIGTERM");
-  return `${name} is asked to stop.`;
+  return { asked: true, text: `${name} is asked to stop.` };
 }
+export const stopCommand = (r: RunRow): string => askToStop(r).text;
 
 /** With whatever the system opens such a file with. */
 export async function openFile(file: string): Promise<string> {

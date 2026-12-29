@@ -35,6 +35,13 @@ export function socketDir(): string {
   return dir;
 }
 
+/** What the daemon keeps up to date for a desktop that shows it. In memory, and in a folder that is there from the login on: who watches
+ * it may have started before heatpipe ever ran. */
+export function glanceFile(): string {
+  const { HEATPIPE_SOCKETS: own, XDG_RUNTIME_DIR: runtime } = process.env;
+  return path.join(own || !runtime ? socketDir() : runtime, "heatpipe.json");
+}
+
 /** What tells this computer from another, also from one that has a copy of its files. */
 async function thisComputer(): Promise<string> {
   for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {

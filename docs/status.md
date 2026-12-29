@@ -92,6 +92,21 @@ configuration, by a shell that reads heatpipe's hook, or by the version of ffmpe
 
 `x` and `d` ask first, and only a `y` does it. A key is only named when it does something now.
 
+## For a program that shows it
+
+`omarchy-heatpipe` puts heatpipe on a desktop's bar with these, and anything else can.
+
+- **A file to watch**, `heatpipe.json` in the user's runtime folder (`$XDG_RUNTIME_DIR`), which is in memory and which only you can read. The daemon
+  writes it when something has changed: whether a machine is starting, running, idle or needs you, how busy six parts of its cores are, one command,
+  and when it goes. While a machine is up it is also written at least every 10 seconds, so one that says so and is older than 30 seconds is
+  from a daemon that is gone. While none is up, nothing is written.
+- **`heatpipe status --follow`** for as long as somebody looks closely: one line of JSON with each machine, its cores and commands, the day in steps of
+  five minutes, the last commands and the month's cost, and another line when that has changed, at most every second. It starts no daemon, and ends
+  with the program that started it.
+- **`heatpipe stop RUN`** and `heatpipe down --force MACHINE` for its buttons.
+
+What is in them is in `src/status/glance.ts`. `v` is raised when a reader has to know of a change.
+
 ## What is kept, and for how long
 
 All of it is on the laptop, in heatpipe's state folder, which only you can read.

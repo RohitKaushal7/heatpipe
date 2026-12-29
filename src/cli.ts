@@ -10,6 +10,7 @@ import { caughtCommand, routeCommand, whyCommand } from "./commands/route.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
+import { stopRun } from "./commands/stop.ts";
 import { watcherCommand } from "./commands/watcher.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 import { leave } from "./laptop/here.ts";
@@ -46,6 +47,12 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       a live page: what runs where, each machine there was, and what the last 30 days say; q leaves it.
       In a pipe, a short text: the machine, what runs, what this month has cost, and anything that needs you
 
+  heatpipe status --follow
+      for a program that shows it: all of it in one line of JSON, and another whenever something has changed
+
+  heatpipe stop RUN
+      stop a command, as Ctrl-C where it was started
+
   heatpipe down [--force] [MACHINE]
       delete the machine now
 
@@ -69,6 +76,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "run") return runCommand(args.slice(1));
   if (first === "shell") return shellCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
+  if (first === "stop") return stopRun(args.slice(1));
   if (first === "down") return downCommand(args.slice(1));
   if (first === "image") return imageCommand(args.slice(1));
   if (first === "init") return initCommand(args.slice(1));

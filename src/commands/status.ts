@@ -24,7 +24,9 @@ function hasRoom(): boolean {
 }
 
 export async function statusCommand(args: string[]): Promise<number> {
-  if (args.some((a) => a !== "--json")) throw new UsageError("heatpipe status [--json]");
+  if (args.length > 1 || args.some((a) => a !== "--json" && a !== "--follow"))
+    throw new UsageError("heatpipe status [--json | --follow]");
+  if (args[0] === "--follow") return (await import("../status/follow.ts")).followHere();
   if (args.length === 0 && hasRoom()) {
     // Loaded by this alone: every other command would start later for it.
     const { openPage } = await import("../status/page.ts");

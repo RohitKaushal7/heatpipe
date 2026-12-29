@@ -1,4 +1,12 @@
-import { HERE, IMAGE_PRICE, type Past, type PastImage, type PastMachine, type RunRow } from "../laptop/db.ts";
+import {
+  HERE,
+  IMAGE_PRICE,
+  type MinuteRow,
+  type Past,
+  type PastImage,
+  type PastMachine,
+  type RunRow,
+} from "../laptop/db.ts";
 import type { Learned } from "./learn.ts";
 import { clean } from "./sheet.ts";
 
@@ -11,6 +19,7 @@ type Span = [from: number, to: number];
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 /** The cloud bills at least this much of a machine. */
 const LEAST = MINUTE;
 /** What a saved image costs, spread evenly over a month. */
@@ -110,6 +119,41 @@ function shareWork(r: RunRow, edges: number[], add: (i: number, coreMs: number) 
   const all = work(r);
   const took = r.endedAt === null ? 0 : r.endedAt - r.at;
   if (all > 0 && took > 0) share([r.at, r.endedAt!], edges, (i, ms) => add(i, (all * ms) / took));
+}
+
+/** A day has this many steps of five minutes. */
+export const STEPS = 288;
+export type Today = {
+  /** Midnight. */
+  from: number;
+  /** From there to now: how busy the machines' cores were in the busiest minute of each step, in percent, or -1 while none was up. */
+  steps: number[];
+  /** For how long at least one was up, in whole minutes. */
+  upMs: number;
+};
+/** The day so far in one row, of all machines together. */
+export function today(p: Past, now: number): Today {
+  const from = new Date(now).setHours(0, 0, 0, 0);
+  const step = DAY / STEPS;
+  const at = (t: number) => Math.min(STEPS - 1, Math.floor((t - from) / step));
+  const steps: number[] = Array(at(now) + 1).fill(-1);
+  const spans = p.machines
+    .filter((m) => (m.goneAt ?? now) > from && m.madeAt < now)
+    .map((m): Span => [Math.max(from, m.madeAt), Math.min(now, m.goneAt ?? now)]);
+  // (one that is gone at the start of a step wasn't there in it, but one that is up now is there now)
+  for (const [a, b] of spans) steps.fill(0, at(a), at(b === now ? b : b - 1) + 1);
+
+  const mine = p.minutes.filter((m) => m.at >= from && m.at <= now);
+  const cores = new Map(p.machines.map((m) => [m.name, m.cpus]));
+  const most = Map.groupBy(mine, (m) => m.machine);
+  const has = (name: string) => cores.get(name) || Math.max(1, ...(most.get(name) ?? []).map((m) => m.most));
+  for (const [minute, all] of Map.groupBy(mine, (m) => Math.floor(m.at / 60_000))) {
+    const sum = (of: (m: MinuteRow) => number) => all.reduce((n, m) => n + of(m), 0);
+    const load = Math.round(Math.min(1, sum((m) => m.cores) / sum((m) => has(m.machine))) * 100);
+    const i = Math.max(0, at(minute * 60_000));
+    steps[i] = Math.max(steps[i]!, load);
+  }
+  return { from, steps, upMs: Math.round(lengthOf(together(spans)) / MINUTE) * MINUTE };
 }
 
 /** `running`, `idle` and `starting` of machines and `image` of what is saved in dollars, `work` in core-seconds, `starts`: machines
