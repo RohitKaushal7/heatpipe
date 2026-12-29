@@ -5,9 +5,12 @@ const HOLD = 3000;
  * is often gone a tenth of a second after the signal. Only where systemd's logind is; elsewhere nothing is told. */
 export function watchSleep(
   o: { leaving(): Promise<void>; back(): void },
-  programs = { gdbus: Bun.which("gdbus"), inhibit: Bun.which("systemd-inhibit") },
+  programs: { gdbus: string | null; inhibit: string | null; setpriv?: string | null } = {
+    ...{ gdbus: Bun.which("gdbus"), inhibit: Bun.which("systemd-inhibit") },
+  },
 ): { stop(): void } {
   const quiet = { stdout: "ignore", stderr: "ignore" } as const;
+  const { setpriv = Bun.which("setpriv") } = programs;
   let held: Bun.Subprocess<"pipe", "ignore", "ignore"> | null = null;
   const hold = () => {
     if (held || !programs.inhibit) return;
@@ -23,8 +26,12 @@ export function watchSleep(
   let monitor: Bun.Subprocess<"ignore", "pipe", "ignore"> | null = null;
   try {
     const at = ["--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"];
+    // The system ends it with us, however we end: it would never notice that nobody listens any more.
+    const withUs = setpriv ? [setpriv, "--pdeathsig", "TERM"] : [];
     if (programs.gdbus)
-      monitor = Bun.spawn([programs.gdbus, "monitor", ...at], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      monitor = Bun.spawn([...withUs, programs.gdbus, "monitor", ...at], {
+        ...{ stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+      });
   } catch {}
   if (!monitor) return { stop() {} };
   hold();

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { installService, isInstalled, removeService } from "../src/laptop/service.ts";
@@ -125,6 +126,31 @@ test("a delete that takes too long doesn't keep the laptop awake for more than 3
   expect((await s.log())[1]).toBe("released");
   s.watch.stop();
 });
+
+test("however the daemon ends, also killed, nothing that listens for it stays behind", async () => {
+  const dir = await tempDir();
+  const bin = await standIns({ gdbus: `echo $$ > ${dir}/pid; exec sleep 30`, "systemd-inhibit": "cat >/dev/null" });
+  const programs = { gdbus: path.join(bin, "gdbus"), inhibit: path.join(bin, "systemd-inhibit") };
+  const module = path.resolve(import.meta.dir, "../src/laptop/sleep.ts");
+  const program = `
+    const { watchSleep } = await import(${JSON.stringify(module)});
+    watchSleep({ leaving: async () => {}, back() {} }, ${JSON.stringify(programs)});
+    setInterval(() => {}, 1000);`;
+  const proc = Bun.spawn(["bun", "-e", program], { stdout: "ignore", stderr: "inherit" });
+  const pid = async () => Number(await readFile(path.join(dir, "pid"), "utf8").catch(() => 0));
+  for (let i = 0; i < 200 && !(await pid()); i++) await Bun.sleep(20);
+  const listens = () => existsSync(`/proc/${listener}`);
+  const listener = await pid();
+  expect(listener).toBeGreaterThan(1);
+  await Bun.sleep(300);
+  expect(listens()).toBe(true); // (as long as the daemon is there)
+  proc.kill("SIGKILL");
+  await proc.exited;
+  for (let i = 0; i < 50 && listens(); i++) await Bun.sleep(20);
+  const isLeft = listens();
+  if (isLeft) process.kill(listener, "SIGKILL");
+  expect(isLeft).toBe(false);
+}, 20_000);
 
 test("other signals and a system without these programs are no matter", async () => {
   const s = await sleepy(
