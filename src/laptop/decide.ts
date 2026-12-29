@@ -18,7 +18,9 @@ export type Because =
   | "file"
   | "variable"
   | "input"
-  | "ffmpeg";
+  | "ffmpeg"
+  /** It draws a text in a font that the machine may not have. */
+  | "font";
 
 /** What it took: this very command last time, or most of its kind. */
 export type Guess = { ms: number; of: "same" | "kind" };
@@ -29,6 +31,7 @@ export type Facts = {
   named: Named;
   /** For a render: what is wrong with the machine's ffmpeg. */
   ffmpeg: string | null;
+  isRender: boolean;
   guess: Guess | null;
   /** In ms: what this very command takes for sure, if it has run well before. */
   steady: number | null;
@@ -58,6 +61,7 @@ export function decide(f: Facts, r: RouteConfig): Verdict {
   }
   if (f.named.refused) return here("file", f.named.refused);
   if (f.ffmpeg) return here("ffmpeg", f.ffmpeg);
+  if (f.named.font) return here("font", f.named.font);
   if (f.steady !== null && f.steady < r.alwaysHereUnder)
     return here(
       "quick",
@@ -69,8 +73,8 @@ export function decide(f: Facts, r: RouteConfig): Verdict {
     : guess.of === "same"
       ? `it took ${seconds(guess.ms)} last time`
       : `commands like it take about ${seconds(guess.ms)}`;
-  // (as long as nobody knows, it may take minutes, unless the project says that nothing is to wait)
-  const isShort = guess ? guess.ms < r.hereUnder : r.hereUnder >= NEVER;
+  // (as long as nobody knows, it may take minutes, unless the project says that nothing is to wait. Films by hand are mostly short)
+  const isShort = guess ? guess.ms < r.hereUnder : f.isRender || r.hereUnder >= NEVER;
   return { where: "there", patience: isShort ? 0 : PATIENCE, why };
 }
 /** Whoever sets more than a day doesn't want to wait at all. */

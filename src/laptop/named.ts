@@ -2,6 +2,7 @@ import { readFile, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import { looksSecret } from "../shared/secrets.ts";
+import { filtersOf } from "./filters.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 
 export type Named = {
@@ -17,6 +18,8 @@ export type Named = {
   many?: { folder: string; name: RegExp }[];
   /** Why the machine can't have all of it. */
   refused: string | null;
+  /** Why a text in a film could come out in another font there. */
+  font?: string;
 };
 export type Where = {
   cwd: string;
@@ -162,7 +165,13 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   }
 
   const words = argv.slice(1);
-  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take, refuse, isFromMachine);
+  if (o.isFfmpeg)
+    await takeFfmpeg(words, o.cwd, {
+      ...{ take, refuse, isFromMachine },
+      font(why) {
+        named.font ??= why;
+      },
+    });
   else
     for (const word of words) {
       const value = word.match(/^-[^=]*=(.*)$/s)?.[1];
@@ -174,44 +183,63 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   return named;
 }
 
-async function takeFfmpeg(
-  words: string[],
-  cwd: string,
-  take: (word: string, as: "in" | "out" | null, isTyped?: boolean) => Promise<void>,
-  refuse: (why: string) => void,
-  isFromMachine: (file: string) => Promise<boolean>,
-): Promise<void> {
-  /** One that is there and that git ignores isn't on the machine: there it would be written without a word. */
-  const isKept = async (word: string) => {
-    const s = MANY.test(word) || words.includes("-y") ? null : await stat(path.resolve(cwd, word)).catch(() => null);
-    return s?.isFile() ?? false;
-  };
+type Taker = {
+  take(word: string, as: "in" | "out" | null, isTyped?: boolean): Promise<void>;
+  refuse(why: string): void;
+  isFromMachine(file: string): Promise<boolean>;
+  font(why: string): void;
+};
+const GRAPH = /^-(vf|af|lavfi|filter(_complex)?(:.*)?)$/;
+const GRAPH_FILE = /^-(\/(vf|af|lavfi|filter(_complex)?(:.*)?)|filter(_complex)?_script(:.*)?)$/;
+/** Options of filters that name a file to write. */
+const WRITTEN = ["stats_file", "log_path", "result"];
+
+async function takeFfmpeg(words: string[], cwd: string, t: Taker): Promise<void> {
+  const at = (file: string) => path.resolve(cwd, file);
+  const isFile = async (file: string) => (await stat(at(file)).catch(() => null))?.isFile() ?? false;
+  const textOf = (file: string) => readFile(at(file), "utf8").catch(() => "");
   const last = words.length - 1;
   for (const [i, word] of words.entries()) {
-    const before = words[i - 1];
-    if (before === "-i") {
-      const isList =
-        words.slice(0, i).lastIndexOf("concat") > 0 && words[words.slice(0, i).lastIndexOf("concat") - 1] === "-f";
-      if (word.startsWith("concat:")) for (const f of word.slice("concat:".length).split("|")) await take(f, "in");
+    const before = words[i - 1] ?? "";
+    const own = words.slice(words.lastIndexOf("-i", i - 2) + 1, i); // (what is said for this input alone)
+    const format = own[own.lastIndexOf("-f") + 1];
+    if (before === "-i" && format === "lavfi") await takeGraph(word, t, isFile);
+    else if (before === "-i") {
+      if (word.startsWith("concat:")) for (const f of word.slice("concat:".length).split("|")) await t.take(f, "in");
       else if (/%\d*d|[*?]/.test(word))
-        await take(path.dirname(word), "in"); // (a sequence of pictures)
-      else await take(word, "in");
-      if (isList && !(await isFromMachine(path.resolve(cwd, word)))) {
-        const text = await readFile(path.resolve(cwd, word), "utf8").catch(() => "");
-        for (const [, quoted, bare] of text.matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
-          await take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in", false);
-      }
+        await t.take(path.dirname(word), "in"); // (a sequence of pictures)
+      else await t.take(word, "in");
+      if (/\.svg$/i.test(word) && /<text\b/.test(await textOf(word)))
+        t.font(`${word} has text in it, and the machine may draw that in another font`);
+      if (format === "concat" && !(await t.isFromMachine(at(word))))
+        for (const [, quoted, bare] of (await textOf(word)).matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
+          await t.take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in", false);
+    } else if (GRAPH.test(before)) await takeGraph(word, t, isFile);
+    else if (GRAPH_FILE.test(before)) {
+      await t.take(word, "in");
+      if (!(await t.isFromMachine(at(word)))) await takeGraph(await textOf(word), t, isFile);
     } else if (i === last) {
-      if (await isKept(word)) refuse(`${word} is there already, and ffmpeg asks before it replaces that`);
-      else await take(word, "out");
-    } else if (word.startsWith("-")) continue;
-    else {
-      for (const [, file] of word.matchAll(
-        /\b(?:subtitles|ass|movie|amovie|fontfile|textfile|filename|file)=([^:,;'\]\s]+)/g,
-      ))
-        await take(file!, "in");
-      if (!word.includes("=")) await take(word, /%\d*d/.test(word) || WITH_OTHERS.test(word) ? "out" : null);
-    }
+      // One that is there and that git ignores isn't on the machine: there it would be written without a word.
+      const isKept = !MANY.test(word) && !words.includes("-y") && (await isFile(word));
+      if (isKept) t.refuse(`${word} is there already, and ffmpeg asks before it replaces that`);
+      else await t.take(word, "out");
+    } else if (!word.startsWith("-") && !word.includes("="))
+      await t.take(word, /%\d*d/.test(word) || WITH_OTHERS.test(word) ? "out" : null);
+  }
+}
+
+/** The files that a graph names, and whether it draws a text in a font that only its name says. */
+async function takeGraph(graph: string, t: Taker, isFile: (file: string) => Promise<boolean>): Promise<void> {
+  for (const { name, options } of filtersOf(graph)) {
+    for (const [key, value] of options)
+      if (WRITTEN.includes(key ?? "")) await t.take(value, "out");
+      else if (key?.startsWith("/") || key === "fontsdir" || (await isFile(value))) await t.take(value, "in");
+    const isOff = (key: string) => options.some(([k, v]) => k === key && v === "0");
+    const fontfile = options.find(([k], i) => k === "fontfile" || (k === null && i === 0))?.[1];
+    const isDrawn = name === "drawtext" && !(fontfile && (await isFile(fontfile)));
+    if (isDrawn) t.font("drawtext names no fontfile, and the machine may have another font by that name");
+    else if (/^(subtitles|ass)$/.test(name) || (name === "showcqt" && !isOff("axis")))
+      t.font(`${name} finds its fonts by their names, and the machine may have others`);
   }
 }
 

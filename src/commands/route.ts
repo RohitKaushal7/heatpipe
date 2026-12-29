@@ -38,7 +38,7 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const script = await scriptsAt(cwd, p.root);
   const match = matchRule(argv, route, { cwd: path.relative(p.root, cwd), isTerminal, script });
-  if (!match) return `none of ${p.project.name}'s rules is about it, or it would go on for ever`;
+  if (!match) return `none of ${p.project.name}'s rules is about it, or it is one that always stays here`;
   const db = openDb(stateRoot());
   const plain = plainForm(argv);
   const isFfmpeg = plain[0] === "ffmpeg";
@@ -66,7 +66,7 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const verdict = decide(
     {
       ...{ input: inputOf(), variables, named },
-      ...{ guess: db.guess(p.key, match), steady: db.steady(p.key, match.key) },
+      ...{ guess: db.guess(p.key, match), steady: db.steady(p.key, match.key), isRender: match.isRender },
       ffmpeg: match.isRender
         ? await wrongFfmpeg({
             version: p.project.tools?.versions.ffmpeg,

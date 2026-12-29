@@ -307,6 +307,7 @@ const REASONS: Record<string, [one: string, several: string]> = {
   variable: ["had a variable of its own", "had a variable of their own"],
   ffmpeg: ["needed the same ffmpeg", "needed the same ffmpeg"],
   input: ["was given input", "were given input"],
+  font: ["drew text in a font of the laptop's", "drew text in fonts of the laptop's"],
 };
 const OTHER: [string, string] = ["for another reason", "for another reason"];
 

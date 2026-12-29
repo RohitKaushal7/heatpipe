@@ -402,6 +402,14 @@ test("an ignored file that is asked for goes along, and what lies beside it does
   expect([after.tree, after.also]).toEqual([usual.tree, []]);
 });
 
+test("a new file that was asked for by name counts among them, though git doesn't ignore it", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  await write(dir, { "clip.mp4": "clip", "other.mp4": "other", "new/b.txt": "b" });
+  const s = await snap(dir, { also: ["clip.mp4", "a.txt", "new"] });
+  expect(s.also).toEqual(["clip.mp4", "new/b.txt"]); // (so that a limit for what a command names is about these too)
+  expect(s.tree).toBe((await snap(dir)).tree);
+});
+
 test("an ignored folder that is asked for goes along whole, but for what looks like a secret", async () => {
   const s = await snap(await withIgnored(), { also: ["out/deep", "out/deep/"] });
   expect(s.also).toEqual(["out/deep/c.txt"]);

@@ -22,7 +22,7 @@ export type Snapshot = {
   isRepo: boolean;
   /** New files that aren't sent: likely secrets, the project's excludes, nested repos, names that aren't UTF-8. */
   leftOut: string[];
-  /** Files that git ignores and that went along because they were asked for. */
+  /** Files that went along and were asked for by name, but for those that git tracks: git ignores them, or they are new. */
   also: string[];
   ctx: GitCtx;
   /** The user's own ignore rules, for git on the machine to follow too. */
@@ -138,7 +138,7 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
       leftOut.push(...nested, ...unreadable, ...named);
       return [...add, ...wanted.filter((f) => !news.includes(f))];
     });
-    const asked = await addAsked(ctx, root, o.also ?? []);
+    const asked = await addAsked(ctx, root, o.also ?? [], tracked);
     leftOut.push(...asked.leftOut);
     await refuseUnsupported(ctx, root, repo);
 
@@ -175,7 +175,12 @@ export async function takeSnapshot(dir: string, o: SnapshotOptions): Promise<Sna
 }
 
 /** Adds what git ignores but a command needs. A folder that git knows something of is as git knows it. */
-async function addAsked(ctx: GitCtx, root: string, asked: string[]): Promise<{ files: string[]; leftOut: string[] }> {
+async function addAsked(
+  ctx: GitCtx,
+  root: string,
+  asked: string[],
+  tracked: string[],
+): Promise<{ files: string[]; leftOut: string[] }> {
   const files: string[] = [];
   const leftOut: string[] = [];
   const names = [...new Set(asked.map((f) => path.normalize(f).replace(/\/+$/, "")))];
@@ -191,7 +196,8 @@ async function addAsked(ctx: GitCtx, root: string, asked: string[]): Promise<{ f
   }
   await refuseLarge(root, files, MAX_SEND);
   if (files.length > 0) await git(ctx, ["update-index", "--add", "--remove", "-z", "--stdin"], files.join("\0"));
-  return { files: files.sort(), leftOut };
+  const old = new Set(tracked);
+  return { files: [...files, ...known.filter((f) => !old.has(f))].sort(), leftOut };
 }
 
 /** Our index of a folder is quicker to start from, since it knows the files as last seen. But the repo's says what is tracked,

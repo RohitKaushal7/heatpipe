@@ -112,6 +112,25 @@ function fits(rule: string[], plain: string[]): boolean {
   return true;
 }
 
+const PICTURE = /\.(png|jpe?g|webp|bmp|tiff?)$/i;
+const SOUND = /\.(wav|mp3|m4a|aac|opus|ogg|flac)$/i;
+/** What ffmpeg does in a moment: a few pictures out of a film, pictures put together or compared, sound, streams copied as they are.
+ * Nearly all that agents type is like that, and sending what it needs would take longer. */
+function isLight(args: string[], inputs: string[]): boolean {
+  const out = args.at(-1)!;
+  const after = (names: RegExp) => args.find((_, i) => names.test(args[i - 1] ?? ""));
+  const frames = after(/^-(frames(:v(:\d+)?)?|vframes)$/);
+  const isMany = (file: string) => /%\d*d/.test(file);
+  return (
+    (frames !== undefined && Number(frames) <= 10) ||
+    (PICTURE.test(out) && !isMany(out)) ||
+    (/^(-|\/dev\/null)$/.test(out) && inputs.every((f) => PICTURE.test(f) && !/[*?]/.test(f) && !isMany(f))) ||
+    SOUND.test(out) ||
+    args.includes("-vn") ||
+    after(/^-(c|codec|c:v|codec:v|vcodec)$/) === "copy"
+  );
+}
+
 /** Commands that go on for ever, only say something about themselves, or need what only this laptop has. */
 function isForHere(plain: string[], isTerminal: boolean): boolean {
   const [program, ...args] = plain as [string, ...string[]];
@@ -130,6 +149,7 @@ function isForHere(plain: string[], isTerminal: boolean): boolean {
   const inputs = args.filter((_, i) => args[i - 1] === "-i");
   return (
     inputs.length === 0 ||
+    isLight(args, inputs) ||
     inputs.some((i) => i === "-" || i.startsWith("pipe:")) ||
     args.some((a) =>
       /^-(hwaccel|init_hw_device|vaapi_device|qsv_device)$|_(nvenc|vaapi|qsv|amf|vulkan|cuvid)\b/.test(a),

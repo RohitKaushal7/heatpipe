@@ -324,6 +324,52 @@ test("ffmpeg: of an output that becomes many files, the folder comes back", asyn
   expect((await ffmpeg("-i", "src/a.test.ts", "%d.png")).outs).toEqual([]); // (what git doesn't ignore comes back anyway)
 });
 
+test("ffmpeg: a text in a font that is only known by its name keeps it here; one whose file goes along doesn't", async () => {
+  const { ffmpeg, go, repo, scratch } = await place();
+  await write(repo, {
+    ...{ "fonts/My Font.ttf": "", "cap.srt": "1\n", "graph.txt": "[0:v]drawtext=text=a[v]", "plain.txt": "scale=2:2" },
+    ...{ "text.svg": "<svg><text>a</text></svg>", "shape.svg": "<svg><path/></svg>" },
+  });
+  const film = async (...options: string[]) => (await ffmpeg("-i", "src/a.test.ts", ...options, "new.mp4")).font;
+  for (const options of [
+    ["-vf", "scale=2:2,drawtext=text='a'"],
+    ["-vf", "drawtext=font=Poppins:text=a"],
+    ["-vf", "drawtext=fontfile=no/such.ttf:text=a"],
+    ["-vf", "subtitles=cap.srt"],
+    ["-filter_complex", "[0:v]ass=cap.srt:fontsdir=fonts[v]"],
+    ["-lavfi", "showcqt"],
+    ["-filter_complex_script", "graph.txt"],
+    ["-/filter_complex", "graph.txt"],
+    ["-f", "lavfi", "-i", "color=c=red,drawtext=text=a"],
+    ["-i", "text.svg"],
+  ])
+    expect([options, typeof (await film(...options))]).toEqual([options, "string"]);
+  for (const options of [
+    ["-vf", "drawtext=fontfile='fonts/My Font.ttf':text='drawtext in a text, subtitles too'"],
+    ["-vf", "drawtext='fonts/My Font.ttf':text=a"],
+    ["-vf", "scale=1280:-2", "-metadata", "title=drawtext=text=a"],
+    ["-filter_complex_script", "plain.txt"],
+    ["-lavfi", "showcqt=axis=0"],
+    ["-i", "shape.svg"],
+  ])
+    expect([options, await film(...options)]).toEqual([options, undefined]);
+  const named = await ffmpeg("-i", "src/a.test.ts", "-vf", "drawtext=fontfile='fonts/My Font.ttf':text=a", "new.mp4");
+  expect(named.inside).toEqual(["src/a.test.ts", "fonts/My Font.ttf"]);
+  expect((await ffmpeg("-i", "src/a.test.ts", "-filter_complex_script", "graph.txt", "new.mp4")).inside).toContain(
+    "graph.txt",
+  );
+  // -f is for the next input alone.
+  const second = await ffmpeg("-f", "lavfi", "-i", "anullsrc", "-i", "out/clip.mp4", "-shortest", "new.mp4");
+  expect(second.inside).toEqual(["out/clip.mp4"]);
+  // A source of ffmpeg's own isn't a file, and one that reads a film names it.
+  const lavfi = await ffmpeg("-f", "lavfi", "-i", `movie=${scratch}/in/b.mp4,scale=2:2`, "new.mp4");
+  expect([lavfi.folders, lavfi.refused]).toEqual([[`${scratch}/in`], null]);
+  expect((await ffmpeg("-i", "src/a.test.ts", "-lavfi", "psnr=stats_file=out/psnr.log", "new.mp4")).outs).toContain(
+    path.join(repo, "out/psnr.log"),
+  );
+  expect((await go(["node", "drawtext=text=a"])).font).toBeUndefined();
+});
+
 test("ignored files that a command could miss there are named, but not packages, caches and what is taken care of", async () => {
   const dir = await tempRepo({
     ".gitignore": "node_modules\nout/\n.cache\n*.gen.ts\n.env*\n",

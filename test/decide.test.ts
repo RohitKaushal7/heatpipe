@@ -16,7 +16,7 @@ const route = (o: Partial<RouteConfig> = {}): RouteConfig => ({
 });
 const nothing = { inside: [], folders: [], outs: [], refused: null };
 const facts = (o: Partial<Facts> = {}): Facts => ({
-  ...{ input: "none", variables: [], named: nothing, ffmpeg: null, guess: null, steady: null },
+  ...{ input: "none", variables: [], named: nothing, ffmpeg: null, isRender: false, guess: null, steady: null },
   ...o,
 });
 const last = (seconds: number) => ({ ms: seconds * 1000, of: "same" as const });
@@ -53,6 +53,13 @@ test("a command that is known to be quick stays here also with a machine up, unl
   expect(decide(facts({ guess: last(1) }), route())).toMatchObject({ where: "there" });
 });
 
+test("a film that nobody has timed doesn't wait for a machine: most that are made by hand are short", () => {
+  expect(decide(facts({ isRender: true }), route())).toMatchObject({ where: "there", patience: 0 });
+  expect(decide(facts({ isRender: true, guess: { ms: 90_000, of: "kind" } }), route())).toMatchObject({
+    patience: PATIENCE,
+  });
+});
+
 test("it runs here when the machine couldn't have what it needs, and says what that is", () => {
   const here = (o: Partial<Facts>) => decide(facts(o), route());
   expect(here({ variables: ["SLOW_TESTS"] })).toEqual({
@@ -67,4 +74,7 @@ test("it runs here when the machine couldn't have what it needs, and says what t
   const refused = "~/x.mp4 lies outside the project";
   expect(here({ named: { ...nothing, refused } })).toEqual({ where: "here", because: "file", why: refused });
   expect(here({ ffmpeg: "the machine's ffmpeg is 6.1" })).toMatchObject({ where: "here", because: "ffmpeg" });
+  expect(here({ named: { ...nothing, font: "it names a font" } })).toEqual({
+    ...{ where: "here", because: "font", why: "it names a font" },
+  });
 });

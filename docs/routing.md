@@ -26,13 +26,16 @@ needs = [".env.test"]    # files git ignores that these commands read
 brings = ["coverage/"]   # files git ignores that they write and you want back
 here_under = 20          # seconds: with no machine up, what took less than this last time runs on the laptop
 always_here_under = 5    # seconds: what always takes less than this on the laptop runs there, also with a machine up
-max_send = 10            # MB of files it names that the machine lacks: with more, it runs on the laptop
+max_send = 10            # MB of files it names that the machine lacks and git doesn't track: with more, it runs on the laptop
 ```
 
 A rule is the command as you'd type it. `pnpm run test`, `mise exec -- pnpm test` and `pnpm --filter shop test` are all `pnpm test`, and `npx tsc`,
 `pnpm exec tsc` and `node_modules/.bin/tsc` are all `tsc`. The rule's words have to be there in this order with nothing but options between them, and
 `*` stands for anything within a word. `--watch`, `--help` and `--version` never go, and neither does a script that comes to `vitest watch` or the like.
 `bun test` and `bun run test` are two rules: the first is Bun's own test runner, the second your script.
+
+Of ffmpeg only what encodes a film goes. A few pictures out of one, pictures put together, sound and copied streams take a moment here, and sending their input
+takes longer. A film that nobody has timed yet doesn't wait for a machine either.
 
 What a program starts by itself isn't caught: a script that calls ffmpeg from inside Node counts by its own rule or not at all.
 
@@ -69,7 +72,9 @@ Until a command has been sent, whatever goes wrong means that it runs here. And 
   you exported in this terminal, and for one that mise sets in this folder. `CI`, `NO_COLOR` and others that only change how things are printed
   always go along. `GIT_…` doesn't, and heatpipe doesn't say so.
 - **Input.** A command that is given a file or a pipe to read runs here. What else a script opened for it, as with `exec 3>log`, isn't there on the machine.
-- **ffmpeg's questions.** Without `-y`, a film that is there already keeps the command here.
+- **Films.** ffmpeg and `renders` go only if the machine has the laptop's own ffmpeg version. A text that is drawn in a font by its name, as `drawtext` without a
+  `fontfile` or `subtitles`, keeps the command here: the machine has few fonts, and would take another without a word. With `fontfile=` the font goes along. Without
+  `-y`, a film that is there already keeps it here too, since ffmpeg would ask.
 - **Time zone and language** are the laptop's.
 
 Afterwards the files it made or changed come back, up to 50 MB: all that git doesn't ignore, what it named, and `brings`. For `frames/%04d.png` or `live.m3u8` that
