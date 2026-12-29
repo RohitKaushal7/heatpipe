@@ -1,6 +1,5 @@
 import { HERE, type Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
-import type { Month } from "./frame.ts";
 import { pressing } from "./needs.ts";
 import { gist, lives, type Today, today } from "./past.ts";
 import { clean, cut } from "./sheet.ts";
@@ -31,7 +30,7 @@ export type Detail = {
   needs: string[];
   machines: (Pick<
     MachineNow,
-    "name" | "short" | "own" | "state" | "madeAt" | "about" | "goesAt" | "cpus" | "memory"
+    "name" | "short" | "account" | "own" | "state" | "madeAt" | "about" | "goesAt" | "cpus" | "memory"
   > & {
     /** Of each core, in percent. */
     cores: number[];
@@ -50,8 +49,8 @@ export type Detail = {
   })[];
   today: Today;
   last: { id: string; command: string; project: string; ms: number; endedAt: number; code: number | null }[];
-  spent: number | null;
-  limit: number | null;
+  /** What each account has cost this month, in dollars, in the order they are tried. One that can't be asked is among what `needs` a person. */
+  month: { account: string; spent: number; limit: number }[];
 };
 
 const NONE: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
@@ -96,18 +95,16 @@ export function glance(s: Status | null, now: number, p = NONE): Glance {
   };
 }
 
-export function detail(s: Status | null, p: Past, month: Month[], now: number): Detail {
+export function detail(s: Status | null, p: Past, month: Detail["month"], now: number): Detail {
   const { machines, runs, needs } = nowView(s, p, now, null);
   const dollars = new Map(lives(p, now).map((l) => [l.name, l.dollars]));
-  const share = (m: Month) => (m.limit > 0 ? m.spent / m.limit : 0);
-  const nearest = month.toSorted((a, b) => share(b) - share(a))[0];
   return {
     ...{ glance: glance(s, now, p), silent: s === null && machines.length > 0, needs },
     machines: machines.map((m) => {
       const { name, own, state, madeAt, about, goesAt, cpus, memory, load } = m;
       const cost = dollars.get(name);
       return {
-        ...{ name, short: m.short, own, state, madeAt, about, goesAt, cpus, memory },
+        ...{ name, short: m.short, account: m.account, own, state, madeAt, about, goesAt, cpus, memory },
         ...{ cores: (load?.cores ?? []).map(percent), ram: load?.ram ?? null },
         dollars: own || cost === undefined ? null : Math.round(cost * 1000) / 1000,
         runs: runs
@@ -127,8 +124,7 @@ export function detail(s: Status | null, p: Past, month: Month[], now: number): 
         ...{ id: r.id, command: short(r.command), project: r.project, ms: r.endedAt! - r.at },
         ...{ endedAt: r.endedAt!, code: r.code },
       })),
-    spent: nearest ? Math.round(nearest.spent * 100) / 100 : null,
-    limit: nearest?.limit ?? null,
+    month: month.map((m) => ({ ...m, spent: Math.round(m.spent * 100) / 100 })),
   };
 }
 

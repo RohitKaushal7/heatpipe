@@ -3,7 +3,6 @@ import { openDb, type Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
-import type { Month } from "./frame.ts";
 import { type Detail, detail, steady } from "./glance.ts";
 import { dayStarts } from "./past.ts";
 import { fromDaemon } from "./source.ts";
@@ -13,7 +12,7 @@ export type Followed = {
   /** Null if there is no daemon. */
   status(): Promise<Status | null>;
   past(since: number): Past;
-  month(s: Status | null): Promise<Month[]>;
+  month(s: Status | null): Promise<Detail["month"]>;
   print(line: string): void;
   now(): number;
   isOver(): boolean;
@@ -54,9 +53,14 @@ export async function followHere(): Promise<number> {
     },
     past: (since) => db.past(since),
     async month(s) {
-      if (s) return s.accounts.flatMap((a) => ("error" in a ? [] : [{ spent: a.spent, limit: a.limit }]));
+      if (s)
+        return s.accounts.flatMap((a) =>
+          "error" in a ? [] : [{ account: a.account, spent: a.spent, limit: a.limit }],
+        );
       const all = await readAccounts(configDir()).catch(() => []);
-      return all.flatMap((a) => (isCloud(a) ? [{ spent: db.spent(a.name, Date.now()), limit: a.monthlyLimit }] : []));
+      return all.flatMap((a) =>
+        isCloud(a) ? [{ account: a.name, spent: db.spent(a.name, Date.now()), limit: a.monthlyLimit }] : [],
+      );
     },
     print: (line) => void process.stdout.write(`${line}\n`),
     now: Date.now,

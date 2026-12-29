@@ -43,6 +43,8 @@ export type MachineNow = {
   name: string;
   /** What tells it from the others: the last letters of a name of heatpipe's, or the person's own name for it. */
   short: string;
+  /** The account it is in, by its name in the configuration. Null: nobody knows. */
+  account: string | null;
   /** Its size, as the cloud calls it. */
   kind: string;
   /** Someone made it themselves. heatpipe never deletes it. */
@@ -103,6 +105,7 @@ export const monthStart = (now: number): number => {
 };
 /** "host:mine:box" is a machine somebody made: its account, and the name SSH knows. */
 const ownName = (name: string) => name.split(":").slice(2).join(":") || name;
+const ownAccount = (name: string) => (name.startsWith("host:") && name.split(":")[1]) || null;
 export const shortName = (name: string): string =>
   name.startsWith("host:") ? ownName(name) : name.replace(/^heatpipe-/, "");
 
@@ -139,7 +142,7 @@ export function nowView(
       }[m.why === GOING ? GOING : m.state] as MachineNow["state"] | undefined;
       machines.push({
         ...{ name, short: shortName(name), kind: size, own: false, state: state ?? "up", madeAt, about: about(name) },
-        ...{ goesAt, cpus: cpus ?? load?.cores.length ?? 0, memory: memory ?? load?.ramOf ?? null },
+        ...{ account: a.account, goesAt, cpus: cpus ?? load?.cores.length ?? 0, memory: memory ?? load?.ramOf ?? null },
         load: silentFor ? null : (load ?? null),
       });
       if (runs && !silentFor) uses.set(name, runs);
@@ -147,10 +150,10 @@ export function nowView(
     }
   }
   if (!s)
-    for (const { name, size, madeAt, readyAt, goneAt, from, cpus, memory } of p.machines)
+    for (const { name, account, size, madeAt, readyAt, goneAt, from, cpus, memory } of p.machines)
       if (goneAt === null)
         machines.push({
-          ...{ name, short: shortName(name), kind: size, own: false, madeAt },
+          ...{ name, short: shortName(name), account, kind: size, own: false, madeAt },
           state: readyAt || from === null ? "up" : "starting", // (from null: made before heatpipe noted either)
           ...{ about: about(name), goesAt: null, cpus: cpus ?? 0, memory, load: null },
         });
@@ -159,6 +162,7 @@ export function nowView(
     machines.push({
       ...{ name: h.name, short: shortName(h.name), kind: "your own", own: true, state: h.up ? "up" : "away" },
       ...{ madeAt: null, about: null, goesAt: null, cpus: load?.cores.length ?? 0, memory: load?.ramOf ?? null, load },
+      account: ownAccount(h.name),
     });
     if (h.up && h.use) uses.set(h.name, h.use.runs);
   }
@@ -187,6 +191,7 @@ export function nowView(
     machines.push({
       ...{ name: NEW, short: "a new machine", kind: "", own: false, state: "starting", madeAt: first.at },
       ...{ about: typical.image ?? typical.plain, goesAt: null, cpus: 0, memory: null, load: null },
+      account: s?.waiting?.find((_, i) => waiting[i] === first)?.account ?? null,
     });
 
   // One that the daemon doesn't speak of, but where something runs all the same.
@@ -195,6 +200,7 @@ export function nowView(
       machines.push({
         ...{ name: machine, short: shortName(machine), kind: "", own: machine.startsWith("host:"), state: "away" },
         ...{ madeAt: null, about: null, goesAt: null, cpus: 0, memory: null, load: null },
+        account: recorded.get(machine)?.account ?? ownAccount(machine),
       });
 
   const running = (s?.running ?? p.runs.filter((r) => r.endedAt === null)).toSorted((a, b) => a.at - b.at);
@@ -258,7 +264,7 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
     const runs = p.runs.filter((r) => r.machine === h.name);
     const cpus = h.use?.load?.cores.length ?? (Math.ceil(Math.max(0, ...its.map((m) => m.most))) || null);
     return {
-      ...{ name: h.name, account: h.name.split(":")[1] ?? "", size: "yours", price: 0, dollars: 0 },
+      ...{ name: h.name, account: ownAccount(h.name) ?? "", size: "yours", price: 0, dollars: 0 },
       ...{ madeAt: Math.min(now, its[0]?.at ?? now, runs[0]?.at ?? now), readyAt: null, goneAt: null, why: null },
       ...{ from: null, cpus, memory: h.use?.load?.ramOf ?? null, runs, minutes: its },
       ...{ idleMs: 0, runningMs: 0, startingMs: null },

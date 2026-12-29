@@ -133,7 +133,7 @@ test("today: one with as many cores as nobody knows goes by the most it ever use
 
 test("the panel gets each machine with its commands, today, the last that ended, and the month", () => {
   const p = pastOf(FLEETS.three, NOW);
-  const d = detail(statusOf(FLEETS.three, NOW), p, [{ spent: 20.807, limit: 50 }], NOW);
+  const d = detail(statusOf(FLEETS.three, NOW), p, [{ account: "work", spent: 20.807, limit: 50 }], NOW);
   expect(d.machines.map((m) => [m.short, m.state, m.own, m.runs.map((r) => r.command)])).toEqual([
     ["kvqmna", "up", false, ["ffmpeg -i take-4.mov -preset slow out.mp4", "cargo build --release", "pnpm test packages/web"]], // biome-ignore format: a line
     ["xhdwtr", "starting", false, ["go test ./..."]],
@@ -148,22 +148,46 @@ test("the panel gets each machine with its commands, today, the last that ended,
   expect([own!.dollars, own!.madeAt]).toEqual([null, null]);
   expect(d.last).toHaveLength(3);
   expect(d.last.every((r) => r.ms > 0)).toBe(true);
-  expect([d.spent, d.limit]).toEqual([20.81, 50]);
+  expect(d.month).toEqual([{ account: "work", spent: 20.81, limit: 50 }]);
   expect(d.today.steps.length).toBeGreaterThan(100);
   expect(d.glance).toEqual(of(FLEETS.three));
+});
+
+test("each machine says whose account it is in, however heatpipe knows of it", () => {
+  const p = pastOf(FLEETS.three, NOW);
+  const whose = (s: Status | null, past = p) => detail(s, past, [], NOW).machines.map((m) => [m.short, m.account]);
+  const s = statusOf(FLEETS.three, NOW);
+  const [work] = s.accounts;
+  const [k3, fresh] = "error" in work! ? [] : work!.machines;
+  s.accounts = [
+    { ...work!, machines: [k3!] },
+    { ...work!, account: "home", machines: [fresh!] },
+  ] as Status["accounts"];
+  s.waiting = s.waiting!.map((w) => ({ ...w, account: "home" }));
+  expect(whose(s)).toEqual([["kvqmna", "work"], ["xhdwtr", "home"], ["attic", "mine"]]); // biome-ignore format: a line
+  // One that was asked for and isn't there yet: the account it will be in.
+  const asked = statusOf(FLEETS.none, NOW);
+  const wait = {
+    command: "go test ./...",
+    project: "ledger-0123abcd",
+    machine: null,
+    for: SECOND,
+    why: "machine" as const,
+  };
+  asked.waiting = [{ ...wait, account: "home" }];
+  expect(whose(asked)).toEqual([["a new machine", "home"]]);
+  // Without a daemon, or with an account that can't be asked, the record knows.
+  expect(whose(null)).toContainEqual(["kvqmna", "work"]);
+  const silent = statusOf(FLEETS.one, NOW, { accounts: [{ account: "work", error: "no answer" }] });
+  expect(whose(silent)).toEqual([["kvqmna", "work"]]);
+  silent.running = [{ ...silent.running[0]!, machine: "heatpipe-zzzzzz" }, { ...silent.running[0]!, machine: "host:mine:attic" }]; // biome-ignore format: a line
+  expect(whose(silent)).toEqual([["zzzzzz", null], ["attic", "mine"]]); // biome-ignore format: a line
 });
 
 test("without a daemon the panel goes by the record alone", () => {
   const p = pastOf([], NOW);
   const d = detail(null, p, [], NOW);
-  expect([d.glance.state, d.silent, d.machines, d.spent, d.limit, d.needs]).toEqual([
-    "none",
-    false,
-    [],
-    null,
-    null,
-    [],
-  ]);
+  expect([d.glance.state, d.silent, d.machines, d.month, d.needs]).toEqual(["none", false, [], [], []]);
   expect(d.last).toHaveLength(3);
   // One that is up all the same costs money, so it isn't kept quiet.
   const left = detail(null, pastOf(FLEETS.one, NOW), [], NOW);
@@ -179,10 +203,10 @@ test("what ran on the laptop isn't among the last, and a machine's own trouble i
   expect(d.needs).toEqual(["the base of shop can't be built, so heatpipe uses an older one or none: no"]);
 });
 
-test("of several accounts the one nearest its limit is named", () => {
-  const month = [{ spent: 20, limit: 50 }, { spent: 9, limit: 10 }, { spent: 1, limit: 0 }]; // biome-ignore format: a line
-  const d = detail(null, NONE, month, NOW);
-  expect([d.spent, d.limit]).toEqual([9, 10]);
+test("what the month has cost is told for each account, in the order they are tried", () => {
+  const month = [{ account: "work", spent: 20.807, limit: 50 }, { account: "home", spent: 9, limit: 10 }]; // biome-ignore format: a line
+  expect(detail(null, NONE, month, NOW).month).toEqual([{ account: "work", spent: 20.81, limit: 50 }, month[1]!]);
+  expect(detail(null, NONE, [], NOW).month).toEqual([]);
 });
 
 test("times that differ by a little only because they were worked out anew stay as they were", () => {

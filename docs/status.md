@@ -134,9 +134,9 @@ After you switch to a smaller machine, only the minutes on that machine and on l
   writes it whenever something changes. It contains the state (starting, running, idle, or needs you), the load of the cores as six numbers, one
   running command, and the time when the machine will be deleted. While a machine is up, the file is also written at least every 10 seconds. So if it
   says that a machine is up but is more than 30 seconds old, the daemon that wrote it is gone. While no machine is up, nothing is written.
-- **`heatpipe status --follow`**, for as long as someone is looking closely. It prints one line of JSON with each machine, its cores and commands, the
-  day in steps of five minutes, the latest commands and the month's cost. When any of that changes it prints another line, at most once a second. It
-  doesn't start a daemon, and it ends when the program that started it ends.
+- **`heatpipe status --follow`**, for as long as someone is looking closely. It prints one line of JSON with each machine, its account, cores and
+  commands, the day in steps of five minutes, the latest commands and what each account has cost this month. When any of that changes it prints another
+  line, at most once a second. It doesn't start a daemon, and it ends when the program that started it ends.
 - **`heatpipe stop RUN`** and **`heatpipe down --force MACHINE`**, for buttons.
 
 `src/status/glance.ts` defines the format of both. The field `v` goes up when there is a change that readers have to know about.

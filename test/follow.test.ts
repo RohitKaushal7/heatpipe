@@ -21,7 +21,7 @@ async function lines(answers: (Status | null | Error)[]) {
       looks.push(since);
       return pastOf(FLEETS.none, NOW);
     },
-    month: async () => [{ spent: 1, limit: 50 }],
+    month: async () => [{ account: "work", spent: 1, limit: 50 }],
     print: (line) => void printed.push(JSON.parse(line)),
     now: () => now,
     isOver: () => i >= answers.length,
