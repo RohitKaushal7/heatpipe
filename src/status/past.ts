@@ -30,7 +30,7 @@ export const work = (r: RunRow): number => r.cpuMs ?? (r.endedAt === null ? 0 : 
 export const onMachines = (runs: RunRow[]): RunRow[] => runs.filter((r) => r.machine !== HERE);
 
 /** `heatpipe shell`, which is in the record as well: that took as long as somebody looked around. */
-const isShell = (r: RunRow) => /^heatpipe shell(?: |$)/.test(r.command);
+export const isShell = (r: RunRow) => /^heatpipe shell(?: |$)/.test(r.command);
 
 /** What makes two runs the same command. */
 export const keyOf = (r: RunRow): string => `${r.project}\0${r.key ?? r.command}`;

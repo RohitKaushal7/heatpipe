@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Past, PastMachine, RunRow } from "../src/laptop/db.ts";
-import { learnIdle, pausesOf, winsOf } from "../src/status/learn.ts";
+import { allBusy, factsOf, learnIdle, learnSize, pausesOf, winsOf } from "../src/status/learn.ts";
 import { DAY, HOUR, MINUTE, pastOf, SECOND } from "./fleet.ts";
 
 /** A Friday. */
 const NOW = new Date("2027-01-15T16:20:00").getTime();
 const GB = 2 ** 30;
+const SIZES = [4, 8, 16].map((cpus) => ({ slug: `c-${cpus}`, cpus, memory: cpus * 2 * GB, price: cpus / 32 }));
 const at = (local: string) => new Date(`2027-01-15T${local}:00`).getTime();
 let ids = 0;
 const run = (machine: string, from: number, to: number | null, o: Partial<RunRow> = {}): RunRow => ({
@@ -163,4 +164,122 @@ test("replayed as it was set, it comes to what the record says was paid", () => 
   const { money } = got.options.find((x) => x.value === 10)!;
   expect(Math.abs(money / paid - 1)).toBeLessThan(0.05);
   expect(got.advice).toEqual({ is: "better", value: 20, sure: "sure" });
+  const size = learnSize(month, { account: "work", now, size: "c-16", sizes: SIZES, waitingCosts: 0.2 })!;
+  expect(size.advice).toEqual({ is: "better", value: "c-8", sure: "sure" });
+  expect(size.options.map((x) => [x.value, Math.round(x.total), Math.round(x.waited), x.over])).toEqual([
+    ["c-4", 85, 389, 81],
+    ["c-8", 24, 52, 0],
+    ["c-16", 27, 0, 0],
+  ]);
+});
+
+/** Seven days, each with a machine that was up for an hour and used so many cores and GB in each minute. */
+function used(cores: number[], gb: number[], days = 7, cpus = 16): Past {
+  const p = past({});
+  for (let ago = days - 1; ago >= 0; ago--) {
+    const from = at("10:00") - ago * DAY;
+    const name = `heatpipe-day${ago}`;
+    p.machines.push(machine(name, from, from + HOUR, { price: cpus / 32, cpus }));
+    for (let i = 0; i < 60; i++) {
+      const most = cores[i % cores.length]!;
+      p.minutes.push({ machine: name, at: from + i * MINUTE, cores: most, most, ram: gb[i % gb.length]! * GB });
+    }
+  }
+  return p;
+}
+const size = (p: Past, o: { size?: string; waitingCosts?: number } = {}) =>
+  learnSize(p, { account: "work", now: NOW, size: "c-16", sizes: SIZES, waitingCosts: 0.2, ...o });
+
+test("a machine whose cores are never used could be a smaller one", () => {
+  const got = size(used([3, 4, 1], [6]))!;
+  expect(got.advice).toEqual({ is: "better", value: "c-4", sure: "sure" });
+  // An hour a day for 30 days.
+  expect(got.options.map((x) => [x.value, x.money, x.waited, x.over])).toEqual([
+    ["c-4", 3.75, 0, 0],
+    ["c-8", 7.5, 0, 0],
+    ["c-16", 15, 0, 0],
+  ]);
+});
+
+test("one minute over a smaller machine's memory rules it out, and a minute with more cores than it has makes it slower", () => {
+  const p = used([3], [6]);
+  p.minutes[5]!.ram = 7.3 * GB; // (more than 90% of 8)
+  const got = size(p)!;
+  expect(got.options.map((x) => x.over)).toEqual([1, 0, 0]);
+  expect(got.advice).toMatchObject({ is: "better", value: "c-8" });
+  // 12 of 60 minutes with 16 cores in use: each could take twice as long on 8, and four times on 4.
+  const busy = size(used([16, 2, 2, 2, 2], [4]))!;
+  expect(busy.options.map((x) => Math.round(x.waited))).toEqual([1080, 360, 0]);
+  expect(busy.advice).toEqual({ is: "fits", from: "c-16", to: "c-16" });
+});
+
+test("a size is judged only by machines at least as large, and by none if nobody knows it", () => {
+  expect(size(used([4], [2], 7, 4), { size: "c-8" })).toBeNull();
+  expect(size(used([3], [2]), { size: "s-1vcpu-1gb" })).toBeNull();
+  expect(size(past({}))).toBeNull();
+  expect(size(used([3], [2], 5))!.advice).toEqual({ is: "learning", days: 5 });
+  expect(size(used([3], [2], 7, 16), { size: "c-4" })!.options.map((x) => x.value)).toEqual(["c-4"]);
+});
+
+test("the facts: this month at this pace, the longest run, and what a setting could let go to a machine", () => {
+  const p = past({
+    machines: Array.from({ length: 10 }, (_, i) =>
+      machine(`heatpipe-${i}`, at("10:00") - i * DAY, at("12:00") - i * DAY),
+    ),
+    runs: [
+      run("heatpipe-1", at("10:01") - DAY, at("10:43") - DAY),
+      run("heatpipe-1", at("10:01") - DAY, at("11:50") - DAY, { command: "heatpipe shell" }),
+      ...Array.from({ length: 6 }, (_, i) =>
+        run("here", at("09:00") + i * MINUTE, at("09:01") + i * MINUTE, {
+          because: "variable",
+          reason: "DATABASE_URL is set for it",
+        }),
+      ),
+      ...Array.from({ length: 4 }, () =>
+        run("here", at("09:30"), at("09:31"), { because: "file", reason: "it names a file" }),
+      ),
+      ...Array.from({ length: 9 }, () =>
+        run("here", at("09:30"), at("09:31"), { because: "short", reason: "it is short" }),
+      ),
+    ],
+  });
+  const got = factsOf(p, { account: "work", now: NOW, spent: 12, limit: 50, maxRunHours: 6 });
+  // $1.20 a day, and 16 days and 7 h 40 min to go.
+  expect(got.month.byEnd).toBeCloseTo(12 + 1.2 * (16 + (7 + 40 / 60) / 24), 2);
+  expect([got.month.limit, got.month.reachedAt]).toEqual([50, null]);
+  expect(got.longest).toEqual({ ms: 42 * MINUTE, limit: 6 * HOUR });
+  expect(got.kept).toEqual([{ reason: "DATABASE_URL is set for it", project: "shop", runs: 6 }]);
+  const tight = factsOf(p, { account: "work", now: NOW, spent: 12, limit: 18, maxRunHours: 6 });
+  expect(tight.month.reachedAt! - NOW).toBeCloseTo(5 * DAY, -4);
+  const spent = factsOf(past({}), { account: "work", now: NOW, spent: 51, limit: 50, maxRunHours: 6 });
+  expect(spent.month).toEqual({ byEnd: 51, limit: 50, reachedAt: NOW });
+  const none = factsOf(past({}), { account: "work", now: NOW, spent: 0, limit: 50, maxRunHours: 6 });
+  expect(none).toEqual({ month: { byEnd: 0, limit: 50, reachedAt: null }, longest: null, kept: [] });
+});
+
+test("how often all cores were busy", () => {
+  const share = (p: Past) => allBusy(p, { account: "work", now: NOW, cpus: 16 });
+  expect(share(used([16, 15.5, 8, 4, 0.2], [4]))).toBeCloseTo(2 / 4, 6); // (a quiet minute isn't one of them)
+  expect(share(used([0.1], [4]))).toBeNull();
+  expect(share(past({}))).toBeNull();
+});
+
+test("a month of 20,000 runs and 45,000 minutes is worked out in a moment", () => {
+  const p = past({});
+  for (let i = 0; i < 600; i++) {
+    const from = NOW - 29 * DAY + i * 69 * MINUTE;
+    p.machines.push(machine(`heatpipe-${i}`, from, from + 60 * MINUTE));
+    for (let k = 0; k < 33; k++) p.runs.push(run(`heatpipe-${i}`, from + (1 + k) * MINUTE, from + (1.5 + k) * MINUTE));
+    for (let k = 0; k < 75; k++)
+      p.minutes.push({ machine: `heatpipe-${i}`, at: from + k * 48_000, cores: 4, most: 9, ram: 3 * GB });
+  }
+  // (the best of a few: whatever else the laptop does at that moment isn't meant)
+  const times = Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    learnIdle(p, { account: "work", now: NOW, idleMinutes: 10, price: 0.5, waitingCosts: 0.2 });
+    learnSize(p, { account: "work", now: NOW, size: "c-16", sizes: SIZES, waitingCosts: 0.2 });
+    factsOf(p, { account: "work", now: NOW, spent: 1, limit: 50, maxRunHours: 6 });
+    return performance.now() - start;
+  });
+  expect(Math.min(...times)).toBeLessThan(process.env.CI ? 300 : 60);
 });

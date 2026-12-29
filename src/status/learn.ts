@@ -1,5 +1,5 @@
-import type { Past, PastMachine } from "../laptop/db.ts";
-import { dayStarts, typicalStart } from "./past.ts";
+import { HERE, type Past, type PastMachine } from "../laptop/db.ts";
+import { dayStarts, days, isShell, lives, projectName, typicalStart } from "./past.ts";
 
 // What other settings would have come to: the last 30 days of the record are gone through again with each other value, and what
 // the machines would have cost is weighed against what somebody would have waited. No drawing, no clock and no database in here.
@@ -172,4 +172,106 @@ export function learnIdle(
     ...{ set: o.idleMinutes, now: o.now, waitingCosts: o.waitingCosts },
     ...{ first: pauses[0]!.day, days: byDay.length },
   });
+}
+
+/** `memory` in bytes, `price` in dollars an hour. */
+export type SizeInfo = { slug: string; cpus: number; memory: number; price: number };
+/** More than this part of its memory, and a machine is too small. */
+const FULL = 0.9;
+/** The minutes of the last 30 days, of machines with at least so many cores: a smaller one can't show that more would have been used. */
+function minutesOf(p: Past, o: { account: string; now: number; cpus: number }) {
+  const machines = machinesOf(p, o.account);
+  const since = dayStarts(o.now, RANGE)[0]!;
+  const minutes = p.minutes.filter((m) => m.at >= since && (machines.get(m.machine)?.cpus ?? 0) >= o.cpus);
+  return { minutes, machines };
+}
+
+/** What each smaller size, and the one that is set, would have come to. A minute in which more cores were busy at some moment than a
+ * size has could have been that much longer at most, so this errs towards the size there is. Null if nobody knows the size that is
+ * set, or no minute was noted. */
+export function learnSize(
+  p: Past,
+  o: { account: string; now: number; size: string; sizes: SizeInfo[]; waitingCosts: number },
+): Learned<string> | null {
+  const current = o.sizes.find((s) => s.slug === o.size);
+  if (!current) return null;
+  const { minutes, machines } = minutesOf(p, { ...o, cpus: current.cpus });
+  if (minutes.length === 0) return null;
+  const byDay = [...Map.groupBy(minutes, (m) => dayOf(m.at))].toSorted(([a], [b]) => a - b);
+  // A machine is paid for on the day it was made, or on the first one that anything is known of.
+  const upOn = new Map<number, number>();
+  for (const name of new Set(minutes.map((m) => m.machine))) {
+    const m = machines.get(name)!;
+    const made = dayOf(m.madeAt);
+    const day = (byDay.find(([at]) => at >= made) ?? byDay.at(-1)!)[0];
+    upOn.set(day, (upOn.get(day) ?? 0) + (m.goneAt ?? o.now) - m.madeAt);
+  }
+  const comesTo = (s: SizeInfo) =>
+    byDay.map(([day, list]): DaySum => {
+      const longer = s === current ? 0 : list.reduce((sum, m) => sum + Math.max(0, m.most / s.cpus - 1), 0);
+      return { money: (((upOn.get(day) ?? 0) + longer * MINUTE) / HOUR) * s.price, waited: longer, starts: 0 };
+    });
+  const sizes = o.sizes.filter((s) => s.cpus <= current.cpus).toSorted((a, b) => a.cpus - b.cpus);
+  const over = (slug: string) => {
+    const { memory } = sizes.find((s) => s.slug === slug)!;
+    return slug === o.size ? 0 : minutes.filter((m) => m.ram > FULL * memory).length;
+  };
+  return learned(new Map(sizes.map((s) => [s.slug, comesTo(s)])), {
+    ...{ set: o.size, now: o.now, waitingCosts: o.waitingCosts, over },
+    ...{ first: byDay[0]![0], days: byDay.length },
+  });
+}
+
+/** Of the minutes in which something ran, how many had all cores busy, from 0 to 1. Null without any. */
+export function allBusy(p: Past, o: { account: string; now: number; cpus: number }): number | null {
+  const busy = minutesOf(p, o).minutes.filter((m) => m.most >= 0.5);
+  return busy.length === 0 ? null : busy.filter((m) => m.most >= 0.95 * o.cpus).length / busy.length;
+}
+
+export type Facts = {
+  /** What this month comes to if it goes on like this, and when the limit is reached then, if it is. */
+  month: { byEnd: number; limit: number; reachedAt: number | null };
+  /** The longest run, and how long one may take. In ms. */
+  longest: { ms: number; limit: number } | null;
+  /** Why heavy commands stayed on the laptop though a setting could change that. */
+  kept: { reason: string; project: string; runs: number }[];
+};
+/** What a line in a project's configuration or another program on the machine could change. */
+const CHANGEABLE = ["variable", "file", "ffmpeg"];
+const OFTEN = 5;
+/** What can be counted and needs no replay. */
+export function factsOf(
+  p: Past,
+  o: { account: string; now: number; spent: number; limit: number; maxRunHours: number },
+): Facts {
+  const machines = machinesOf(p, o.account);
+  const since = dayStarts(o.now, RANGE)[0]!;
+  const runs = p.runs.filter((r) => machines.has(r.machine));
+
+  const mine = lives({ ...p, machines: [...machines.values()], runs }, o.now);
+  const cost = days(mine, [], o.now, RANGE, p.images);
+  const paid = cost.reduce((sum, d) => sum + d.running + d.idle + d.starting + d.image, 0);
+  const first = Math.max(since, dayOf(Math.min(o.now, ...mine.map((m) => m.madeAt))));
+  const aDay = (paid * toMonth(first, o.now)) / RANGE;
+  const today = new Date(o.now);
+  const end = new Date(today.getFullYear(), today.getMonth() + 1, 1).getTime();
+  const byEnd = o.spent + (aDay * (end - o.now)) / DAY;
+  const left = o.limit - o.spent;
+  const reachedAt = byEnd <= o.limit ? null : left <= 0 ? o.now : o.now + (left / aDay) * DAY;
+
+  const longest = runs.reduce(
+    (most, r) => (r.endedAt === null || r.at < since || isShell(r) ? most : Math.max(most, r.endedAt - r.at)),
+    0,
+  );
+  const stayed = p.runs.filter((r) => r.machine === HERE && r.at >= since && CHANGEABLE.includes(r.because ?? ""));
+  const kept = [...Map.groupBy(stayed, (r) => `${r.project}\0${r.reason}`).values()]
+    .filter((list) => list.length >= OFTEN && list[0]!.reason)
+    .toSorted((a, b) => b.length - a.length)
+    .slice(0, 2)
+    .map((list) => ({ reason: list[0]!.reason!, project: projectName(list[0]!.project), runs: list.length }));
+  return {
+    month: { byEnd, limit: o.limit, reachedAt },
+    longest: longest > 0 ? { ms: longest, limit: o.maxRunHours * HOUR } : null,
+    kept,
+  };
 }
