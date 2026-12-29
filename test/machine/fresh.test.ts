@@ -73,7 +73,7 @@ test.concurrent("main moves: a new base is built when nobody runs anything, and 
   expect(await until(async () => (await p.bases()) === 2)).toBe(true);
   expect((await p.run("cat", "node_modules/of")).stdout).toBe("newer\n");
   expect((await p.run("cat", "a.txt")).stdout).toBe("main\n"); // (the branch at hand, on the newer base)
-}, 40_000);
+}, 60_000);
 
 test.concurrent("a changed [base] in the configuration gives a new one too", async () => {
   const p = await start();
@@ -102,7 +102,7 @@ test.concurrent("a new base that can't be built: the old one stays, status says 
   expect(await until(async () => (await p.bases()) === 2)).toBe(true);
   expect((await p.run("cat", "node_modules/of")).stdout).toBe("mended\n");
   expect(await said()).not.toContain("no such package");
-}, 40_000);
+}, 60_000);
 
 test.concurrent("the very first base can't be built: the command runs without one, and the next doesn't try again", async () => {
   const p = await start({

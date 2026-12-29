@@ -11,13 +11,12 @@ import type { Route } from "../laptop/messages.ts";
 import { keepOutput, sweepOutput } from "../laptop/output.ts";
 import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
-import { receiver } from "../laptop/receive.ts";
+import { hooksIn, receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
-import { NO_GIT_ENV, takeSnapshot } from "../laptop/snapshot.ts";
+import { takeSnapshot } from "../laptop/snapshot.ts";
 import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
 import { placeAndLanguage } from "../laptop/variables.ts";
 import { depsKey } from "../shared/deps.ts";
-import { run } from "../shared/proc.ts";
 import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { asTyped, FAILED, raise, say, write } from "./common.ts";
@@ -50,6 +49,8 @@ export type Routed = {
   maxSend: number;
   /** Files in the project that git ignores and are wanted back. */
   brings: string[];
+  /** Of folders among `out`: which names in them were meant. */
+  many: { folder: string; name: RegExp }[];
   /** Throws if it runs on the laptop by now. */
   check(): void;
   /** There is a machine for it. */
@@ -228,12 +229,18 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     const streams = [process.stdout, process.stderr];
     const { wrote } = openDb(stateRoot());
     const within = snapshots.map((s) => s.root);
+    const only = new Map<string, RegExp[]>();
+    for (const { folder, name } of routed?.many ?? []) only.set(folder, [...(only.get(folder) ?? []), name]);
     const back = receiver(
       out,
       snapshots,
       began,
       routed
-        ? { wrote, within, packages: spec?.packages, brings: routed.brings, starts: await hooksIn(p.root) }
+        ? {
+            ...{ wrote, within, packages: spec?.packages, brings: routed.brings, starts: await hooksIn(p.root) },
+            only,
+            maxBytes: MAX_BACK,
+          }
         : { wrote },
     );
     const env = {
@@ -279,7 +286,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         env,
         cpus: o.cpus,
         out,
-        folders: await foldersOf([cwd, ...out.map((f) => path.dirname(f))]),
+        folders: await foldersOf([cwd, ...out, ...out.map((f) => path.dirname(f))]),
         spec,
         depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps, needs.tools)),
         ...needs,
@@ -397,15 +404,6 @@ async function foldersOf(all: string[]): Promise<string[]> {
     );
   const found = await Promise.all([...new Set(all)].map(async (dir) => ((await is(dir)) ? [dir] : [])));
   return found.flat();
-}
-
-/** Where git finds the hooks that it starts, if the repo says so and it is in the repo. */
-async function hooksIn(root: string): Promise<string[]> {
-  const ask = ["git", "config", "--type=path", "core.hooksPath"];
-  const r = await run(ask, { cwd: root, allowFail: true, env: NO_GIT_ENV });
-  const said = Buffer.from(r.stdout).toString().trim();
-  const own = said && path.relative(root, path.resolve(root, said));
-  return own && !own.startsWith("..") ? [own] : [];
 }
 
 /** What a routed command wrote or deleted there and isn't so here. */

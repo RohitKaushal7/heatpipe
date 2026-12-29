@@ -138,6 +138,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
       routed: {
         ...{ rule: match.rule, key: match.key, why, patience },
         ...{ also: [...route.needs, ...named.inside], maxSend: route.maxSend, brings: route.brings },
+        many: named.many ?? [],
         check() {
           if (isGivenUp) throw new GivenUpError();
         },

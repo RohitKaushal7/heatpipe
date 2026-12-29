@@ -276,6 +276,33 @@ test.concurrent("a Ctrl-C there ends the loop it is in here, as without heatpipe
   expect([out, code]).toEqual(["there\nup\n", 130]);
 }, 60_000);
 
+test.concurrent("a folder that git ignores is there to write into, and what is new in it comes back", async () => {
+  const s = await warm();
+  await write(s.dir, { "out/frames/old.png": "old\n" });
+  const r = await s.l.heatpipe(s.dir, [
+    "run",
+    "--out",
+    "out/frames",
+    "--",
+    "sh",
+    "-c",
+    "ls out/frames; echo 1 > out/frames/1.png",
+  ]);
+  expect(r).toMatchObject({ code: 0, stdout: "", stderr: "" });
+  const read = (f: string) => Bun.file(path.join(s.dir, "out/frames", f)).text();
+  expect([await read("1.png"), await read("old.png")]).toEqual(["1\n", "old\n"]);
+}, 60_000);
+
+test.concurrent("once there is a machine, a first look at a large repo that takes long is waited for", async () => {
+  const s = await warm();
+  took(s, 3);
+  const slow = await tempDir();
+  // (what takes long in a large repo is reading its files)
+  await write(slow, { git: `#!/bin/sh\ncase "$*" in *" add -u") sleep 6 ;; esac\nexec ${Bun.which("git")} "$@"\n` });
+  await chmod(path.join(slow, "git"), 0o755);
+  expect(await go(s, `PATH=${slow}:$PATH; bun heavy.ts`)).toMatchObject({ out: "there\n", code: 0 });
+}, 60_000);
+
 test.concurrent("a command that fails there says that it was there, and how to run it here", async () => {
   const s = await warm();
   expect(await go(s, "bun heavy.ts 'echo no >&2; exit 9'")).toEqual({

@@ -126,6 +126,14 @@ test("a script that goes on for ever, or waits for keys in a terminal, stays her
   for (const forEver of ["jest --watch", "NODE_ENV=test jest --watchAll", "vitest watch", "tsc -w"])
     expect([forEver, go("pnpm run test", forEver)]).toEqual([forEver, null]);
   expect(go("pnpm test", "tsc && vitest", true)).toBeNull();
+  for (const wrapped of [
+    "dotenv -e .env -- vitest",
+    "env -u CI vitest",
+    "(cd a && vitest)",
+    "tsx watch a.ts",
+    "nodemon a.js",
+  ])
+    expect([wrapped, go("pnpm test", wrapped, true)]).toEqual([wrapped, null]);
   expect(go("pnpm typecheck", "vitest watch")).toBe("pnpm typecheck");
 });
 

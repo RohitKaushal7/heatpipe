@@ -161,6 +161,8 @@ test("lists, names without a value and odd settings in a shell's start-up file d
     "IFS=:",
     "set -u",
     "set -e",
+    "set -a",
+    "export name=a value=b all=c stat=d at=e rest=f",
   ]) {
     const r = p.run(`${before}; unset heatpipe_read HEATPIPE_KNOWN; . '${p.share}/hook.sh'; ${ASK}`);
     expect([before, r.out, r.err]).toEqual([before, "", ""]);
@@ -239,11 +241,41 @@ test("however its folder is written in PATH, a stand-in starts the real program 
     );
     expect([first, r.stdout.toString()]).toEqual([first, "pnpm [add] [a  b]\nCAUGHT [pnpm] [test]\n"]);
   }
-  // Empty ones stand for the folder one is in, and stay.
-  await writeFile(path.join(p.dir, "npx"), "#!/bin/sh\necho from the folder\n", { mode: 0o755 });
-  const r = Bun.spawnSync([`${p.share}/stand-ins/npx`, "x"], { cwd: p.dir, env: { ...p.env, PATH: `:${p.env.PATH}` } });
-  expect(r.stdout.toString()).toBe("from the folder\n");
-  await rm(path.join(p.dir, "npx"));
+});
+
+test("what a stand-in starts has the PATH there was, but for the stand-ins' own folder", async () => {
+  const real = await tempDir();
+  await writeFile(path.join(real, "npx"), '#!/bin/sh\necho "$PATH"\n', { mode: 0o755 });
+  const folder = `${p.share}/stand-ins`;
+  const rest = `${real}:/usr/bin:/bin`;
+  // An empty one stands for the folder one is in: none may be lost, and above all none may come from nowhere.
+  for (const [now, then] of [
+    [`${folder}:${rest}`, rest],
+    [`${folder}:${rest}:`, `${rest}:`],
+    [`:${folder}:${rest}`, `:${rest}`],
+    [`${folder}:/a b::/c*:${rest}`, `/a b::/c*:${rest}`],
+    [`${rest}:${folder}`, rest],
+    [rest, rest],
+  ] as const) {
+    const r = Bun.spawnSync(["/bin/sh", `${folder}/npx`, "x"], { cwd: p.dir, env: { ...p.env, PATH: now } });
+    expect([now, r.stdout.toString()]).toEqual([now, `${then}\n`]);
+  }
+});
+
+test("only the heatpipe that they start, or the installed one, writes them anew", async () => {
+  const q = await place();
+  const source = await tempDir({ "cli.ts": "" });
+  const other = { ...q.as, program: ["/bin/true", path.join(source, "cli.ts")] };
+  await write(q.config, { "projects/app.toml": 'repo = "github.com/acme/app"\n[route]\ncommands = ["pnpm lint"]\n' });
+  expect(await refresh(other)).toBe(false); // (as when somebody tries heatpipe out from its source)
+  expect(q.run("pnpm test").out).toBe("CAUGHT [pnpm] [test]");
+  expect(await refresh({ ...other, isInstalled: true })).toBe(true);
+  expect(await refresh(q.as)).toBe(false);
+  // A part of it is gone: as if there were no heatpipe.
+  await rm(source, { recursive: true });
+  expect(q.run("pnpm lint").out).toBe("pnpm [lint]");
+  expect(await refresh(q.as, { force: true })).toBe(true);
+  expect(q.run("pnpm lint").out).toBe("CAUGHT [pnpm] [lint]");
 });
 
 test("where nobody has switched it on, nothing is written", async () => {

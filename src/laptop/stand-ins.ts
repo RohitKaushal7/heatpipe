@@ -19,6 +19,8 @@ export type Places = {
   state: string;
   /** How heatpipe is started. */
   program: string[];
+  /** It is the one that `heatpipe` starts, and not one from a folder with its source that may be gone tomorrow. */
+  isInstalled?: boolean;
   /** Where the real programs are. */
   path: string;
 };
@@ -28,7 +30,8 @@ async function usual(): Promise<Places> {
   const link = Bun.which("heatpipe");
   const isIt = link !== null && (await realpath(link)) === (await realpath(first));
   const program = [isIt ? link : first, ...rest];
-  return { configDir: configDir(), share: shareDir(), state: stateRoot(), program, path: process.env.PATH ?? "" };
+  const at = { configDir: configDir(), share: shareDir(), state: stateRoot(), path: process.env.PATH ?? "" };
+  return { ...at, program, isInstalled: isIt };
 }
 const folderOf = (p: Places) => path.join(p.share, "stand-ins");
 const inDouble = (text: string) => text.replace(/["$`\\]/g, "\\$&");
@@ -45,8 +48,9 @@ async function rulesIn(file: string): Promise<string[] | null> {
     return null;
   }
 }
-/** What was written last: a hash of all it depends on, the repos' own configurations, and each file's rules. */
-type Made = { of: string; carried: string[]; rules?: Record<string, string[]> };
+/** What was written last: a hash of all it depends on, the repos' own configurations, each file's rules, and which heatpipe it
+ * starts. */
+type Made = { of: string; carried: string[]; rules?: Record<string, string[]>; program?: string[] };
 
 /** Writes the stand-ins and the hook if a configuration has changed since. `carried`: a repo's own configuration, to be looked at
  * from now on as well. Only once somebody has switched routing on: that is what `force` is for. True if anything was written. */
@@ -57,6 +61,7 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
     .json()
     .catch(() => null)) as Made | null;
   if (!made && !o.force) return false;
+  if (!o.force && !p.isInstalled && made?.program && !Bun.deepEquals(made.program, p.program)) return false;
   const carried = [...new Set([...(made?.carried ?? []), ...(o.carried ? [o.carried] : [])])];
   const own = path.join(p.configDir, "projects");
   const names = (await readdir(own).catch(() => [])).filter((f) => f.endsWith(".toml")).sort();
@@ -79,11 +84,13 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
   const wanted = [...STARTERS, ...programs].filter((n) => /^[\w.+-]+$/.test(n) && Bun.which(n, { PATH: real }));
   // None is ever removed: a shell that is open remembers where a program was, and wouldn't look for it elsewhere.
   const all = new Set([...wanted, ...(await readdir(folder))]);
+  const [first, ...more] = p.program.filter((w) => path.isAbsolute(w)).map(inSingle);
+  const isThere = [`[ -x ${first} ]`, ...more.map((w) => `[ -e ${w} ]`)].join(" && ");
   const fill = (text: string, name = "") =>
     text
       .replaceAll("@DIR@", inDouble(folder))
       .replaceAll("@SHARE@", inDouble(p.share))
-      .replaceAll("@PROGRAM@", inDouble(p.program[0]!))
+      .replaceAll("@IS_THERE@", isThere)
       .replaceAll("@HEATPIPE@", p.program.map(inSingle).join(" "))
       .replaceAll("@WORDS@", words.join(" | ") || "''")
       .replaceAll("@NAME@", name);
@@ -96,7 +103,11 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
   };
   for (const name of all) await put(path.join(folder, name), fill(standIn, name), 0o755);
   await put(path.join(p.share, "hook.sh"), fill(hook), 0o644);
-  await put(mark, JSON.stringify({ of, carried, rules: Object.fromEntries(each) } satisfies Made), 0o644);
+  await put(
+    mark,
+    JSON.stringify({ of, carried, rules: Object.fromEntries(each), program: p.program } satisfies Made),
+    0o644,
+  );
   return true;
 }
 

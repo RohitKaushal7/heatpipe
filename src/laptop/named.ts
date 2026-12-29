@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { readFile, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import { looksSecret } from "../shared/secrets.ts";
@@ -11,6 +11,8 @@ export type Named = {
   folders: string[];
   /** Files that aren't there yet, and folders that get many. */
   outs: string[];
+  /** Which names were meant in those. */
+  many?: { folder: string; name: RegExp }[];
   /** Why the machine can't have all of it. */
   refused: string | null;
 };
@@ -34,19 +36,37 @@ async function placeOf(file: string): Promise<{ at: string; isThere: boolean; is
   return isDir ? { at: path.join(dir, path.basename(file)), isThere: false, isFolder: false } : null;
 }
 
-/** The first link on the way to a file in the project, from its root. */
-async function linkTo(file: string, root: string): Promise<string | null> {
-  if (!isIn(file, root) || file === root) return null;
-  let at = root;
-  for (const name of path.relative(root, file).split("/")) {
-    at = path.join(at, name);
-    if ((await lstat(at).catch(() => null))?.isSymbolicLink()) return path.relative(root, at);
+/** The links on the way to a file, from its project's root, one leading to the next, as far as they are in the project. */
+async function linksTo(file: string, root: string): Promise<string[]> {
+  const links: string[] = [];
+  for (let next: string | null = file; next && isIn(next, root) && next !== root && links.length < 40; ) {
+    let at = root;
+    const parts = path.relative(root, next).split("/");
+    next = null;
+    for (const [i, name] of parts.entries()) {
+      at = path.join(at, name);
+      const to = await readlink(at).catch(() => null);
+      if (to === null) continue;
+      links.push(path.relative(root, at));
+      next = path.resolve(path.dirname(at), to, ...parts.slice(i + 1));
+      break;
+    }
   }
-  return null;
+  return links;
 }
 /** Names that stand for many files, and files that others are written beside. */
 const MANY = /%\d*d|[*?]/;
 const WITH_OTHERS = /\.(m3u8|mpd)$/i;
+function namesFor(base: string): RegExp {
+  // (ffmpeg names the pieces of a stream after it, or by these two words)
+  if (WITH_OTHERS.test(base))
+    return new RegExp(`^(${RegExp.escape(base.replace(WITH_OTHERS, ""))}.*|init.*|chunk-.*)$`);
+  const parts = base.split(/(%\d*d|[*?])/).map((p, i) => {
+    if (i % 2 === 0) return p === "" ? "" : RegExp.escape(p);
+    return p === "*" ? "[^/]*" : p === "?" ? "[^/]" : "\\d+";
+  });
+  return new RegExp(`^${parts.join("")}$`);
+}
 
 /** What a command names of the laptop's files. When in doubt whether a word is a path, it isn't: then it has to be there by
  * itself, as what git knows is. */
@@ -76,8 +96,8 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
     const isOut = as === "out" || !p.isThere;
     if (p.at === o.root) return;
-    const link = p.isThere ? await linkTo(file, o.root) : null;
-    if (link && !isPackage(link)) add(named.inside, link); // (git may ignore it, and the command goes by its name)
+    // (git may ignore them, and the command goes by their names)
+    for (const link of await linksTo(file, o.root)) if (!isPackage(link)) add(named.inside, link);
     if (isIn(p.at, o.root)) {
       const own = path.relative(o.root, p.at);
       if (isPackage(own)) return;
@@ -106,9 +126,13 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     const p = await placeOf(folder);
     if (!p?.isFolder || MANY.test(folder)) return refuse(`there is no folder for ${word}`);
     if (p.at === o.root) return; // (what git doesn't ignore comes back by itself)
-    if (isIn(p.at, o.root)) return add(named.outs, p.at);
+    const back = () => {
+      add(named.outs, p.at);
+      named.many = [...(named.many ?? []), { folder: p.at, name: namesFor(path.basename(word)) }];
+    };
+    if (isIn(p.at, o.root)) return back();
     if (p.at === "/tmp") return refuse(`${word} becomes many files in /tmp, which holds others too`);
-    if (isIn(p.at, "/tmp") && !o.accountFolders.some((f) => isIn(p.at, f))) return add(named.outs, p.at);
+    if (isIn(p.at, "/tmp") && !o.accountFolders.some((f) => isIn(p.at, f))) return back();
     await take(folder, "in");
   }
 

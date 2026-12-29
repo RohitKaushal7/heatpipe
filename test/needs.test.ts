@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import path from "node:path";
 import { ignoredBut, whatItNames } from "../src/laptop/named.ts";
-import { setForIt } from "../src/laptop/variables.ts";
+import { placeAndLanguage, setForIt } from "../src/laptop/variables.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 test("variables that were set for a command, or changed, are told from the ones that were there", () => {
@@ -29,9 +29,33 @@ test("what shells, git, mise, agents and heatpipe itself change isn't counted", 
     },
     ...{ TZ: "UTC", LANG: "C", LC_ALL: "C", CI: "1", NO_COLOR: "1", COLORTERM: "" }, // (these go along with every run)
     ...{ CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", AI_AGENT: "x", CODEX_CI: "1", PAGER: "cat", GH_PAGER: "cat" },
+    ...{ CLAUDE_CODE_MESSAGING_TOKEN: "x", CLAUDE_EFFORT: "x", T3CODE_THREAD_ID: "x", MCP_CONNECTION_NONBLOCKING: "0" },
     ...{ HUSKY: "1", GOROOT: "/x", GOBIN: "/x", CARGO_HOME: "/x", RUSTUP_TOOLCHAIN: "x", VIRTUAL_ENV: "/x" },
   };
   expect(setForIt(theirs, " ")).toEqual([]);
+});
+
+test("what looks like an agent's own but may be meant for the command does count", () => {
+  const names = ["CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_MODEL", "CODEX_API_KEY", "MCP_SERVER_URL"];
+  const more = ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_SDK_DISABLED", "T3CODE_HOME", "XDG_CONFIG_HOME"];
+  const all = [...names, ...more];
+  expect(setForIt(Object.fromEntries(all.map((n) => [n, "x"])), " ")).toEqual(all.toSorted());
+});
+
+test("what goes along with every run is what the laptop has, also when that is empty", () => {
+  const env = {
+    CLAUDECODE: "1",
+    CI: "",
+    COLUMNS: "200",
+    TERM: "dumb",
+    LANG: "de_DE.UTF-8",
+    API_KEY: "x",
+    GIT_DIR: ".git",
+  };
+  const { TZ, ...rest } = placeAndLanguage(env);
+  expect(rest).toEqual({ CLAUDECODE: "1", CI: "", COLUMNS: "200", TERM: "dumb", LANG: "de_DE.UTF-8" });
+  expect(TZ).toBeTruthy();
+  expect(placeAndLanguage({ TZ: "" }).TZ).toBe(""); // (which is UTC)
 });
 
 test("without the hook's word nobody can tell, so every variable counts", () => {
@@ -172,6 +196,12 @@ test("a link that git ignores goes along itself as well, since the command goes 
   await write(repo, { ".gitignore": "out/\n.env\nmine\nmine.txt\n", "src/b.txt": "" });
   await symlink("src/b.txt", path.join(repo, "mine.txt"));
   await symlink(`${scratch}/in`, path.join(repo, "mine"));
+  await symlink("../mine.txt", path.join(repo, "src/twice.txt"));
+  await symlink("out/seq", path.join(repo, "to-out"));
+  expect((await go(["node", "src/twice.txt"])).inside).toEqual(["src/twice.txt", "mine.txt", "src/b.txt"]);
+  expect(await go(["node", "to-out/new.json"])).toEqual({
+    ...{ ...nothing, inside: ["to-out"], outs: [path.join(repo, "out/seq/new.json")] },
+  });
   expect(await go(["node", "mine.txt"])).toEqual({ ...nothing, inside: ["mine.txt", "src/b.txt"] });
   expect(await go(["node", "../mine/b.mp4"], { cwd: "src" })).toEqual({
     ...{ ...nothing, inside: ["mine"], folders: [`${scratch}/in`] },
@@ -246,11 +276,17 @@ test("ffmpeg: where it would ask before it replaces a file, it stays here", asyn
 test("ffmpeg: of an output that becomes many files, the folder comes back", async () => {
   const { ffmpeg, repo, scratch } = await place();
   const folder = path.join(repo, "out/seq");
-  for (const word of ["out/seq/%04d.png", "out/seq/live.m3u8", "out/seq/live.mpd"])
-    expect([word, await ffmpeg("-i", "src/a.test.ts", word)]).toEqual([
-      word,
-      { ...nothing, inside: ["src/a.test.ts"], outs: [folder] },
-    ]);
+  for (const [word, name, yes, no] of [
+    ["out/seq/%04d.png", "0001.png", "123456.png", "x0001.png"],
+    ["out/seq/a.b-%d.png", "a.b-7.png", "a.b-07.png", "a+b-7.png"],
+    ["out/seq/live.m3u8", "live.m3u8", "live12.ts", "other.mp4"],
+    ["out/seq/live.mpd", "chunk-stream0-00001.m4s", "init-stream0.m4s", "other.m4s"],
+  ] as const) {
+    const { many, ...rest } = await ffmpeg("-i", "src/a.test.ts", word);
+    expect([word, rest]).toEqual([word, { ...nothing, inside: ["src/a.test.ts"], outs: [folder] }]);
+    expect(many!.map((m) => m.folder)).toEqual([folder]);
+    expect([word, ...[name, yes, no].map((n) => many![0]!.name.test(n))]).toEqual([word, true, true, false]);
+  }
   const parts = await ffmpeg("-i", "src/a.test.ts", "-hls_segment_filename", "out/seq/%d.ts", "out/a.m3u8");
   expect(parts.outs).toEqual([folder, path.join(repo, "out")]);
   expect((await ffmpeg("-i", "src/a.test.ts", `${scratch}/in/%d.png`)).folders).toEqual([`${scratch}/in`]);

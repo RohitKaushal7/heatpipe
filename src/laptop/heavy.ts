@@ -125,6 +125,7 @@ function isForHere(plain: string[], isTerminal: boolean): boolean {
       args.some((a) => /^--ui(=true)?$/.test(a)) ||
       (isTerminal && !/^(run|bench|list|related)$/.test(args[0] ?? "") && !args.includes("--run"))
     );
+  if (program === "nodemon" || (program === "tsx" && args[0] === "watch")) return true;
   if (program !== "ffmpeg") return false;
   const inputs = args.filter((_, i) => args[i - 1] === "-i");
   return (
@@ -137,6 +138,15 @@ function isForHere(plain: string[], isTerminal: boolean): boolean {
 }
 
 type Scripts = (name: string) => string | null;
+/** What comes after programs that only set variables for it, as `cross-env CI=1`, `env -u X` or `dotenv -e .env --`. */
+function withoutEnv(words: string[]): string[] {
+  const [first = "", ...rest] = words;
+  const end = rest.indexOf("--");
+  if (/^(dotenv|dotenvx|env-cmd|infisical|doppler)$/.test(first) && end >= 0) return withoutEnv(rest.slice(end + 1));
+  if (first === "env" && /^(-u|--unset)$/.test(rest[0] ?? "")) return withoutEnv(["env", ...rest.slice(2)]);
+  if (/^(\w+=.*|cross-env|env|-i)$/.test(first)) return withoutEnv(rest);
+  return words;
+}
 /** Whether a script of the project's comes to such a command. */
 function endsInOne(plain: string[], isTerminal: boolean, script: Scripts, depth = 0): boolean {
   const [program, ...rest] = plain as [string, ...string[]];
@@ -144,11 +154,11 @@ function endsInOne(plain: string[], isTerminal: boolean, script: Scripts, depth 
   const [name = "", ...more] = program === "bun" && rest[0] === "run" ? rest.slice(1) : rest;
   const text = program === "bun" && rest[0] !== "run" && BUNS_OWN.test(name) ? null : script(name);
   if (!text) return false;
-  const parts = text.split(/&&|\|\|?|;/).map((p) => p.trim().split(/\s+/));
-  parts.at(-1)!.push(...(more[0] === "--" ? more.slice(1) : more));
+  const parts = text.split(/&&|\|\|?|;|[()]/).map((p) => p.trim().split(/\s+/));
+  const last = parts.findLastIndex((p) => p[0] !== "");
+  parts[last]?.push(...(more[0] === "--" ? more.slice(1) : more));
   return parts.some((words) => {
-    const from = words.findIndex((w) => !/^(\w+=.*|cross-env|env)$/.test(w));
-    const inner = plainForm(from < 0 ? [] : words.slice(from));
+    const inner = plainForm(withoutEnv(words));
     return inner.length > 0 && (isForHere(inner, isTerminal) || endsInOne(inner, isTerminal, script, depth + 1));
   });
 }

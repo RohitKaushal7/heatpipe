@@ -1,13 +1,28 @@
 import { fstatSync, readFileSync, readlinkSync, type Stats, statSync } from "node:fs";
 
-/** Goes along with every run: a test about dates, sorting or colors can tell, and none of them is ever a secret. */
-const WITH_EACH = /^(TZ|LANG|LC_\w+|CI|NO_COLOR|FORCE_COLOR|CLICOLOR(_FORCE)?|COLORTERM)$/;
+/** Goes along with every run, since what programs print, sort and date depends on it. None of them is ever a secret. By the second
+ * line many tools see that an agent reads what they print, and print less. */
+const WITH_EACH = new RegExp(
+  `^(${[
+    "TZ|LANG|LC_\\w+|TERM|COLUMNS|LINES|CI|NO_COLOR|FORCE_COLOR|CLICOLOR|CLICOLOR_FORCE|COLORTERM",
+    "CLAUDECODE|AI_AGENT|AGENT|CODEX_CI|CODEX_SANDBOX|CODEX_THREAD_ID|GEMINI_CLI|OPENCODE|CURSOR_AGENT",
+  ].join("|")})$`,
+);
 /** What shells, git, mise and heatpipe change by themselves, and what comes with a tool that has a version of its own there. */
 const THEIRS =
-  /^(PATH|PWD|OLDPWD|SHLVL|_|LINES|COLUMNS|TERM|TERM_PROGRAM.*|GIT_.*|_*MISE_.*|HEATPIPE.*|HUSKY.*|GOROOT|GOBIN|GOPATH|CARGO_HOME|RUSTUP_(HOME|TOOLCHAIN)|VIRTUAL_ENV)$/;
-/** What agents add for the commands they start. */
-const AGENTS =
-  /^(CLAUDE\w*|CODEX\w*|OPENCODE\w*|GEMINI_CLI\w*|T3CODE\w*|OMARCHY_AGENT\w*|AI_AGENT|MCP_\w+|OTEL_\w+|COREPACK_ENABLE_AUTO_PIN|NoDefaultCurrentDirectoryInExePath|DISABLE_(INSTALLATION_CHECKS|UPDATES|AUTOUPDATER)|(GH_)?PAGER)$/;
+  /^(PATH|IFS|PWD|OLDPWD|SHLVL|_|TERM_PROGRAM.*|GIT_.*|_*MISE_.*|HEATPIPE.*|heatpipe_.*|HUSKY.*|GOROOT|GOBIN|GOPATH|CARGO_HOME|RUSTUP_(HOME|TOOLCHAIN)|VIRTUAL_ENV)$/;
+/** What agents add for all the commands they start, by whole names or by beginnings that nothing else has: with OTEL_ or MCP_ also
+ * begins what a person sets for a test. One that isn't here keeps commands on the laptop, and is named. */
+const AGENTS = new RegExp(
+  `^(${[
+    "CLAUDE_CODE_(SESSION|CHILD|MESSAGING|SDK|MCP|TASK|ENABLE|SSE|PERSONS|STARTER)_\\w+|CLAUDE_CODE_(ENTRYPOINT|EXECPATH)",
+    "CLAUDE_(EFFORT|PID|AGENT_SDK_VERSION|ENV_FILE|PROJECT_DIR|CONFIG_DIR)|OMARCHY_AGENT_CLAUDE_HOME",
+    "MCP_CONNECTION_NONBLOCKING|OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE|COREPACK_ENABLE_AUTO_PIN",
+    "NoDefaultCurrentDirectoryInExePath|DISABLE_(INSTALLATION_CHECKS|UPDATES|AUTOUPDATER)|(GH_)?PAGER",
+    "CODEX_SANDBOX_NETWORK_DISABLED|CODEX_MANAGED_BY_\\w+|OPENCODE_(PID|BIN_PATH|SERVER)|GEMINI_CLI_NO_RELAUNCH",
+    "T3CODE_(CLI_PATH|DESKTOP_HOST_SCOPE|THREAD_ID)",
+  ].join("|")})$`,
+);
 
 /** As hook.sh notes a variable: with its value if that is short, or else only its length. Values may be secrets. A shell counts
  * characters or, where no language is set, bytes. */
@@ -59,7 +74,11 @@ export function inputOf(): "none" | "given" {
 
 /** The laptop's time zone, language and wishes about colors. */
 export function placeAndLanguage(env: Record<string, string | undefined>): Record<string, string> {
-  const set = Object.entries(env).filter((e): e is [string, string] => WITH_EACH.test(e[0]) && Boolean(e[1]));
+  // (a language that is set to nothing counts as one that isn't set)
+  const set = Object.entries(env).filter(
+    (e): e is [string, string] =>
+      WITH_EACH.test(e[0]) && e[1] !== undefined && (e[1] !== "" || !/^L(ANG|C_)/.test(e[0])),
+  );
   const zone = () => {
     try {
       // (by the name the system has for it: others know some zones by names that a small system lacks)

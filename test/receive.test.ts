@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { chmod, lstat, readdir, readlink, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readlink, realpath, symlink } from "node:fs/promises";
 import path from "node:path";
-import { receiver } from "../src/laptop/receive.ts";
+import { hooksIn, receiver } from "../src/laptop/receive.ts";
 import { type Snapshot, takeSnapshot } from "../src/laptop/snapshot.ts";
-import { tempDir, tempRepo, write } from "./fixtures.ts";
+import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 const file = (p: string, text = "x", mode = 0o644, more = false) => ({
   path: p,
@@ -72,6 +72,30 @@ test("nothing is written through a link", async () => {
   expect(await Bun.file(path.join(outside, "keys")).text()).toBe("mine");
 });
 
+test("a file in several parts can't turn into a link, nor a link into a file", async () => {
+  const [dir, outside] = [await tempDir({ "a.txt": "a\n" }), await tempDir({ rc: "mine\n" })];
+  const rc = path.join(outside, "rc");
+  const more = { more: true };
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  for (const o of [{ within: [dir] }, {}]) {
+    const { put, drop, notes } = receiver([`${dir}/film.mp4`], [sent], Date.now(), o);
+    const tried: Error[] = [];
+    const send = (f: Parameters<typeof put>[0]) => put(f).catch((e) => void tried.push(e));
+    await send({ ...link(`${dir}/film.mp4`, rc), ...more });
+    await send(file(`${dir}/film.mp4`, "theirs\n"));
+    await send({ ...link(`${dir}/film.mp4`, "a.txt"), ...more });
+    await send(file(`${dir}/film.mp4`, "theirs\n", 0o644, true));
+    await send(link(`${dir}/film.mp4`, rc));
+    await send(file(`${dir}/film.mp4`, "theirs\n"));
+    await drop();
+    expect([o.within?.length ?? 0, await Bun.file(rc).text(), await Bun.file(`${dir}/a.txt`).text()]).toEqual([
+      ...[o.within?.length ?? 0, "mine\n", "a\n"],
+    ]);
+    expect(tried.length + notes.length).toBeGreaterThan(0);
+    expect((await readdir(dir)).filter((f) => f.startsWith(".heatpipe"))).toEqual([]);
+  }
+});
+
 test("asking for a folder and something in it doesn't open a way through a link", async () => {
   const dir = await tempDir();
   const outside = await tempDir({ config: "mine" });
@@ -136,6 +160,16 @@ test("changes are taken anywhere in the folders that went along, but for what st
       ".exrc",
       "scripts/hooks/pre-push",
     ],
+    ...[
+      "opencode.json",
+      ".lazy.lua",
+      ".envrc.local",
+      ".simple-git-hooks.cjs",
+      "devenv.nix",
+      "deno.lock",
+      "Gemfile.lock",
+    ],
+    ...["composer.lock", ".vite-hooks/pre-commit"],
     ...[".env", "sub/.env.local", "dev.key", "id_rsa"],
   ];
   // Each is refused and named, and doesn't stop what comes after it.
@@ -147,6 +181,22 @@ test("changes are taken anywhere in the folders that went along, but for what st
   await put(file(`${dir}/last.txt`, "last"));
   expect((await readdir(dir)).sort()).toEqual(["a.txt", "docs", "last.txt", "new"]);
   expect(await readdir(other)).toEqual([]);
+});
+
+test("the repo's own hooks are where it says, also when that folder only leads to the scripts", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n" });
+  expect(await hooksIn(dir)).toEqual([]);
+  for (const [said, want] of [
+    ["scripts/hooks", ["scripts/hooks"]],
+    ["tools/husky/_", ["tools/husky"]],
+    [".vite-hooks/_/", [".vite-hooks"]],
+    [`${dir}/hooks`, ["hooks"]],
+    ["/usr/share/hooks", []],
+    ["../hooks", []],
+  ] as const) {
+    sh(dir, "git", "config", "core.hooksPath", said);
+    expect([said, await hooksIn(dir)]).toEqual([said, [...want]]);
+  }
 });
 
 test("a file that was never sent isn't replaced by a change, and it says so", async () => {
@@ -177,10 +227,54 @@ test("a link among the changes can't lead out of what was sent", async () => {
   const { put, notes } = receiver([], [sent], Date.now(), { within: [dir] });
   await put(link(`${dir}/sub/ok`, "../a.txt"));
   await put(link(`${dir}/abs-ok`, `${dir}/sub`));
-  for (const [i, to] of ["/etc/passwd", "../../x", "../.git/config", `${dir}/.git`].entries())
-    await put(link(`${dir}/sub/bad${i}`, to));
+  await mkdir(`${dir}/deep/er`, { recursive: true });
+  await symlink("..", `${dir}/deep/er/up`); // (a person's own)
+  await symlink("/etc", `${dir}/deep/etc`);
+  const bad = [
+    ...["/etc/passwd", "../../x", "../.git/config", `${dir}/.git`, "../deep/etc/passwd", "../deep/etc"],
+    // By its text this one stays inside, but the system goes on from where the link leads.
+    ...["../deep/er/up/../../x", "../deep/er/up/../../../x", "ok/../../../x"],
+    ...["later/../../../x", "later/../b.txt"], // (what is on the way may become a link afterwards)
+    ...["", "a\0b"],
+  ];
+  for (const [i, to] of bad.entries()) await put(link(`${dir}/sub/bad${i}`, to));
   expect((await readdir(`${dir}/sub`)).sort()).toEqual(["b.txt", "ok"]);
+  expect(notes.length).toBe(bad.length);
+  await put(link(`${dir}/sub/to-link`, "../deep/er/up/er"));
+  expect(await realpath(`${dir}/sub/to-link`)).toBe(await realpath(`${dir}/deep/er`));
+});
+
+test("what nobody asked for comes only up to a limit, whatever the machine says about it", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", ".gitignore": "*.log\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const { put, notes } = receiver([`${dir}/film.mp4`], [sent], Date.now(), { within: [dir], maxBytes: 10 });
+  await put(file(`${dir}/film.mp4`, "as large as it is"));
+  await put(file(`${dir}/one.txt`, "123456"));
+  await put(file(`${dir}/two.txt`, "123", 0o644, true));
+  await put(file(`${dir}/two.txt`, "456789"));
+  await put(file(`${dir}/three.txt`, "1"));
+  // A name with a zero byte in it would put git's answers out of step.
+  await put(file(`${dir}/x\0y.log`));
+  await put(file(`${dir}/z.log`));
+  expect((await readdir(dir)).sort()).toEqual([".git", ".gitignore", "a.txt", "film.mp4", "one.txt"]);
   expect(notes.length).toBe(4);
+});
+
+test("of an output that becomes many files, only those are taken as asked for", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", ".gitignore": "out/\n" });
+  await write(dir, { "out/film.mp4": "another film\n", "out/0001.png": "old\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await later();
+  const only = new Map([[`${dir}/out`, [/^\d+\.png$/]]]);
+  const { put, notes } = receiver([`${dir}/out`], [sent], Date.now(), { within: [dir], only });
+  for (const f of ["0001.png", "0002.png", "film.mp4", "sub/0001.png"]) await put(file(`${dir}/out/${f}`, "theirs\n"));
+  const text = (f: string) => Bun.file(`${dir}/out/${f}`).text();
+  expect([await text("0001.png"), await text("0002.png")]).toEqual(["theirs\n", "theirs\n"]);
+  expect([await text("film.mp4"), (await readdir(`${dir}/out`)).length, notes.length]).toEqual([
+    "another film\n",
+    3,
+    2,
+  ]);
 });
 
 test("a file that can't be written here is named, and those after it come", async () => {

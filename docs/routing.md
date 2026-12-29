@@ -60,8 +60,9 @@ Until a command has been sent, whatever goes wrong means that it runs here. And 
   `folders`. Anything else, and whatever looks like a secret, keeps the command here.
 - **Files it doesn't name.** The machine has what a fresh checkout has, and `needs`. If git ignores others, heatpipe says once which.
 - **Variables.** `SLOW_TESTS=1 pnpm test` goes only if `env` names `SLOW_TESTS`. There is no guessing which variables are secrets. The same counts for one that
-  you exported in this terminal, and for one that mise sets in this folder. `CI`, `NO_COLOR` and the like always go along.
-- **Input.** A command that is given a file or a pipe to read runs here.
+  you exported in this terminal, and for one that mise sets in this folder. `CI`, `NO_COLOR` and others that only change how things are printed
+  always go along. `GIT_…` doesn't, and heatpipe doesn't say so.
+- **Input.** A command that is given a file or a pipe to read runs here. What else a script opened for it, as with `exec 3>log`, isn't there on the machine.
 - **ffmpeg's questions.** Without `-y`, a film that is there already keeps the command here.
 - **Time zone and language** are the laptop's.
 

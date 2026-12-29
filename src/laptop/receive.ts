@@ -1,10 +1,11 @@
-import { chmod, lstat, mkdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { gitList, ignores } from "../shared/git.ts";
+import { run } from "../shared/proc.ts";
 import { looksSecret } from "../shared/secrets.ts";
 import { startsSomething } from "../shared/starts.ts";
 import type { Returned } from "./run.ts";
-import type { Snapshot } from "./snapshot.ts";
+import { NO_GIT_ENV, type Snapshot } from "./snapshot.ts";
 
 export type Taking = {
   /** Folders that were sent, in which any change is taken, but for what `refusal` is about. */
@@ -15,6 +16,10 @@ export type Taking = {
   brings?: string[];
   /** Files and folders in the first of them that start something by themselves, besides those that do everywhere. */
   starts?: string[];
+  /** Of a folder that was asked for, only what goes by one of these names in it was meant. */
+  only?: Map<string, RegExp[]>;
+  /** The most that is taken of what nobody asked for by name, in all. */
+  maxBytes?: number;
   /** What heatpipe itself wrote last, for any command. */
   wrote?: {
     isOurs(file: string, s: { size: number; mtimeMs: number }): boolean;
@@ -37,7 +42,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
   const within = o.within ?? [];
   const notes: string[] = [];
   const failed: string[] = [];
-  const parts = new Map<string, string>();
+  const parts = new Map<string, { file: string; to: FileHandle }>();
   const skipped = new Set<string>();
   const trees = new Map<string, Promise<Map<string, string>>>();
   const rules = new Map<string, ReturnType<typeof ignores>>();
@@ -91,13 +96,16 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
   };
 
   let dropped = false;
+  let unasked = 0;
   const write = async (f: Returned): Promise<void> => {
     const refuse = (why: string): never => {
-      throw new RefusedError(`the machine sent ${f.path}, ${why}`);
+      throw new RefusedError(`the machine sent ${f.path.replaceAll("\0", "?")}, ${why}`);
     };
-    const top = tops.find((a) => isIn(f.path, a));
+    const isMeant = (a: string) => o.only?.get(a)?.some((r) => r.test(f.path.slice(a.length + 1))) ?? true;
+    const isNamed = asked.some((a) => isIn(f.path, a) && isMeant(a));
+    const top = isNamed ? tops.find((a) => isIn(f.path, a)) : undefined;
     const root = top ?? within.find((w) => f.path.startsWith(`${w}/`));
-    if (!root || path.normalize(f.path) !== f.path) return refuse("which you didn't ask for");
+    if (!root || path.normalize(f.path) !== f.path || f.path.includes("\0")) return refuse("which you didn't ask for");
     if (isGit(f.path)) refuse("but nothing goes into a .git");
     const isAsked =
       top !== undefined || (root === within[0] && brings.some((b) => isIn(f.path.slice(root.length + 1), b)));
@@ -105,35 +113,51 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     if ((await lstat(f.path).catch(() => null))?.isDirectory()) refuse("but there is a folder");
     const why = isAsked ? null : await refusal(f.path, root);
     if (why) refuse(`which ${why}`);
-    if (f.kind === "link" && within.length > 0 && !(await staysIn([...within, ...tops], f)))
-      refuse("a link that leads elsewhere");
+    if (!top) unasked += f.bytes.length;
+    if (unasked > (o.maxBytes ?? Number.POSITIVE_INFINITY)) refuse("which is more than comes back unasked");
 
+    // Under a name that the machine doesn't know, and all of it through the handle that was opened first: by its name, a link
+    // that it had put there would be followed.
+    const part = parts.get(f.path);
+    if (f.kind === "link" && (part || f.more)) return refuse("a link in several parts");
     await mkdir(path.dirname(f.path), { recursive: true });
-    let part = parts.get(f.path);
-    if (!part) {
-      part = path.join(path.dirname(f.path), `.heatpipe-${crypto.randomUUID().slice(0, 8)}`);
-      parts.set(f.path, part);
-      if (f.kind === "link") await symlink(Buffer.from(f.bytes).toString(), part);
-      else await writeFile(part, f.bytes, { flag: "wx" });
-    } else await writeFile(part, f.bytes, { flag: "a" });
-    if (f.more) return;
-    if (f.kind !== "link") await chmod(part, f.mode & 0o777);
-    const kept = await whyKept(f.path, isAsked);
-    const to = kept ? `${f.path}.from-heatpipe` : f.path;
-    await rename(part, to);
-    parts.delete(f.path);
-    if (kept) notes.push(`${f.path} ${kept}, so it was kept. The run's version is ${path.basename(to)}.`);
-    else o.wrote?.add(f.path, await lstat(f.path));
+    const file = part?.file ?? path.join(path.dirname(f.path), `.heatpipe-${crypto.randomUUID().slice(0, 8)}`);
+    if (f.kind === "link") {
+      if (within.length > 0 && !(await staysIn([...within, ...tops], f))) refuse("a link that leads elsewhere");
+      await symlink(Buffer.from(f.bytes).toString(), file);
+    } else {
+      const to = part?.to ?? (await open(file, "wx"));
+      parts.set(f.path, { file, to });
+      await to.appendFile(f.bytes);
+      if (f.more) return;
+      await to.chmod(f.mode & 0o777);
+      await to.close();
+    }
+    try {
+      const kept = await whyKept(f.path, isAsked);
+      const as = kept ? `${f.path}.from-heatpipe` : f.path;
+      await rename(file, as);
+      parts.delete(f.path);
+      if (kept) notes.push(`${f.path} ${kept}, so it was kept. The run's version is ${path.basename(as)}.`);
+      else o.wrote?.add(f.path, await lstat(f.path));
+    } catch (e) {
+      await rm(file, { force: true }).catch(() => {});
+      throw e;
+    }
+  };
+  const forget = async (file: string) => {
+    const part = parts.get(file);
+    parts.delete(file);
+    await part?.to.close().catch(() => {}); // (it may be closed already)
+    if (part) await rm(part.file, { force: true }).catch(() => {});
   };
   const take = async (f: Returned): Promise<void> => {
     if (skipped.has(f.path)) return; // (the rest of one that wasn't taken)
     try {
       await write(f);
     } catch (e) {
+      await forget(f.path);
       if (within.length === 0) throw e;
-      const part = parts.get(f.path);
-      parts.delete(f.path);
-      if (part) await rm(part, { force: true }).catch(() => {});
       if (f.more) skipped.add(f.path);
       if (e instanceof RefusedError) notes.push(e.message);
       else failed.push(`${f.path} (${(e as Error).message})`);
@@ -150,7 +174,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     dropped = true;
     await busy.catch(() => {});
     for (const git of rules.values()) git.end();
-    for (const p of parts.values()) await rm(p, { force: true });
+    for (const file of [...parts.keys()]) await forget(file);
   };
   return { put, notes, failed, drop };
 }
@@ -167,17 +191,49 @@ async function refuseLinks(top: string, file: string, refuse: (why: string) => n
   }
 }
 
-/** Whether a link leads to somewhere in one of these, also over links that are here, and not into a .git. */
+const steps = (file: string) => file.split("/").filter((p) => p !== "" && p !== ".");
+/** Whether a link leads to somewhere in one of these, and not into a .git. */
 async function staysIn(roots: string[], f: Returned): Promise<boolean> {
-  const to = path.resolve(path.dirname(f.path), Buffer.from(f.bytes).toString());
-  const inOne = (file: string, all: string[]) => !isGit(file) && all.some((r) => isIn(file, r));
-  if (!inOne(to, roots)) return false;
-  let there = to;
-  for (;;) {
-    const real = await realpath(there).catch(() => null);
-    if (real) return inOne(real, await Promise.all(roots.map((r) => realpath(r).catch(() => r))));
-    there = path.dirname(there);
+  const to = Buffer.from(f.bytes).toString();
+  // After a name, ".." goes up from wherever that leads, and what isn't there yet may become a link.
+  const isPlain = !steps(to).some((p, i, all) => p === ".." && (to.startsWith("/") || (i > 0 && all[i - 1] !== "..")));
+  if (!to || to.includes("\0") || !isPlain) return false;
+  const [end, ...all] = await Promise.all(
+    [to.startsWith("/") ? to : `${path.dirname(f.path)}/${to}`, ...roots].map(whereTo),
+  );
+  return typeof end === "string" && !isGit(to) && !isGit(end) && all.some((r) => r && isIn(end, r));
+}
+/** Where a path leads, one step after the other as the system takes them. What isn't there is taken as it is written. */
+async function whereTo(file: string): Promise<string | null> {
+  let at = "/";
+  const rest = steps(file);
+  for (let links = 0; rest.length > 0; ) {
+    const name = rest.shift()!;
+    if (name === "..") {
+      at = path.dirname(at);
+      continue;
+    }
+    const next = path.join(at, name);
+    const link = await readlink(next).catch(() => null);
+    if (link === null) at = next;
+    else if (++links > 40) return null;
+    else {
+      if (link.startsWith("/")) at = "/";
+      rest.unshift(...steps(link));
+    }
   }
+  return at;
+}
+
+/** Where git finds the hooks that it starts, if the repo says so and it is in the repo. A folder called "_", as husky and others
+ * have, only leads to scripts in the one it is in. */
+export async function hooksIn(root: string): Promise<string[]> {
+  const ask = ["git", "config", "--type=path", "core.hooksPath"];
+  const r = await run(ask, { cwd: root, allowFail: true, env: NO_GIT_ENV });
+  const said = Buffer.from(r.stdout).toString().trim();
+  const dir = path.resolve(root, said);
+  const own = said && path.relative(root, path.basename(dir) === "_" ? path.dirname(dir) : dir);
+  return own && !own.startsWith("..") ? [own] : [];
 }
 
 /** A snapshot's files and their contents' git ids. */
