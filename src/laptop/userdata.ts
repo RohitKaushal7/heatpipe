@@ -14,7 +14,7 @@ function userData(hostKey: { private: string; public: string }): string {
     ssh_keys: { ed25519_private: hostKey.private, ed25519_public: hostKey.public },
     write_files: [
       file(`${LIB}/off.sh`, "off.sh"),
-      file(`${LIB}/oracle-gone.sh`, "oracle-gone.sh"),
+      file(`${LIB}/oracle-stop.sh`, "oracle-stop.sh"),
       file("/etc/systemd/system/heatpipe-off.service", "heatpipe-off.service"),
       file("/etc/systemd/system/heatpipe-off.timer", "heatpipe-off.timer"),
     ],

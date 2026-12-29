@@ -1,6 +1,6 @@
 #!/bin/sh
-# Switches this machine off, and is the only thing in heatpipe that does. At Oracle it is deleted instead, because one that is only
-# switched off is billed as before.
+# Switches this machine off, and is the only thing in heatpipe that does. At Oracle it has Oracle do that, because one that switches
+# itself off is billed as before.
 #
 #   off.sh ours    says (by exit code) whether heatpipe made this machine
 #   off.sh now     switches it off, if it is ours
@@ -38,8 +38,8 @@ ours() {
 now() {
   ours || return 1
   logger -t heatpipe "switching off: $1" 2>/dev/null
-  # (it is switched off whatever becomes of that: then nothing runs here at least)
-  [ "$(cat "$RUN/cloud" 2>/dev/null)" != oracle ] || sh "$HERE/oracle-gone.sh" || logger -t heatpipe "Oracle wasn't told" 2>/dev/null
+  # (whatever comes of that it switches itself off, so that nothing goes on running)
+  [ "$(cat "$RUN/cloud" 2>/dev/null)" != oracle ] || sh "$HERE/oracle-stop.sh" || logger -t heatpipe "Oracle wasn't told" 2>/dev/null
   systemctl poweroff
 }
 

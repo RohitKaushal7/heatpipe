@@ -314,7 +314,7 @@ test("an image is deleted only if it is in the record with that name and number"
 test("nothing else in heatpipe can delete", async () => {
   const found: string[] = [];
   for await (const file of new Bun.Glob("src/**/*.ts").scan(`${import.meta.dir}/..`)) {
-    if (/\/(remove|digitalocean|cloud)\.ts$/.test(file)) continue;
+    if (/\/(remove|digitalocean|oracle|cloud)\.ts$/.test(file)) continue;
     const text = await Bun.file(`${import.meta.dir}/../${file}`).text();
     // The watcher runs at Cloudflare, by rules of its own (test/watcher.test.ts). Here it is only ever a text to send there.
     if (file.endsWith("watcher/worker.ts")) continue;

@@ -97,8 +97,12 @@ export async function droplet(host: DropletHost, o: Kind = {}) {
   const { address } = await host.create(about);
   const sh = (cmd: string) => host.sh(name, cmd);
   for (let i = 0; ; i++) {
-    const state = await sh("systemctl is-system-running; systemctl is-active heatpipe-test-cloud ssh").catch(() => "");
-    if (/^(running|degraded)\nactive\nactive$/.test(state)) break;
+    // (the metadata too: at Oracle it makes a certificate before it answers)
+    const meta = "curl -s -m 1 -o /dev/null http://169.254.169.254/; echo $?";
+    const state = await sh(`systemctl is-system-running; systemctl is-active heatpipe-test-cloud ssh; ${meta}`).catch(
+      () => "",
+    );
+    if (/^(running|degraded)\nactive\nactive\n0$/.test(state)) break;
     if (i > 100) throw new Error(`the machine didn't start: ${state}`);
     await Bun.sleep(100);
   }

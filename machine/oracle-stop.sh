@@ -1,13 +1,13 @@
 #!/bin/sh
-# Has Oracle delete this machine and its disk, or if it may not, stop it. One that only switches itself off goes on being billed as if
-# it were on; one that Oracle has stopped costs no more than its disk.
+# Has Oracle stop this machine. One that only switches itself off goes on being billed as if it were on; one that Oracle has stopped
+# costs no more than its disk, until the laptop is back and deletes it.
 #
 # It asks under the machine's own name, which Oracle proves with a certificate, and a rule of the account's lets a machine do that to
 # itself and to no other. Only off.sh calls this, and by then it knows from Oracle that heatpipe made this machine.
 set -eu
 META=http://169.254.169.254/opc/v2
 umask 077
-dir=$(mktemp -d /run/heatpipe-gone.XXXXXX)
+dir=$(mktemp -d /run/heatpipe-stop.XXXXXX)
 trap 'rm -r "$dir"' EXIT
 cd "$dir"
 
@@ -40,11 +40,8 @@ token=$(sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p' token)
 
 host=$(printf %s "$api" | sed 's,^[a-z]*://,,')
 none=$(printf '' | openssl dgst -sha256 -binary | base64 -w0)
-ask() { # method, path. Nothing is sent with it, which has to be signed too
-  now=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')
-  verb=$(printf %s "$1" | tr A-Z a-z)
-  sig=$(printf 'date: %s\n(request-target): %s %s\nhost: %s\ncontent-length: 0\ncontent-type: application/json\nx-content-sha256: %s' "$now" "$verb" "$2" "$host" "$none" | signature own)
-  curl -fsS -m 20 --retry 3 -o /dev/null -X "$1" "$api$2" -H "date: $now" -H "content-length: 0" -H "content-type: application/json" -H "x-content-sha256: $none" \
-    -H "Authorization: Signature version=\"1\",keyId=\"ST\$$token\",algorithm=\"rsa-sha256\",headers=\"date (request-target) host content-length content-type x-content-sha256\",signature=\"$sig\""
-}
-ask DELETE "/20160918/instances/$id?preserveBootVolume=false" || ask POST "/20160918/instances/$id?action=STOP"
+path="/20160918/instances/$id?action=STOP"
+now=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')
+sig=$(printf 'date: %s\n(request-target): post %s\nhost: %s\ncontent-length: 0\ncontent-type: application/json\nx-content-sha256: %s' "$now" "$path" "$host" "$none" | signature own)
+curl -fsS -m 20 --retry 3 -o /dev/null -X POST "$api$path" -H "date: $now" -H "content-length: 0" -H "content-type: application/json" -H "x-content-sha256: $none" \
+  -H "Authorization: Signature version=\"1\",keyId=\"ST\$$token\",algorithm=\"rsa-sha256\",headers=\"date (request-target) host content-length content-type x-content-sha256\",signature=\"$sig\""

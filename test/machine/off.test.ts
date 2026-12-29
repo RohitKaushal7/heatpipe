@@ -138,29 +138,29 @@ test.concurrent("only SSH comes in, and commands can't reach the metadata or pri
   expect((await ssh(m, "echo hello")).stdout.toString()).toContain("104"); // (h)
 }, 90_000);
 
-/** At Oracle a machine that only switches itself off goes on being billed, so it has itself deleted. */
+/** At Oracle a machine that only switches itself off goes on being billed, so it has Oracle stop it. */
 const AT = "HEATPIPE_OCI_API=http://169.254.169.254";
 const asked = (m: { sh(cmd: string): Promise<string> }) => m.sh("cat /etc/heatpipe-test/asked 2>/dev/null || true");
 /** (A container that is off can't be asked what it did before.) */
 const STAY = "systemctl mask --runtime poweroff.target >/dev/null 2>&1";
 
-test.concurrent("at Oracle it has itself deleted, with its disk, and switches off", async () => {
+test.concurrent("at Oracle it has itself stopped, and switches off", async () => {
   const [m, seen] = await Promise.all([droplet({ cloud: "oracle" }), droplet({ cloud: "oracle" })]);
   expect(await m.code(`${OFF} ours`)).toBe(0);
   await m.sh(`${AT} ${OFF} now`).catch(() => {});
   expect(await m.isOff()).toBe(true);
   await seen.sh(`${STAY}; ${AT} ${OFF} now || true`);
   const id = await seen.sh("curl -s -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/id");
-  expect(await asked(seen)).toBe(`DELETE /20160918/instances/${id}?preserveBootVolume=false`);
-  expect(await seen.sh("ls /run | grep -c heatpipe-gone || true")).toBe("0"); // (no key is left lying there)
+  expect(await asked(seen)).toBe(`POST /20160918/instances/${id}?action=STOP`);
+  expect(await seen.sh("ls /run | grep -c heatpipe-stop || true")).toBe("0"); // (no key is left lying there)
 }, 60_000);
 
-test.concurrent("if it may not delete itself it has itself stopped, and without Oracle it is off all the same", async () => {
-  const [m, cut] = await Promise.all([droplet({ cloud: "oracle" }), droplet({ cloud: "oracle" })]);
-  await m.sh(`echo DELETE > /etc/heatpipe-test/refuses; ${STAY}; ${AT} ${OFF} now || true`);
-  expect(await asked(m)).toMatch(/^POST \/20160918\/instances\/\S+\?action=STOP$/);
-  await cut.sh(`echo login > /etc/heatpipe-test/refuses; ${AT} ${OFF} now`).catch(() => {});
-  expect(await cut.isOff()).toBe(true);
+test.concurrent("if Oracle refuses, or can't be asked, it is off all the same", async () => {
+  for (const what of ["login", "POST"]) {
+    const m = await droplet({ cloud: "oracle" });
+    await m.sh(`echo ${what} > /etc/heatpipe-test/refuses; ${AT} ${OFF} now`).catch(() => {});
+    expect([what, await m.isOff()]).toEqual([what, true]);
+  }
 }, 60_000);
 
 test.concurrent("at Oracle too, nothing is asked for a machine that isn't ours", async () => {

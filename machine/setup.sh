@@ -13,7 +13,7 @@ PACKAGES="ca-certificates curl git libatomic1 nftables openssh-server squashfs-t
 export DEBIAN_FRONTEND=noninteractive
 
 mkdir -p "$LIB" /var/lib/heatpipe /var/cache/heatpipe /w
-for f in off.sh oracle-gone.sh setup.sh firewall.nft heatpipe-firewall.service heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do
+for f in off.sh oracle-stop.sh setup.sh firewall.nft heatpipe-firewall.service heatpipe-off.service heatpipe-off.timer heatpipe-runner.service; do
   [ "$HERE" = "$LIB" ] || install -m 644 "$HERE/$f" "$LIB/$f"
 done
 

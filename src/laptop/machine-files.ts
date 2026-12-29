@@ -4,7 +4,7 @@ import offService from "../../machine/heatpipe-off.service" with { type: "text" 
 import offTimer from "../../machine/heatpipe-off.timer" with { type: "text" };
 import runnerService from "../../machine/heatpipe-runner.service" with { type: "text" };
 import off from "../../machine/off.sh" with { type: "text" };
-import oracleGone from "../../machine/oracle-gone.sh" with { type: "text" };
+import oracleStop from "../../machine/oracle-stop.sh" with { type: "text" };
 import setup from "../../machine/setup.sh" with { type: "text" };
 
 /** Where a machine keeps heatpipe's own files. */
@@ -12,7 +12,7 @@ export const LIB = "/usr/local/lib/heatpipe";
 /** Everything in machine/, which goes into LIB. setup.sh there does the rest. */
 export const machineFiles: Record<string, string> = {
   "off.sh": off,
-  "oracle-gone.sh": oracleGone,
+  "oracle-stop.sh": oracleStop,
   "setup.sh": setup,
   "firewall.nft": firewall,
   "heatpipe-firewall.service": firewallService,

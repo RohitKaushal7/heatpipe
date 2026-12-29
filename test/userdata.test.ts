@@ -18,7 +18,7 @@ test("a new machine is told its host key and its switch, in under a cloud's 64 K
   expect(config.ssh_keys.ed25519_private).toStartWith("-----BEGIN OPENSSH PRIVATE KEY-----");
   expect(config.write_files.map((f: { path: string }) => f.path)).toEqual([
     "/usr/local/lib/heatpipe/off.sh",
-    "/usr/local/lib/heatpipe/oracle-gone.sh",
+    "/usr/local/lib/heatpipe/oracle-stop.sh",
     "/etc/systemd/system/heatpipe-off.service",
     "/etc/systemd/system/heatpipe-off.timer",
   ]);
