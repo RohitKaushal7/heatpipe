@@ -165,3 +165,17 @@ test("images are remembered, and count at $0.06 per GB and month", async () => {
   db.dropImage(image().name);
   expect(db.images()).toEqual([]);
 });
+
+test("what heatpipe itself wrote on the laptop is known by its size and time, for a week", async () => {
+  const dir = await tempDir();
+  const db = openDb(dir);
+  const [now, week] = [Date.parse("2027-01-15T12:00:00Z"), 7 * 24 * 3_600_000];
+  const s = { size: 5, mtimeMs: 1234.5678 };
+  db.wrote.add("/p/a.snap", s, now - week - 1);
+  expect(openDb(dir).wrote.isOurs("/p/a.snap", s)).toBe(true); // (another process sees it too)
+  expect(db.wrote.isOurs("/p/a.snap", { ...s, size: 6 })).toBe(false);
+  expect(db.wrote.isOurs("/p/a.snap", { ...s, mtimeMs: 1234.5679 })).toBe(false);
+  expect(db.wrote.isOurs("/p/b.snap", s)).toBe(false);
+  db.wrote.add("/p/b.snap", s, now);
+  expect([db.wrote.isOurs("/p/a.snap", s), db.wrote.isOurs("/p/b.snap", s)]).toEqual([false, true]);
+});

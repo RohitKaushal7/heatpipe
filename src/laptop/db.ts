@@ -67,6 +67,9 @@ export function openDb(stateRoot: string) {
     account text primary key, url text not null, ok integer, message text, askedAt integer not null)`);
   db.run("create table if not exists teams (account text primary key, id text not null, name text not null)");
   db.run("create table if not exists said (what text primary key)");
+  db.run(
+    "create table if not exists wrote (path text primary key, size integer not null, mtimeMs real not null, at integer not null)",
+  );
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
   if (!db.query("select 1 from pragma_table_info('broken') where name = 'at'").get())
     db.run("alter table broken add column at integer not null default 0");
@@ -133,6 +136,20 @@ export function openDb(stateRoot: string) {
     },
     changeImage: (name: string, c: Partial<ImageEntry>): void => change<ImageEntry>("images", name, c),
     dropImage: (name: string): void => void db.query("delete from images where name = $name").run({ name }),
+
+    /** Files that heatpipe brought back and nobody has touched since: the next command's version may replace them. */
+    wrote: {
+      isOurs(file: string, s: { size: number; mtimeMs: number }): boolean {
+        const ask = "select 1 from wrote where path = $file and size = $size and mtimeMs = $mtimeMs";
+        return db.query(ask).get({ file, size: s.size, mtimeMs: s.mtimeMs }) !== null;
+      },
+      add(file: string, s: { size: number; mtimeMs: number }, at = Date.now()): void {
+        db.query("delete from wrote where at < $old").run({ old: at - 7 * 24 * 3_600_000 });
+        db.query("insert or replace into wrote (path, size, mtimeMs, at) values ($file, $size, $mtimeMs, $at)").run({
+          ...{ file, size: s.size, mtimeMs: s.mtimeMs, at },
+        });
+      },
+    },
 
     startRun(r: Omit<RunRow, "endedAt" | "code">): void {
       db.query(

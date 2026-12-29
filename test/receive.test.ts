@@ -97,3 +97,51 @@ test("what was edited on the laptop during the run is kept, and the run's versio
   expect(notes.length).toBe(2);
   expect(notes[0]).toContain("a.md");
 });
+
+// What a routed command changed comes back without having been asked for by name.
+
+/** As the laptop remembers what it wrote for other commands. */
+function memory() {
+  const wrote = new Map<string, string>();
+  const say = (s: { size: number; mtimeMs: number }) => `${s.size} ${s.mtimeMs}`;
+  return {
+    isOurs: (f: string, s: { size: number; mtimeMs: number }) => wrote.get(f) === say(s),
+    add: (f: string, s: { size: number; mtimeMs: number }) => void wrote.set(f, say(s)),
+  };
+}
+
+test("changes are taken anywhere in the folders that went along, but for what starts something by itself", async () => {
+  const [dir, other] = [await tempDir({ "a.txt": "a\n" }), await tempDir()];
+  await later();
+  const { put } = receiver([`${dir}/docs/package.json`], [], Date.now(), { within: [dir], packages: ["**/vendor"] });
+  await put(file(`${dir}/a.txt`, "changed"));
+  await put(file(`${dir}/new/b.snap`, "new"));
+  await put(file(`${dir}/docs/package.json`, "asked for by name"));
+  expect(await Bun.file(`${dir}/a.txt`).text()).toBe("changed");
+  expect(await Bun.file(`${dir}/docs/package.json`).text()).toBe("asked for by name");
+  for (const f of [
+    ...["package.json", "sub/package.json", ".envrc", "mise.toml", ".mise.toml", ".npmrc", ".husky/pre-push"],
+    ...[".vscode/tasks.json", "sub/.claude/settings.json", ".cursor/x", ".gitattributes", ".github/workflows/x.yml"],
+    ...["node_modules/x/index.js", "p/node_modules/.bin/tsc", "vendor/x.js", ".Husky/x", "PACKAGE.JSON"],
+  ])
+    await expect(put(file(`${dir}/${f}`))).rejects.toThrow("didn't ask for");
+  await expect(put(file(`${other}/x`))).rejects.toThrow("didn't ask for");
+  await expect(put(file(`${dir}/.git/config`))).rejects.toThrow();
+});
+
+test("a file that heatpipe wrote for another command meanwhile is replaced, and one that a person edited isn't", async () => {
+  const dir = await tempRepo({ "s.snap": "0\n", "t.snap": "0\n" });
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const wrote = memory();
+  const began = Date.now();
+  await later();
+  const [one, two] = [1, 2].map(() => receiver([], [s], began, { within: [dir], packages: [], wrote }));
+  for (const f of ["s.snap", "t.snap"]) await one!.put(file(`${dir}/${f}`, "from one"));
+  await later();
+  await write(dir, { "t.snap": "a person's" });
+  for (const f of ["s.snap", "t.snap"]) await two!.put(file(`${dir}/${f}`, "from two"));
+  expect(await Bun.file(`${dir}/s.snap`).text()).toBe("from two");
+  expect(await Bun.file(`${dir}/t.snap`).text()).toBe("a person's");
+  expect((await readdir(dir)).filter((f) => f !== ".git").sort()).toEqual(["s.snap", "t.snap", "t.snap.from-heatpipe"]);
+  expect(two!.notes.length).toBe(1);
+});

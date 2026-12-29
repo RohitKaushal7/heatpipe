@@ -1,4 +1,13 @@
-import type { BaseSpec, RunRequest, SentFolder, Setup, Size, ToMachine, ToolVersions } from "../shared/protocol.ts";
+import type {
+  BaseSpec,
+  Changes,
+  RunRequest,
+  SentFolder,
+  Setup,
+  Size,
+  ToMachine,
+  ToolVersions,
+} from "../shared/protocol.ts";
 import { type Link, LinkLostError, type ProjectLink, RunnerError } from "./link.ts";
 import type { Have } from "./pack.ts";
 import { makePack } from "./pack.ts";
@@ -23,6 +32,8 @@ export type RunOn = {
   maxAlso?: number;
   tty?: Size | null;
   keep?: boolean;
+  /** Bring back what it made or changed as well. */
+  changes?: RunRequest["changes"];
 };
 /** A command in the folder that a failed run left on the machine. */
 export type LookInto = { into: string; argv: string[]; env: Record<string, string>; tty: Size | null; maxMs: number };
@@ -38,6 +49,8 @@ export type RunIo = {
   out(stream: 1 | 2, bytes: Uint8Array): void | Promise<void>;
   log(line: string): void;
   file(f: Returned): void | Promise<void>;
+  /** What of its changes doesn't come back. */
+  changes?(c: Changes): void;
   stdin: ReadableStream<Uint8Array> | null;
   /** The command is about to start there. */
   started?(): void;
@@ -78,12 +91,12 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
       ...{ laptopPath: root, shallow, whole, packBytes },
     };
   });
-  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs, tty = null, keep = false } = r;
+  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs, tty = null, keep = false, changes } = r;
   const req = {
     folder: folders[0]!,
     withs: folders.slice(1),
     cwd: r.snapshot.cwd,
-    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs, tty, keep },
+    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs, tty, keep, changes },
   };
   return { req, body: Buffer.concat(packs.map((p) => p.bytes)) };
 }
@@ -109,7 +122,7 @@ export function runOn(
   let runner = "";
   let request: { msg: ToMachine; body: Uint8Array } | null = null; // until it is known to have arrived
   let size: Size | null = null; // the terminal's, once it has changed
-  const out = "out" in r ? r.out : [];
+  const fetches = "out" in r && (r.out.length > 0 || r.changes !== undefined);
   let packBytes = 0;
   let at = 0;
   let confirmed = 0;
@@ -184,12 +197,13 @@ export function runOn(
       }
     }
     ended = true;
-    if (out.length > 0) {
+    if (fetches) {
       await tell(l, { t: "fetch", skip: [...files], part });
       for (;;) {
         const { msg, body } = await hear(l);
         if (msg.t === "sent") break;
         if (msg.t === "error") throw new Error(msg.message);
+        if (msg.t === "changes") io.changes?.(msg.changes);
         if (msg.t !== "file") continue;
         await io.file({ path: msg.path, kind: msg.kind, mode: msg.mode, bytes: body, more: msg.more });
         if (msg.more) part = { path: msg.path, at: (part?.path === msg.path ? part.at : 0) + body.length };

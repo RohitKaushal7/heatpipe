@@ -1,6 +1,6 @@
 import { chown, copyFile, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type GitCtx, gitList } from "../shared/git.ts";
+import { type GitCtx, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, SentFolder } from "../shared/protocol.ts";
 import { mountBase, savedIndex } from "./base.ts";
@@ -69,16 +69,27 @@ export async function openLayer(
   );
 }
 
+/** Which of the sent files the command changed or deleted. Asked once, when it has ended. */
+export function changedIn(layer: Layer): Promise<string[]> {
+  let changed = found.get(layer);
+  if (!changed) {
+    changed = (async () => {
+      // Whole seconds can't tell a file sent just now from one changed right after. With an index that looks older than all of
+      // them, git compares those few by content.
+      const before = Math.floor(Date.now() / 1000) - 7 * 24 * 3600;
+      await utimes(layer.ctx.index!, before, before);
+      await gitMaybe(layer.ctx, ["update-index", "-q", "--refresh"]); // (one that was only touched is as it was)
+      return gitList(layer.ctx, ["diff-files", "--name-only", "-z"]);
+    })();
+    found.set(layer, changed);
+  }
+  return changed;
+}
+const found = new WeakMap<Layer, Promise<string[]>>();
+
 /** Which of the sent files the command left as they were. */
 export async function untouched(layer: Layer): Promise<Set<string>> {
-  // Whole seconds can't tell a file sent just now from one changed right after. With an index that looks older than all of
-  // them, git compares those few by content.
-  const before = Math.floor(Date.now() / 1000) - 7 * 24 * 3600;
-  await utimes(layer.ctx.index!, before, before);
-  const [all, changed] = await Promise.all([
-    gitList(layer.ctx, ["ls-files", "-z"]),
-    gitList(layer.ctx, ["diff-files", "--name-only", "-z"]),
-  ]);
+  const [all, changed] = await Promise.all([gitList(layer.ctx, ["ls-files", "-z"]), changedIn(layer)]);
   const same = new Set(all);
   for (const f of changed) same.delete(f);
   return same;

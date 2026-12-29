@@ -2,6 +2,7 @@ import { lstat, open, readdir, readlink, rm } from "node:fs/promises";
 import path from "node:path";
 import type { BaseInfo, RunRequest, ToLaptop } from "../shared/protocol.ts";
 import { keptMounts } from "./base.ts";
+import { changesOf, type Looked } from "./changes.ts";
 import type { ProjectDirs } from "./dirs.ts";
 import { type Enter, makeScratch } from "./enter.ts";
 import { type Running, startCommand } from "./exec.ts";
@@ -104,11 +105,45 @@ export async function runRequest(
   ];
   const same = new Map<Place, Promise<Set<string>>>();
   const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
+  const kept = (req.spec?.kept ?? []).filter((k) => !/^[~/]/.test(k)).map((k) => path.normalize(k).replace(/\/+$/, ""));
+  let looked: Promise<Looked[]> | null = null; // (a laptop that lost its connection asks again)
+  const look = (): Promise<Looked[]> => {
+    looked ??= Promise.all(
+      sent.map((place) => {
+        const { isProject } = place.layer!;
+        return changesOf(place.layer!, place.laptop, {
+          brings: isProject ? req.changes!.brings : [],
+          skip: (file) =>
+            isProject &&
+            file.split("/").some((_, i, all) => {
+              const part = all.slice(0, i + 1).join("/");
+              return kept.includes(part) || packages.some((g) => g.match(part));
+            }),
+          asked: (file) => req.out.some((o) => file === o || file.startsWith(`${o}/`)),
+        });
+      }),
+    );
+    return looked;
+  };
   return {
     ended,
     enter: { ...enter, at: here },
     async sendFiles(known, send) {
       for (const file of req.out) await sendBack(file, places, same, packages, known, send);
+      if (!req.changes) return;
+      const all = await look();
+      const files = all.flatMap((l) => l.files);
+      const left = all.flatMap((l) => l.left);
+      const bytes = all.reduce((n, l) => n + l.bytes, 0);
+      const isTooMuch = bytes > req.changes.maxBytes;
+      if (isTooMuch)
+        left.push({
+          path: all.map((l) => l.largest).toSorted((a, b) => b.size - a.size)[0]!.path,
+          why: "too large",
+          bytes,
+        });
+      await send({ t: "changes", changes: { deleted: all.flatMap((l) => l.deleted), left } });
+      if (!isTooMuch) for (const file of files) await sendBack(file, places, same, packages, known, send);
     },
   };
 }

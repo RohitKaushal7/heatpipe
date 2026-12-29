@@ -32,7 +32,7 @@ export type BaseRequest = {
 
 /** What a command, the daemon and a machine's runner say to each other, as one number. Versions of heatpipe with the same one work
  * together, so an update doesn't have to wait for what runs. Raised when that changes; a test says when it did. */
-export const SPEAKS = 1;
+export const SPEAKS = 2;
 
 /** What a machine or an image has ready. `bases`: each project's, by the project's key and the base's id. `setup`: heatpipe's own
  * part by its version, the day of Ubuntu's last updates, and each project's system packages and script, by its key. */
@@ -61,6 +61,13 @@ export type RunRequest = {
   cpus?: number;
   /** Laptop paths to bring back afterwards, under any of the folders or /tmp. */
   out: string[];
+  /** Bring back what the command made or changed as well, though nobody named it. */
+  changes?: {
+    /** Files that git ignores and are wanted all the same. */
+    brings: string[];
+    /** With more than this in all, nothing of it comes. */
+    maxBytes: number;
+  };
   /** The longest it may take. */
   maxMs: number;
   /** Give it a terminal of this size, as a shell needs one. */
@@ -73,6 +80,13 @@ export type RunRequest = {
   tools: ToolVersions;
   setup: Setup | null;
   withs: SentFolder[];
+};
+
+/** What of a command's changes doesn't come back, by the laptop's paths. */
+export type Changes = {
+  deleted: string[];
+  /** `bytes`: of all that would have come, and the path is the largest of it. */
+  left: { path: string; why: "ignored" | "starts something" | "too large"; bytes?: number }[];
 };
 
 /** closing: the machine is about to go and takes nothing new. Ask for another. */
@@ -111,6 +125,8 @@ export type ToLaptop =
   | { t: "stdinOk"; taken: number }
   /** Something to bring back. A file's body may come in several frames, the last without `more`. */
   | { t: "file"; path: string; kind: "file" | "link" | "missing"; mode: number; more?: boolean }
+  /** Before the files, if the run asked for its changes. */
+  | { t: "changes"; changes: Changes }
   /** That was the last file. */
   | { t: "sent" }
   /** To `here`. */
