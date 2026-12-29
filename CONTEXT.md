@@ -27,4 +27,6 @@
   **routed**: heatpipe decides whether it runs on a machine or **here**, on the laptop.
 - **Hook**: what a shell or an agent reads so that the stand-ins come first.
 - **Patience**: for how long a caught command waits for a machine that is ready.
+- **Load**: how busy a machine is, or what one run uses of it: cores and memory, measured on the machine once a second.
+- **Cold start**: the time from asking the cloud for a machine until its runner answers.
 - **Account**: a cloud account or a machine of one's own, and the projects allowed to use it.

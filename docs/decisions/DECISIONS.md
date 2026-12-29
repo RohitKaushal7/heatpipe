@@ -116,3 +116,17 @@ because others can log in to a rented machine.
 29 Dec 2026, active. A command, the daemon and a machine's runner of different versions work together as long as `SPEAKS` is the same, and the
 newer ones take over when nothing runs. Before, a new version waited until every run of the old one was over, which held up commands of
 people who never typed `heatpipe`. A test fails when a message changes, and says when the number has to be raised.
+
+## D-16: The status page is drawn with OpenTUI, pinned
+
+29 Dec 2026, active. It is made for Bun and draws a moving page for 4% of one core. Ink, which more programs use, took 25% for less and
+brings React along; Ratatui and Bubble Tea would mean a second program in another language. OpenTUI is young and changes often, so its exact
+version is in `package.json`, and only `src/status/page.ts` knows it: every screen is drawn on a sheet of cells of our own, which the tests read as
+text. The program is compiled to bytecode, because the page's code would otherwise make every command start 17 ms later. The price: 20 MB
+more.
+
+## D-17: The end of what a run printed is kept for a week
+
+29 Dec 2026, active. The machine forgets a run's output as soon as the command on the laptop has it, and an agent's terminal is often gone when a person
+wants to know what went wrong. So `heatpipe run` keeps the last 200 lines on the laptop, for this user alone. Output can hold secrets, which is
+why it isn't kept for longer, why shells are left out, and why `keep_output = false` turns it off.

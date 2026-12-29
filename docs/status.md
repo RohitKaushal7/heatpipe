@@ -1,0 +1,82 @@
+# The status page
+
+`heatpipe status` in a terminal opens a page that shows which command runs on which machine now, every machine's life, and what the
+last 7 or 30 days say. In a pipe, with `NO_COLOR`, or in a window under 80 by 24 it prints a short text instead, and
+`heatpipe status --json` gives everything to a program. How it looks, and why, is in [DESIGN.md](../DESIGN.md).
+
+Looking costs nothing but a little of the laptop: an open page never keeps a machine, and asks the cloud at most once a minute.
+
+## Now
+
+The laptop, a line to each machine, and under each machine what runs on it or waits for it.
+
+| What                         | What it is                                                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| a square                     | one core, coloured by its load over the last second. In a small window, or over 48 cores, several          |
+| `cpu`, `ram`                 | of the whole machine over the last two and a half minutes. Memory is what isn't available to a new program |
+| `6.6 cores  4.9 GB` of a run | everything it started counts, however short it lived. Its memory is what its processes have for themselves |
+| the same of a finished one   | its average over the time it took, and the most memory it had                                              |
+| `waits for the machine`      | one is starting. `for the packages`: a base is being built. `on its way`: the folder is being sent         |
+| `on laptop`                  | a heavy command that stayed, with the reason                                                               |
+| `44 h of work moved off it`  | processor time on machines since the first of the month                                                    |
+| `61°`                        | the laptop's processor, where the system says                                                              |
+
+What only a person can put right is at the top in red: a machine that can't be deleted, a token that no longer works, a base that can't
+be built. If the daemon hasn't answered for five seconds the page says so, and nothing on it looks like now any more.
+
+## Machines
+
+What is up, then what is gone, by day. Each one's life is a line, all on one scale: starting, how busy its cores were, idle. Below, the
+chosen one's runs and what became of it, and how long 30 days of cold starts took, from the saved image and from plain Ubuntu.
+
+A `–` stands for what wasn't noted: heatpipe has kept ready times, cores and memory since 29 December 2026.
+
+## History
+
+One column for each day, from its date down through its busy hours and its cost to how long the five heaviest commands took on it.
+
+- **Heaviest** is by processor time. Commands are the same if their text is, or if routing takes them for the same.
+- **typical** is the median of those that went well. **trend** compares the last three days with those before, with at least five runs on both
+  sides.
+- **Cost** is what the machines' time came to. Saved images cost $0.06 for each GB and month more, which only the sum at the top right has.
+- What ran on the laptop is in none of these numbers.
+
+The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. "Going after 5 min instead of 10
+saves $5.90" takes away what the additional cold starts would cost. "More than 8 cores were busy 7% of the time" counts every minute in which
+that was so at any moment, so the advice to take a smaller machine errs on the careful side.
+
+## Keys
+
+|                     |                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `1` `2` `3`, `tab`  | the screens                                                                             |
+| `↑` `↓`, or a click | choose a run, a machine or a command                                                    |
+| `↵`                 | what the chosen run has printed, also while it prints                                   |
+| `x`                 | stop it, as Ctrl-C where it was started: it ends in its own way, with its own exit code |
+| `d`                 | on Machines: delete the machine, as `heatpipe down` does                                |
+| `s`                 | a shell in the folder of a run that failed with `--keep`                                |
+| `←` `→`, `r`        | on History: one day, and 7 or 30 days                                                   |
+| `esc`, `q`          | let go of what is chosen, leave                                                         |
+
+`x` and `d` ask first, and only a `y` does it. A key is only named when it does something now.
+
+## What is kept, and for how long
+
+All of it is on the laptop, in heatpipe's state folder, which only you can read.
+
+- **Runs, machines and minutes** stay for good: a run is a line, and so is a machine's minute. A machine that was up for ten hours a day would
+  add about 13 MB in a year.
+- **What a run printed**: the last 200 lines, at most 256 KB, for a week. It can have secrets in it, as a test's output can.
+  `keep_output = false` at the top of `config.toml` keeps none, and removes what there is. A shell's is never kept.
+
+## What it costs
+
+`bun bench/status.ts`, on a laptop with an Intel Core Ultra 7, in a window of 123 by 38:
+
+|                             | first picture | of one core | memory |
+| --------------------------- | ------------- | ----------- | ------ |
+| Now, three machines at work | 75 ms         | 4.2%        | 76 MB  |
+| nothing running             | 43 ms         | 1.5%        | 64 MB  |
+| Machines, History           | 30 to 45 ms   | 1.5%        | 75 MB  |
+
+No other command loads it.

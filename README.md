@@ -30,17 +30,19 @@ Only work of the GitHub owners you name may go to an account. For a single repo 
 
 ## Every day
 
-|                                    |                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------- |
-| `heatpipe run -- <command>`        | the command, there                                                           |
-| `heatpipe run --keep -- <command>` | if it fails, its folder stays for an hour to look into                       |
-| `heatpipe shell`                   | a terminal in a copy of your folder                                          |
-| `heatpipe why -- <command>`        | where a command would run by itself, and because of what                     |
-| `heatpipe status`                  | the machine, what runs, what the month has cost, and anything that needs you |
-| `heatpipe down`                    | delete the machine now                                                       |
+|                                    |                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `heatpipe run -- <command>`        | the command, there                                                |
+| `heatpipe run --keep -- <command>` | if it fails, its folder stays for an hour to look into            |
+| `heatpipe shell`                   | a terminal in a copy of your folder                               |
+| `heatpipe why -- <command>`        | where a command would run by itself, and because of what          |
+| `heatpipe status`                  | a live page: what runs where, every machine, and the last 30 days |
+| `heatpipe down`                    | delete the machine now                                            |
 
 With routing on, heavy commands go there by themselves: `pnpm test` is enough, for you and for agents. `heatpipe init` proposes which, and
 `heatpipe route on` and `off` switch it. [docs/routing.md](docs/routing.md) has it all.
+
+`heatpipe status` in a terminal is a page to look at and to act from: [docs/status.md](docs/status.md) says what its numbers mean.
 
 `heatpipe help` lists the rest. Exit code 125 means heatpipe couldn't run the command; anything else is the command's own.
 

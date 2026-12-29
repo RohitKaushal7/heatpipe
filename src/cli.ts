@@ -43,7 +43,8 @@ const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of th
       where that command would run, and because of what
 
   heatpipe status [--json]
-      the machine, what runs on it, what this month has cost, and anything that needs you
+      a live page: what runs where, each machine there was, and what the last 30 days say; q leaves it.
+      In a pipe, a short text: the machine, what runs, what this month has cost, and anything that needs you
 
   heatpipe down [--force] [MACHINE]
       delete the machine now
