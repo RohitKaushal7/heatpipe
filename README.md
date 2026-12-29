@@ -25,7 +25,7 @@ heatpipe init
 ```
 
 `heatpipe init` connects heatpipe to your account, suggests a machine, detects your kind of project (pnpm, npm, Bun, Cargo, Go or Python), and runs one of
-the project's own commands on the first machine to check that everything works. The first time, that last step takes about four minutes. In your next
+the project's own commands on the first machine to check that everything works. The first time, that last step takes about four minutes, or two at Oracle. In your next
 project, `init` only asks about that project. If you interrupt it, run it again and it continues where it stopped.
 
 Each account lists the GitHub owners and the folders whose projects heatpipe may send to it. To allow a single repo of someone else's, use `heatpipe

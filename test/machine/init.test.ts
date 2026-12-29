@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, symlink } from "node:fs/promises";
 import path from "node:path";
 import type { DropletHost } from "../cloud/fake.ts";
 import { sh, tempDir, write } from "../fixtures.ts";
-import { terminal } from "../terminal.ts";
+import { terminal, UP } from "../terminal.ts";
 import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
 import { repo } from "./laptop.ts";
@@ -39,13 +39,13 @@ const config = (s: Cloudy) => Bun.file(path.join(s.l.configDir, "config.toml")).
 const init = (s: Cloudy, ...args: string[]) => terminal(s.l.env, s.dir, ["init", ...args]);
 /** All answers of someone who agrees with everything, up to the first machine. */
 async function agree(t: ReturnType<typeof terminal>, s: Cloudy, proof = "cat notes.txt") {
-  await t.answer("1, 2 or 3?", "");
-  await t.answer("Token (hidden while you type):", s.fake.token);
+  await t.answer("Where should your commands run?", "");
+  await t.answer("Let heatpipe into your DigitalOcean account", s.fake.token);
   await t.answer("Whose projects may run there?", "");
-  await t.answer("How many CPUs?", "");
-  await t.answer("Dollars per month", "", 30_000);
-  await t.answer("Which command should run first?", proof);
-  await t.answer("Add it?", "n");
+  await t.answer("How big should the machine be?", "");
+  await t.answer("How much may it cost a month?", "", 30_000);
+  await t.answer("Which command should run first", proof);
+  await t.press("Add a watcher", "n");
 }
 
 test.concurrent("from nothing to a first command that ran there", async () => {
@@ -53,16 +53,17 @@ test.concurrent("from nothing to a first command that ran there", async () => {
   const t = init(s);
   await agree(t, s);
   expect((await t.end()).code).toBe(0);
-  const seen = t.seen();
+  const seen = t.text();
   const order = [
-    "DigitalOcean account",
-    "for team Acme",
-    "Machine",
-    "16 CPUs",
-    "This project: acme/shop",
+    "set up acme/shop",
+    "acme, team Acme",
+    "Machine   16 CPUs",
+    "Project   acme/shop",
     "✓ machine",
+    "●  $ cat notes.txt",
     "a\r\n",
-    "Done. Try",
+    "It ran on the machine, with your files",
+    "From now on: heatpipe run -- cat notes.txt",
   ];
   for (const [i, text] of order.entries())
     expect(seen.indexOf(text)).toBeGreaterThan(i === 0 ? 0 : seen.indexOf(order[i - 1]!));
@@ -71,19 +72,19 @@ test.concurrent("from nothing to a first command that ran there", async () => {
   expect(s.names().length).toBe(1);
 
   // The token: only where it says, and never on the screen.
-  expect(seen).not.toContain(s.fake.token);
+  expect(t.seen()).not.toContain(s.fake.token);
   const holding = [...(await written(s))].filter(([, text]) => text.includes(s.fake.token)).map(([file]) => file);
   expect(holding).toEqual([path.join(s.l.state, "tokens", "acme")]);
   expect((await stat(holding[0]!)).mode & 0o777).toBe(0o600);
-  expect(seen).toContain("tokens/acme, which only you can read");
+  expect(seen).toContain("tokens/acme, which");
   expect([...s.fake.machines.values()][0]!.userData).not.toContain(s.fake.token);
 
   // Another project of the account's: only about itself, on the machine there is.
   const second = await repo({ "b.txt": "b\n" }, "site");
   const again = terminal(s.l.env, second, ["init"]);
-  await again.answer("Which command should run first?", "cat b.txt");
+  await again.answer("Which command should run first", "cat b.txt");
   expect((await again.end()).code).toBe(0);
-  expect(again.seen()).not.toMatch(/Token|How many CPUs|Whose/);
+  expect(again.text()).not.toMatch(/Let heatpipe into|How big|Whose/);
   expect(s.names().length).toBe(1);
 }, 100_000);
 
@@ -91,10 +92,10 @@ test.concurrent("a token that can't delete is refused before anything is made or
   const s = await nothing();
   s.fake.next.forbid = ["DELETE /v2/droplets"];
   const t = init(s);
-  await t.answer("1, 2 or 3?", "");
-  await t.answer("Token (hidden while you type):", s.fake.token);
+  await t.answer("Where should your commands run?", "");
+  await t.answer("Let heatpipe into your DigitalOcean account", s.fake.token);
   await t.until("missing some permissions: droplet:delete");
-  await t.answer(/missing[\s\S]*Token \(hidden while you type\):/, "nonsense-nonsense");
+  t.type("nonsense-nonsense\r");
   await t.until("no longer accepts this token");
   t.type("\x03");
   expect(await t.end()).toEqual({ code: 130, sameTerminal: true });
@@ -109,13 +110,13 @@ test.concurrent("Ctrl-C while the first machine is made deletes it, and running 
   const s = await nothing();
   const t = init(s);
   await agree(t, s);
-  await t.until("… machine");
+  await t.until("Your first machine");
   for (let i = 0; i < 200 && s.names().length === 0; i++) await Bun.sleep(50);
   // (a machine that takes longer to come up than init looks for others that use it)
   await host.sh(s.names()[0]!, "systemctl stop ssh ssh.socket; (sleep 6; systemctl start ssh) >/dev/null 2>&1 &");
   t.type("\x03");
   expect((await t.end()).code).toBe(130);
-  expect(t.seen()).not.toContain("another command is using the machine");
+  expect(t.text()).not.toContain("Another command is using the machine");
   for (let i = 0; i < 400 && s.names().length > 0; i++) await Bun.sleep(50);
   expect([
     s.names(),
@@ -125,10 +126,10 @@ test.concurrent("Ctrl-C while the first machine is made deletes it, and running 
       .filter((m) => m.state !== "maybe"),
   ]).toEqual([[], []]);
   const again = init(s);
-  await again.answer("Which command should run first?", "cat notes.txt");
+  await again.answer("Which command should run first", "cat notes.txt");
   expect((await again.end()).code).toBe(0);
-  expect(again.seen()).not.toMatch(/Token \(|How many CPUs|Whose/);
-  expect(again.seen()).toContain("Already exists");
+  expect(again.text()).not.toMatch(/Let heatpipe into|How big|Whose/);
+  expect(again.text()).not.toContain("just wrote");
 }, 100_000);
 
 test.concurrent("a size the account can't have yet: the next smaller one is offered", async () => {
@@ -137,6 +138,7 @@ test.concurrent("a size the account can't have yet: the next smaller one is offe
   const t = init(s);
   await agree(t, s);
   await t.answer("Continue with 8 CPUs", "", 30_000);
+  expect(t.text()).toContain("ask DigitalOcean's support to raise the limit");
   expect((await t.end()).code).toBe(0);
   expect(await config(s)).toContain('size = "c-8"');
   expect([...s.fake.machines.values()].map((m) => m.size)).toEqual(["c-8"]);
@@ -153,11 +155,11 @@ test.concurrent("a token that isn't accepted any more: only that is asked for", 
   const before = await config(s);
   const t = init(s);
   await t.until("no longer accepts this token");
-  await t.answer("Token (hidden while you type):", s.fake.token);
-  await t.answer("Which command should run first?", "cat notes.txt");
-  await t.answer("Add it?", "n");
+  await t.answer("Let heatpipe into your DigitalOcean account", s.fake.token);
+  await t.answer("Which command should run first", "cat notes.txt");
+  await t.press("Add a watcher", "n");
   expect((await t.end()).code).toBe(0);
-  expect(t.seen()).not.toMatch(/How many CPUs|Whose/);
+  expect(t.text()).not.toMatch(/How big|Whose/);
   expect(await config(s)).toBe(before);
 }, 100_000);
 
@@ -169,7 +171,7 @@ test.concurrent("a token for another team than the machine's is refused", async 
   const other = await cloudy(host);
   const again = terminal({ ...s.l.env, HEATPIPE_DO_API: other.fake.url }, s.dir, ["init"]);
   await again.until("no longer accepts this token"); // (the old one means nothing there)
-  await again.answer("Token (hidden while you type):", other.fake.token);
+  await again.answer("Let heatpipe into your DigitalOcean account", other.fake.token);
   await again.until("another team");
   again.type("\x03");
   await again.end();
@@ -181,10 +183,10 @@ test.concurrent("a token piped in, with the questions asked at the terminal", as
     before: `echo ${s.fake.token} |`,
   });
   await t.answer("Whose projects may run there?", "");
-  await t.answer("How many CPUs?", "4");
-  await t.answer("Dollars per month", "20", 30_000);
-  await t.answer("Which command should run first?", "cat notes.txt");
-  await t.answer("Add it?", "n");
+  await t.press("How big should the machine be?", `${UP}${UP}\r`);
+  await t.answer("How much may it cost a month?", "20", 30_000);
+  await t.answer("Which command should run first", "cat notes.txt");
+  await t.press("Add a watcher", "n");
   expect((await t.end()).code).toBe(0);
   expect(await config(s)).toMatch(/\[accounts\.mine\][\s\S]*size = "c-4"[\s\S]*monthly_limit = 20/);
 }, 100_000);
@@ -219,7 +221,7 @@ test.concurrent("Ctrl-C leaves another project's run alone, which has come to us
   await other.until("working");
   t.type("\x03");
   expect((await t.end()).code).toBe(130);
-  expect(t.seen()).toContain("another command is using the machine");
+  expect(t.text()).toContain("Another command is using the machine");
   expect(await other.end()).toMatchObject({ code: 0, stdout: "working\nresult\n" });
   expect(s.names().length).toBe(1);
 }, 100_000);
@@ -241,12 +243,11 @@ test.concurrent("a project with heavy commands: they are shown, and on a yes the
   s.l.env.HEATPIPE_HOME = home;
   const t = init(s);
   await agree(t, s, "echo proof");
-  await t.answer("Turn that on?", "y");
-  const nth = (n: number) => new RegExp(`(Add it\\?[\\s\\S]*){${n}}`); // (the first was about the watcher)
-  await t.answer(nth(2), "y");
-  await t.answer(nth(3), "n");
+  await t.press("Send heavy commands to the machine automatically?", "y");
+  await t.press("Turn it on for every new bash", "y");
+  await t.press("Turn it on for Claude Code", "n");
   expect((await t.end()).code).toBe(0);
-  expect(t.seen()).toMatch(/send these commands to the machine automatically: bun heavy\.ts, tsc\./);
+  expect(t.text()).toContain("they run on the machine: bun heavy.ts, tsc.");
   expect(await Bun.file(path.join(home, ".bashrc")).text()).toContain("hook.sh");
   expect(await Bun.file(path.join(home, ".claude/settings.json")).text()).toBe("{}\n");
   const typed = (script: string) =>
@@ -265,4 +266,18 @@ test.concurrent("a project with heavy commands: they are shown, and on a yes the
   const again = await s.l.heatpipe(s.dir, ["route", "on"]);
   expect(again.stderr).toContain("For Claude Code");
   expect(again.stderr).not.toContain(".bashrc");
+}, 100_000);
+
+test.concurrent("packages that can't be installed: it says why, with what, and where to change that", async () => {
+  const s = await nothing();
+  await write(s.l.configDir, {
+    "projects/shop.toml": 'repo = "github.com/acme/shop"\n[base]\ninstall = "echo no such package; exit 7"\n',
+  });
+  const t = init(s);
+  await agree(t, s);
+  expect((await t.end()).code).toBe(125);
+  const screen = await t.screen();
+  expect(screen).toContain("●  the install failed (exit 7):\n    no such package\n");
+  expect(screen).toContain("The packages are installed with: echo no such package; exit 7");
+  expect(screen).toContain("press Ctrl+E at this project");
 }, 100_000);

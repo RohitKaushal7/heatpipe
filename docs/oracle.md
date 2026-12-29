@@ -14,11 +14,11 @@ heatpipe init     # and choose Oracle Cloud
 
 You need an Oracle Cloud account. The free trial works.
 
-Oracle has no page that creates a token for a program. Instead, `heatpipe init` creates a key on your laptop and shows you a block of commands to paste
-into Cloud Shell, Oracle's terminal in the browser. When it's done, you copy its last lines back to heatpipe. The private half of the key stays on your
-laptop, in the system keychain.
+Oracle has no page that creates a token for a program. Instead, `heatpipe init` creates a key on your laptop and puts a script on your clipboard. You paste
+it into Cloud Shell, Oracle's terminal in the browser (press `o` to open it, or `s` to read the script first). When it's done, you copy its last six lines
+back to heatpipe. The private half of the key stays on your laptop, in the system keychain.
 
-The block creates:
+The script creates:
 
 - a compartment named `heatpipe`. Everything that heatpipe creates is in it.
 - a user named `heatpipe`, which has no password. Its key can manage machines and disks in that compartment. Outside it, the key can only look up how
@@ -26,7 +26,7 @@ The block creates:
 - a rule that lets a machine in that compartment stop itself, and nothing else.
 - a network with one public subnet, in the region that the console shows. A trial account has only one region.
 
-It creates no machine and costs nothing. If something with one of these names exists already and heatpipe didn't create it, the block leaves it alone and
+It creates no machine and costs nothing. If something with one of these names exists already and heatpipe didn't create it, the script leaves it alone and
 stops. You can paste it again if it stops halfway. A new key can take a few minutes until all of Oracle's servers accept
 it, and `heatpipe init` waits for that.
 

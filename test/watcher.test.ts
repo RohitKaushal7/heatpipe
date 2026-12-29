@@ -160,7 +160,7 @@ test("without the key it says nothing, and with it whether its token works", asy
 
 test("watcher on: what Cloudflare gets, with no secret in the configuration, the output, or left on disk", async () => {
   const w = await wrangler();
-  const [state, said] = [await tempDir(), [] as string[]];
+  const state = await tempDir();
   process.env.HEATPIPE_STATE = state;
   process.env.HEATPIPE_KEYCHAIN = "off";
   const db = openDb(state);
@@ -172,7 +172,6 @@ test("watcher on: what Cloudflare gets, with no secret in the configuration, the
     program: w.program,
     cloudflare: "abc",
     db,
-    say: (l) => void said.push(l),
   });
   expect(url).toStartWith("https://heatpipe-watcher-12345678-work.");
   const config = JSON.parse(await w.read("wrangler.json"));
@@ -187,7 +186,7 @@ test("watcher on: what Cloudflare gets, with no secret in the configuration, the
   const { DO_TOKEN, KEY } = JSON.parse(await w.read("given"));
   expect([DO_TOKEN, KEY.length, (await w.read("mode")).trim()]).toEqual([token, 64, "600"]);
   expect(await w.read("env")).toContain("CLOUDFLARE_ACCOUNT_ID=abc");
-  for (const text of [await w.read("args"), await w.read("env"), await w.read("wrangler.json"), said.join("\n")]) {
+  for (const text of [await w.read("args"), await w.read("env"), await w.read("wrangler.json")]) {
     expect(text).not.toContain(token);
     expect(text).not.toContain(KEY);
   }

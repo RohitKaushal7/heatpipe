@@ -56,8 +56,8 @@ terminal. It is calm: most of it is black, and the brightest thing is always whe
 - One axis for a page: time on Now, how long a machine was up on Machines, days on History, dollars a month on Settings.
 - Quick and light: under 8% of one core while it moves.
 
-It covers `heatpipe status` and, where [Website](#website) says so, the site. Everything else heatpipe prints is plain text without colour, because agents
-read it too.
+It covers `heatpipe status`, the [questions](#questions) that heatpipe asks a person and, where [Website](#website) says so, the site. Everything else heatpipe
+prints is plain text without colour, because agents read it too.
 
 ## Colors
 
@@ -156,6 +156,20 @@ gets a bold date and no other ground.
 ### Keys
 
 On the last line, the key in ink and what it does in dim. Only keys that do something now.
+
+## Questions
+
+`heatpipe init`, `allow`, `watcher` and `route on` ask a person in their own terminal, one question after the other, and it stays there to be read again. An agent
+never sees any of this: without a terminal it gets plain text. The code is `src/setup/guide.ts`.
+
+- **A line on the left** holds all of it together, with a dot for each question. It gets warmer with every answer, which is the one place where heat stands for how
+  far something is and not for load.
+- **One question at a time.** Its title in ink and bold, what there is to know in soft, the keys on the last line. What is chosen has a `›` in yellow.
+- **An answered question shrinks to one line**: what it was about in soft, the answer in ink, the rest in dim. So the whole setup can be read at the end.
+- **An answer is suggested wherever there is a good one**, and Enter takes it. A wrong one is said in bad below it, and stays there to be changed.
+- **Before somebody does something elsewhere**, as pasting a script into their cloud's terminal, it says in plain words what that does, what it doesn't do, what it
+  costs and how to undo it.
+- **What takes long** is a list of its steps with the seconds each took. Keys do nothing meanwhile, except Ctrl+C.
 
 ## Website
 

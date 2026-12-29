@@ -1,4 +1,5 @@
 import path from "node:path";
+import { screenOf } from "./screen.ts";
 
 const CLI = path.resolve(import.meta.dir, "../src/cli.ts");
 
@@ -11,6 +12,7 @@ export function terminal(
   o: { cols?: number; rows?: number; before?: string } = {},
 ) {
   let seen = "";
+  let answered = 0; // (how much of it was there when something was last typed)
   const command = [process.execPath, CLI, ...args].map((a) => `'${a}'`).join(" ");
   const script = `stty -g; ${o.before ?? ""} ${command}; echo "ended $?"; stty -g`;
   const proc = Bun.spawn(["sh", "-c", script], {
@@ -25,19 +27,32 @@ export function terminal(
   const t = proc.terminal!;
   const self = {
     proc,
-    type: (text: string) => void t.write(text),
+    type(text: string) {
+      answered = seen.length;
+      t.write(text);
+    },
     resize: (cols: number, rows: number) => void t.resize(cols, rows),
     seen: () => seen,
-    async until(text: string | RegExp, ms = 15_000) {
+    /** Without colours, and from the last thing that was typed on if `from` says so. */
+    text: (from = 0) => Bun.stripANSI(seen.slice(from)),
+    /** What is on it now, and what has scrolled off. */
+    screen: async () => (await screenOf(seen, o.cols, o.rows)).join("\n"),
+    async until(text: string | RegExp, ms = 15_000, from = 0) {
+      const has = (all: string) => (typeof text === "string" ? all.includes(text) : text.test(all));
       for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(25))
-        if (typeof text === "string" ? seen.includes(text) : text.test(seen)) return;
+        if (has(self.text(from)) || (from === 0 && has(seen))) return;
         else if (proc.exitCode !== null) break;
-      throw new Error(`${text} never came:\n${seen}`);
+      throw new Error(`${text} never came:\n${await self.screen()}`);
     },
-    /** Waits for this question, and answers it. */
+    /** Waits for this question, asked since the last answer, and answers it. */
     async answer(question: string | RegExp, text: string, ms?: number) {
-      await self.until(question, ms);
+      await self.until(question, ms, answered);
       self.type(`${text}\r`);
+    },
+    /** A key, or a few, without Enter. */
+    async press(question: string | RegExp, keys: string, ms?: number) {
+      await self.until(question, ms, answered);
+      self.type(keys);
     },
     async end() {
       await proc.exited;
@@ -50,3 +65,4 @@ export function terminal(
   };
   return self;
 }
+export const [UP, DOWN] = ["\x1b[A", "\x1b[B"];

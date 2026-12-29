@@ -12,9 +12,9 @@ import {
   resolveProject,
 } from "../laptop/config.ts";
 import { configDir } from "../laptop/places.ts";
-import { openAsker } from "../laptop/prompt.ts";
 import { readToken } from "../laptop/token.ts";
-import { say, UsageError } from "./common.ts";
+import { openGuide, words } from "../setup/guide.ts";
+import { say, tilde, UsageError } from "./common.ts";
 
 /** Lets one repo that belongs to no account run in one. Only a person can: what runs there can be read by others. */
 export async function allowCommand(args: string[]): Promise<number> {
@@ -40,25 +40,28 @@ export async function allowCommand(args: string[]): Promise<number> {
     throw new Error(
       `${name ? `There is no account "${name}"` : "Choose an account"}: ${accounts.map((a) => `heatpipe allow ${a.name}`).join(", or ")}`,
     );
-  const asker = openAsker();
-  if (!asker)
+  const guide = openGuide();
+  if (!guide)
     throw new Error(
       `Only a person can allow ${what} to run in "${account.name}", because other people may be able to read what runs there. Ask them to run heatpipe allow${name ? ` ${name}` : ""} in a terminal, in this folder.`,
     );
   const who = isCloud(account)
     ? `Everyone with access to ${await cloudOf(account)}`
     : `Everyone who can log in to ${account.host}`;
-  say(`${what} will run on the machine of the account "${account.name}"${its ? " and nowhere else" : ""}.`);
-  say(`${who} will be able to read its files, including uncommitted changes, and its output.`);
-  const typed = await asker.ask(`Type ${what} to allow it:`);
-  asker.close();
-  if (typed !== what) {
-    say("heatpipe: the name doesn't match, so nothing was changed");
-    return 1;
-  }
+  await guide.type({
+    title: `Run ${what} on the machine of the account "${account.name}"${its ? " and nowhere else" : ""}?`,
+    about: [
+      `${who} will be able to read its files, including uncommitted changes, and its output.`,
+      "",
+      `Type ${words.ink(what)} to allow it.`,
+    ],
+    wrong: (typed) => (typed === what ? null : `That isn't ${what}.`),
+    enter: "allow it",
+  });
+  guide.close();
   const one = place.origin ? { repo: place.origin } : { folder: place.root };
   await addAllowed(configDir(), { ...one, account: account.name });
-  say(`heatpipe: allowed. To undo this, remove its line from ${allowedFile(configDir())}`);
+  guide.settle(["Allowed", what, `to undo this, remove its line from ${tilde(allowedFile(configDir()))}`]);
   return 0;
 }
 

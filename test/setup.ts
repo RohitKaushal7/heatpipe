@@ -15,5 +15,7 @@ process.env.PATH = (process.env.PATH ?? "")
   .join(":");
 // No test talks to the desktop of whoever runs it, or to their Cloudflare.
 process.env.HEATPIPE_WRANGLER = "/no/wrangler/in/tests";
+process.env.HEATPIPE_BROWSER = "/no/browser/in/tests";
+process.env.HEATPIPE_CLIPBOARD = "";
 process.env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nowhere";
 afterAll(() => rmSync(all, { recursive: true, force: true }));

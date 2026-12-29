@@ -45,7 +45,7 @@ export async function cloudflareAccounts(program: string[]): Promise<{ id: strin
 
 /** Puts the watcher in place, or a new one over it, and says where it is. The token goes there and is kept nowhere here. Without
  * one, what is there gets the program and the times of this heatpipe, and keeps its token. */
-export async function watcherOn(o: Target & { token: string | null; say(line: string): void }): Promise<string> {
+export async function watcherOn(o: Target & { token: string | null }): Promise<string> {
   const { account, tag, db, token } = o;
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
   const dir = await mkdtemp(path.join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "heatpipe-watcher-")); // (memory, not a disk)

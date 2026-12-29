@@ -171,7 +171,7 @@ else echo "refused $(docker version -f x 2>&1 >/dev/null | tail -1)"; fi`,
   };
 }
 
-type Limits = { memory: number; cpus: number };
+export type Limits = { memory: number; cpus: number };
 /** What the container is to have: what the account says, and never more than there is. What it doesn't say stays as it is, since another
  * laptop may have set that. Docker can't take a limit away again, so there always is one. */
 export function limitsOf(a: HandAccount, host: Limits, now: Limits = host): Limits {

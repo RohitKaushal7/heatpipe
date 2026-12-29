@@ -79,14 +79,14 @@ test.concurrent("init offers it: a token of its own that can only read and delet
   const s = await cloudy(host, { saves: false, times: { here: 200 } });
   const w = await wrangler();
   const t = terminal({ ...s.l.env, HEATPIPE_WRANGLER: w.program[0] }, s.dir, ["init"]);
-  await t.answer("Which command should run first?", "cat a.txt");
-  await t.answer("Add it?", "");
+  await t.answer("Which command should run first", "cat a.txt");
+  await t.answer("Add a watcher", "");
   await t.answer('Use the Cloudflare account "Mine"?', "");
-  await t.answer("Token for the watcher (hidden while you type):", s.fake.token);
+  await t.answer("A token for the watcher", s.fake.token);
   await t.until("can also create machines");
   s.fake.next.forbid = ["POST /v2/droplets"];
-  await t.answer(/can also create[\s\S]*Token for the watcher \(hidden while you type\):/, s.fake.token);
-  await t.until("the watcher checks every 30 minutes");
+  t.type(`${s.fake.token}\r`);
+  await t.until("on, and checks every 30 minutes");
   s.fake.next.forbid = undefined;
   expect((await t.end()).code).toBe(0);
   expect(t.seen()).not.toContain(s.fake.token);
@@ -96,11 +96,11 @@ test.concurrent("init offers it: a token of its own that can only read and delet
   const renew = terminal({ ...s.l.env, HEATPIPE_WRANGLER: w.program[0] }, s.dir, ["watcher", "on"]);
   await renew.answer('Use the Cloudflare account "Mine"?', "");
   expect((await renew.end()).code).toBe(0);
-  expect(renew.seen()).toContain("up to date");
-  expect(renew.seen()).not.toContain("Token");
+  expect(renew.text()).toContain("up to date");
+  expect(renew.text()).not.toContain("A token for");
   // It isn't offered a second time.
   const again = terminal(s.l.env, s.dir, ["init"]);
-  await again.answer("Which command should run first?", "true");
+  await again.answer("Which command should run first", "true");
   expect((await again.end()).code).toBe(0);
 
   const off = terminal({ ...s.l.env, HEATPIPE_WRANGLER: w.program[0] }, s.dir, ["watcher", "off"]);
@@ -134,15 +134,15 @@ test.concurrent("stopped at the question, it is asked the next time; and a token
   other.fake.next.forbid = ["POST /v2/droplets"]; // (it may read and delete, as asked)
   const env = { ...s.l.env, HEATPIPE_WRANGLER: w.program[0], HEATPIPE_DO_API: api.url.origin };
   const first = terminal(env, s.dir, ["init"]);
-  await first.answer("Which command should run first?", "true");
-  await first.until("Add it?");
+  await first.answer("Which command should run first", "true");
+  await first.until("Add a watcher");
   first.type("\x03");
   await first.end();
   const again = terminal(env, s.dir, ["init"]);
-  await again.answer("Which command should run first?", "true");
-  await again.answer("Add it?", "");
+  await again.answer("Which command should run first", "true");
+  await again.answer("Add a watcher", "");
   await again.answer('Use the Cloudflare account "Mine"?', "");
-  await again.answer("Token for the watcher (hidden while you type):", other.fake.token);
+  await again.answer("A token for the watcher", other.fake.token);
   await again.until("a different team");
   again.type("\x03");
   await again.end();
@@ -159,8 +159,8 @@ test.concurrent("Ctrl-C while it is put in place leaves its token in no file", a
   const runtime = await tempDir();
   const env = { ...s.l.env, HEATPIPE_WRANGLER: `${bin}/wrangler`, XDG_RUNTIME_DIR: runtime };
   const t = terminal(env, s.dir, ["watcher", "on"]);
-  await t.answer("Use the Cloudflare account", "y");
-  await t.answer("Token for the watcher", s.fake.token);
+  await t.press("Use the Cloudflare account", "y");
+  await t.answer("A token for the watcher", s.fake.token);
   for (let i = 0; i < 200 && (await readdir(runtime)).length === 0; i++) await Bun.sleep(25);
   await Bun.sleep(300);
   t.type("\x03");

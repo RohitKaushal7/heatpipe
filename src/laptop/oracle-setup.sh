@@ -1,5 +1,12 @@
-# Lets heatpipe on your laptop work in a compartment of its own, and nowhere else. It creates no machine and costs nothing. You can
-# paste it again: what is there already is kept.
+# heatpipe's setup for Oracle Cloud. It creates four things in your account, all named heatpipe:
+#
+#   a compartment   a folder for heatpipe's machines and disks, apart from everything else you have
+#   a user          for heatpipe on your laptop. It has no password, works only in that folder, and can see your account's limits
+#   a rule          that lets a machine in that folder stop itself, so that it doesn't cost money while you're away
+#   a network       so that those machines can reach the internet
+#
+# It starts no machine and costs nothing. It leaves everything that you already have alone, and you can paste it again.
+# To lock heatpipe out later, delete the user heatpipe.
 set -eu
 T=${OCI_TENANCY:?paste this into Oracle Cloud Shell}
 KEY='@KEY@'
@@ -52,11 +59,11 @@ rules() { # name, description, statements. A newer heatpipe may need others than
 }
 try iam region-subscription list --query 'data[?"is-home-region"] | [0]."region-name"' --raw-output; HOME_REGION=$R
 
-echo "1/6 compartment"
+echo "1/6 a compartment: the folder for heatpipe's machines and disks"
 A="Machines that heatpipe makes and deletes"
 have "compartment named heatpipe" "$A" iam compartment list -c "$T" --name heatpipe -- iam compartment create -c "$T" --name heatpipe --description "$A"; C=$R
 
-echo "2/6 user"
+echo "2/6 a user, who can only work in that folder"
 A="Works only in the compartment heatpipe"
 have "group named heatpipe" "$A" iam group list -c "$T" --name heatpipe -- iam group create -c "$T" --name heatpipe --description "$A"; G=$R
 ME=$(ask iam user get --user-id "${OCI_CS_USER_OCID:-none}" --query data.email --raw-output 2>/dev/null || true)
@@ -65,7 +72,7 @@ have "user named heatpipe" "$A" iam user list -c "$T" --name heatpipe -- iam use
 try iam group list-users -c "$T" --group-id "$G" --all
 case $R in *"$U"*) ;; *) try iam group add-user --group-id "$G" --user-id "$U" ;; esac
 
-echo "3/6 key"
+echo "3/6 its key, which your laptop has the other half of"
 try iam user api-key list --user-id "$U"
 case $R in
   *"$FP"*) ;;
@@ -84,7 +91,7 @@ rules heatpipe "heatpipe works in its own compartment" "[
  \"Allow group heatpipe to read resource-availability in tenancy\",
  \"Allow group heatpipe to manage compute-capacity-reports in tenancy\"]"
 
-echo "5/6 what a machine may do: stop itself"
+echo "5/6 a rule: a machine may stop itself"
 A="The machines in the compartment heatpipe"
 B="ALL {instance.compartment.id = '$C'}"
 have "dynamic-group named heatpipe-machines" "$A" iam dynamic-group list -c "$T" --name heatpipe-machines -- iam dynamic-group create -c "$T" --name heatpipe-machines --description "$A" --matching-rule "$B"
@@ -92,7 +99,7 @@ have "dynamic-group named heatpipe-machines" "$A" iam dynamic-group list -c "$T"
 rules heatpipe-stop "A machine in the compartment heatpipe may stop itself" "[
  \"Allow dynamic-group heatpipe-machines to use instances in compartment id $C where all {request.instance.id = target.instance.id, request.permission = 'INSTANCE_POWER_ACTIONS'}\"]"
 
-echo "6/6 network"
+echo "6/6 a network, to reach the internet"
 have network "" network vcn list -c "$C" --display-name heatpipe -- network vcn create -c "$C" --display-name heatpipe --cidr-block 10.77.0.0/24; V=$R
 have gateway "" network internet-gateway list -c "$C" --vcn-id "$V" --display-name heatpipe -- network internet-gateway create -c "$C" --vcn-id "$V" --is-enabled true --display-name heatpipe; I=$R
 try network vcn get --vcn-id "$V" --query 'data."default-route-table-id"' --raw-output
@@ -101,7 +108,7 @@ have subnet "" network subnet list -c "$C" --vcn-id "$V" --display-name heatpipe
 try iam availability-domain list -c "$T" --query "join(',', data[].name)" --raw-output; A=$R
 
 echo
-echo "Done. Copy these lines back to heatpipe:"
+echo "Done. Copy these six lines, and paste them where heatpipe is waiting:"
 echo "tenancy=$T"
 echo "user=$U"
 echo "compartment=$C"

@@ -17,9 +17,11 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@types/bun": "^1.5.0",
+    "@xterm/headless": "6.0.0",
     "typescript": "^7.1.2"
   },
   "dependencies": {
+    "@clack/core": "1.6.1",
     "@opentui/core": "0.9.19"
   }
 }

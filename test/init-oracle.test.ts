@@ -2,9 +2,11 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { openDb } from "../src/laptop/db.ts";
+import { lasts } from "../src/setup/account.ts";
 import { type FakeOracle, fakeOracle } from "./cloud/fake-oracle.ts";
+import { desktop } from "./desktop.ts";
 import { sh, tempDir, tempRepo } from "./fixtures.ts";
-import { terminal } from "./terminal.ts";
+import { DOWN, terminal } from "./terminal.ts";
 
 // heatpipe init for an account at Oracle, up to the first machine. With one: test/machine/oracle.test.ts.
 
@@ -27,17 +29,19 @@ async function start() {
   const [config, state] = [await tempDir({ "config.toml": "" }), await tempDir()];
   const dir = await tempRepo({ "notes.txt": "a\n" });
   sh(dir, "git", "remote", "add", "origin", "git@github.com:acme/shop.git");
+  const desk = await desktop();
   const env = {
     ...{ ...process.env, HEATPIPE_CONFIG: config, HEATPIPE_STATE: state, HEATPIPE_KEYCHAIN: "off" },
     ...{ HEATPIPE_SOCKETS: path.join(await tempDir(), "s"), HEATPIPE_WRANGLER: "/no/wrangler/in/tests" },
-    ...{ HEATPIPE_OCI_API: fake.url, HEATPIPE_DO_API: digitalOcean.url.origin },
+    ...{ ...desk.env, HEATPIPE_OCI_API: fake.url, HEATPIPE_DO_API: digitalOcean.url.origin },
   };
   const init = (...args: string[]) => terminal(env, dir, ["init", ...args], { cols: 200, rows: 60 });
   type Terminal = ReturnType<typeof init>;
   /** Oracle takes the key from now on. */
-  const let_in = (t: Terminal, to: FakeOracle = fake) => {
-    const pem = t.seen().match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/)![0];
-    to.keys.set(t.seen().match(/^FP=(\S+)/m)![1]!, pem.replaceAll("\r", ""));
+  const letIn = async (to: FakeOracle = fake) => {
+    const script = (await desk.has("clipboard"))!;
+    const pem = script.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/)![0];
+    to.keys.set(script.match(/^FP=(\S+)/m)![1]!, pem);
   };
   const lines = (of: FakeOracle = fake) => {
     const { tenancy, user, compartment, subnet, region, ads } = of.key;
@@ -52,11 +56,10 @@ async function start() {
   };
   /** Chooses Oracle, and pastes. */
   async function paste(t: Terminal, more = "", to: FakeOracle = fake): Promise<void> {
-    await t.answer("1, 2 or 3?", "2");
-    await t.until("paste the lines from tenancy= on");
-    let_in(t, to);
+    await t.answer("Where should your commands run?", DOWN);
+    await t.until("Copy the six lines");
+    await letIn(to);
     t.type(`${lines(to).join("\r")}\r${more}`);
-    await t.answer("Press Enter to check the key", "");
   }
   const stop = async (t: Terminal) => {
     t.type("\x03");
@@ -68,7 +71,7 @@ async function start() {
     await writeFile(path.join(tokens, name), token, { mode: 0o600 });
   };
   return {
-    ...{ fake, heard, init, let_in, lines, paste, stop, store, dir },
+    ...{ fake, heard, init, letIn, lines, paste, stop, store, dir, desk },
     config: () => Bun.file(path.join(config, "config.toml")).text(),
     db: () => openDb(state),
     tokens: () => readdir(tokens),
@@ -87,12 +90,12 @@ test.concurrent("the key for Oracle is never sent to DigitalOcean, though the ne
   const s = await start();
   const t = s.init();
   await s.paste(t);
-  await t.until("the key works", 20_000);
+  await t.until("the key is in", 20_000);
   await s.stop(t);
   expect(await s.tokens()).toEqual(["acme"]);
   const again = s.init();
-  await again.answer("1, 2 or 3?", "1");
-  await again.until("Create a token at");
+  await again.answer("Where should your commands run?", "");
+  await again.until("Let heatpipe into your DigitalOcean account");
   expect(s.heard).toEqual([]);
   await s.stop(again);
 }, 40_000);
@@ -103,7 +106,7 @@ test.concurrent("from DigitalOcean to Oracle under the same name, but not while 
   s.db().setTeam("acme", { id: "a-team", name: "Acme" });
   s.db().addImage({ ...saved, name: "heatpipe-12345678-20270101-000000", account: "acme", id: "77" });
   const t = s.init();
-  await t.answer("1, 2 or 3?", "2");
+  await t.answer("Where should your commands run?", DOWN);
   await t.until("--account NAME");
   expect((await t.end()).code).not.toBe(0);
   expect(t.seen()).toContain("still has a saved image at DigitalOcean");
@@ -112,7 +115,7 @@ test.concurrent("from DigitalOcean to Oracle under the same name, but not while 
   s.db().dropImage("heatpipe-12345678-20270101-000000");
   const again = s.init();
   await s.paste(again);
-  await again.until("the key works", 20_000);
+  await again.until("the key is in", 20_000);
   expect(s.heard).toEqual([]);
   await s.stop(again);
 }, 40_000);
@@ -121,11 +124,11 @@ test.concurrent("the prompt that was copied along isn't the answer to the next q
   const s = await start();
   const t = s.init();
   await s.paste(t, "\rme@cloudshell:~ (ap-test-1)$ ");
-  await t.until("the key works", 20_000);
-  await t.answer("Whose projects", "");
-  await t.answer("How many CPUs?", "");
-  await t.answer("Dollars per month", "");
-  await t.until("Which command should run first?");
+  await t.until("the key is in", 20_000);
+  await t.answer("Whose projects may run there?", "");
+  await t.answer("How big should the machine be?", "");
+  await t.answer("How much may it cost a month?", "");
+  await t.until("Which command should run first");
   expect(await s.config()).toContain('owners = ["acme"]');
   await s.stop(t);
 }, 40_000);
@@ -135,28 +138,26 @@ test.concurrent("set up again in a new compartment, once nothing is left in the 
   await s.store("acme", s.fake.token);
   s.db().setTeam("acme", { id: "ocid1.compartment.oc1..of-before", name: "Oracle Cloud" });
   const t = s.init();
-  await t.answer("1, 2 or 3?", "2");
-  await t.until('the key of "acme" works');
+  await t.answer("Where should your commands run?", DOWN);
+  await t.until("its key works");
   await s.stop(t);
   s.db().setTeam("acme", { id: "ocid1.compartment.oc1..of-before", name: "Oracle Cloud" });
   s.db().addImage({ ...saved, name: "heatpipe-12345678-20270101-000000", account: "acme", id: "x" });
   const again = s.init();
-  await again.answer("1, 2 or 3?", "2");
+  await again.answer("Where should your commands run?", DOWN);
   await again.until("another compartment");
   await s.stop(again);
 }, 40_000);
 
-test.concurrent("an answer that isn't one of the three is asked for again, and another name than the project's is said", async () => {
+test.concurrent("with an account set up, another name than the project's is said", async () => {
   const s = await start();
   const t = s.init();
-  await t.answer("1, 2 or 3?", "oracle");
-  await t.until(/1, 2 or 3\?[\s\S]*1, 2 or 3\?/);
   await s.paste(t);
-  await t.until("the key works", 20_000);
-  await t.answer("Whose projects", "");
-  await t.answer("How many CPUs?", "");
-  await t.answer("Dollars per month", "");
-  await t.until("Which command should run first?");
+  await t.until("the key is in", 20_000);
+  await t.answer("Whose projects may run there?", "");
+  await t.answer("How big should the machine be?", "");
+  await t.answer("How much may it cost a month?", "");
+  await t.until("Which command should run first");
   await s.stop(t);
   const other = s.init("--account", "other");
   expect((await other.end()).code).not.toBe(0);
@@ -168,8 +169,84 @@ test.concurrent("a key that may not see the limits yet is waited for, so that no
   s.fake.next.deny = ["GET /services/compute"];
   const t = s.init();
   await s.paste(t);
-  await t.until("waiting until Oracle knows the key");
+  await t.until("Oracle can take a few minutes to accept a new one");
+  await Bun.sleep(1500);
+  expect(t.text()).not.toContain("the key is in");
   s.fake.next.deny = undefined;
-  await t.until("the key works", 20_000);
+  await t.until("the key is in", 20_000);
   await s.stop(t);
 }, 40_000);
+
+test.concurrent("the script is on the clipboard, and what it does is said before anybody pastes it", async () => {
+  const s = await start();
+  const t = s.init();
+  await t.answer("Where should your commands run?", DOWN);
+  await t.until("Copy the six lines");
+  const screen = await t.screen();
+  for (const text of ["a compartment", "a user", "a rule", "a network"]) expect(screen).toContain(text);
+  expect(screen).toContain("It starts no machine, costs nothing, and leaves everything you already have alone.");
+  const script = (await s.desk.has("clipboard"))!;
+  expect(script).toStartWith("bash <<'HEATPIPE'\n");
+  expect(script).not.toContain("PRIVATE");
+  expect(t.seen()).not.toContain("BEGIN PUBLIC KEY");
+  t.type("o");
+  for (let i = 0; i < 100 && !(await s.desk.has("browser")); i++) await Bun.sleep(20);
+  expect(await s.desk.has("browser")).toBe("https://cloud.oracle.com/?cloudshell=true\n");
+  t.type("s");
+  for (let i = 0; i < 100 && !(await s.desk.has("pager")); i++) await Bun.sleep(20);
+  expect(await s.desk.has("pager")).toBe(script);
+
+  // It comes in two parts, of which one is cut off, and what is missing can be seen.
+  await Bun.sleep(300);
+  const [tenancy, user, ...rest] = s.lines();
+  t.type(`${tenancy}\r${user!.slice(0, -9)}\r`);
+  await t.until("✓ tenancy   ✗ user   · compartment");
+  await s.letIn();
+  t.type(`${[user, ...rest].join("\r")}\r`);
+  await t.until("the key is in", 20_000);
+  await s.stop(t);
+}, 40_000);
+
+test.concurrent("the limit says how long it lasts, by the hour and by the day, and a wrong one is asked again", async () => {
+  const s = await start();
+  const t = s.init();
+  await s.paste(t);
+  await t.answer("Whose projects may run there?", "somebody", 20_000);
+  await t.until("acme/shop belongs to acme, so acme has to be one of them.");
+  t.type("\x15acme somebody\r");
+  await t.answer("How big should the machine be?", "");
+  await t.until("pays for 164 hours, about 5.5 a day");
+  t.type("0\r");
+  await t.until("Enter a number from 1");
+  t.type("\x7f10\r");
+  await t.until("$10 a month   32 hours, about 1.1 a day");
+  await t.until("Which command should run first");
+  expect(await s.config()).toContain('owners = ["acme", "somebody"]');
+  expect(await s.config()).toContain("monthly_limit = 10");
+  // Its settings can be changed without leaving.
+  t.type("\x05");
+  for (let i = 0; i < 100 && !(await s.desk.has("editor")); i++) await Bun.sleep(20);
+  const file = (await s.desk.has("editor"))!.trim();
+  expect(path.basename(file)).toBe("shop.toml");
+  expect(await Bun.file(file).text()).toEndWith("# edited\n");
+  await s.stop(t);
+}, 40_000);
+
+test.concurrent("Ctrl+C while the key is checked says so, and leaves the terminal as it was", async () => {
+  const s = await start();
+  s.fake.next.deny = ["GET /services/compute"];
+  const t = s.init();
+  await s.paste(t);
+  await t.until("Checking the key");
+  await Bun.sleep(300);
+  t.type("\x03");
+  expect(await t.end()).toEqual({ code: 130, sameTerminal: true });
+  expect(t.text()).toContain("Stopped. Run heatpipe init again to continue from here.");
+  expect(t.seen().lastIndexOf("\x1b[?25h")).toBeGreaterThan(t.seen().lastIndexOf("\x1b[?25l"));
+}, 40_000);
+
+test("how long a limit lasts, in hours a day", () => {
+  expect(lasts(50, 0.304)).toBe("164 hours, about 5.5 a day");
+  expect(lasts(5, 0.5)).toBe("10 hours, about 20 minutes a day");
+  expect(lasts(500, 0.304)).toBe("1,644 hours, which is all month, day and night");
+});

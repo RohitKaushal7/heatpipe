@@ -20,10 +20,10 @@ import { ignoredBut, type Named, whatItNames } from "../laptop/named.ts";
 import { LargePackError } from "../laptop/pack.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
-import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { UnsupportedRepoError } from "../laptop/snapshot.ts";
 import { isOff, refresh, turn } from "../laptop/stand-ins.ts";
 import { inputOf, setForIt } from "../laptop/variables.ts";
+import { type Guide, openGuide, words } from "../setup/guide.ts";
 import { asTyped, say, tilde, UsageError } from "./common.ts";
 import { inFolder, nameOnce, parseRun } from "./run.ts";
 
@@ -275,9 +275,9 @@ export async function routeCommand(args: string[]): Promise<number> {
   const p = await resolveProject(process.cwd(), configDir()).catch(() => null);
   await switchOn(p);
   say("heatpipe: routing is on. Commands on a project's list go to the machine automatically.");
-  const asker = openAsker();
-  await offerHooks(asker);
-  asker?.close();
+  const guide = openGuide({ stopped: "Stopped. Run heatpipe route on again to be asked again." });
+  await offerHooks(guide);
+  guide?.close();
   return 0;
 }
 export async function switchOn(p: Resolved | null): Promise<void> {
@@ -286,20 +286,32 @@ export async function switchOn(p: Resolved | null): Promise<void> {
 }
 
 /** Has a person add the hook wherever it is missing. An agent is told what to ask for. */
-export async function offerHooks(asker: Asker | null, line: (text: string) => void = (t) => say(t)): Promise<void> {
+export async function offerHooks(guide: Guide | null): Promise<void> {
   const missing = (await hookPlaces()).filter((h) => !h.isThere);
-  for (const h of missing) {
-    line(`   For ${h.what}, heatpipe adds this to ${tilde(h.file)}:`);
-    line(`      ${h.shown}`);
-    if (!asker) continue;
-    if (!(await asker.yes("   Add it?"))) line("   Not added. Run heatpipe route on to be asked again.");
-    else
-      await h.add().then(
-        () => line("   ✓ added"),
-        (e: Error) => line(`   ${e.message}`),
-      );
+  if (missing.length === 0) return;
+  if (!guide) {
+    for (const h of missing) {
+      say(`   For ${h.what}, heatpipe adds this to ${tilde(h.file)}:`);
+      say(`      ${h.shown}`);
+    }
+    say("   To add them, run heatpipe route on in a terminal.");
+    return;
   }
-  if (missing.length > 0 && !asker) line("   To add them, run heatpipe route on in a terminal.");
-  if (missing.length > 0 && asker)
-    line("   Shells and agents that are already open don't change. New ones will use it.");
+  let isAdded = false;
+  for (const h of missing) {
+    const isWanted = await guide.yes({
+      title: `Turn it on for ${h.what}?`,
+      about: [`heatpipe adds this to ${tilde(h.file)}:`, "", `  ${words.ink(h.shown)}`],
+    });
+    const problem = isWanted ? await h.add().catch((e: Error) => e.message) : null;
+    if (problem) guide.note(problem);
+    else
+      guide.settle([
+        "Hook",
+        `${isWanted ? "added" : "not added"} for ${h.what}`,
+        isWanted ? tilde(h.file) : "later: heatpipe route on",
+      ]);
+    isAdded ||= isWanted && !problem;
+  }
+  if (isAdded) guide.note("Shells and agents that are already open don't change. New ones will use it.");
 }

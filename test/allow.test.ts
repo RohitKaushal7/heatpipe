@@ -11,7 +11,8 @@ import {
   resolveProject,
 } from "../src/laptop/config.ts";
 import { type FakeCloud, fakeCloud } from "./cloud/fake.ts";
-import { executable, sh, tempDir, tempRepo, write } from "./fixtures.ts";
+import { desktop } from "./desktop.ts";
+import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 import { terminal } from "./terminal.ts";
 
 const fakes: FakeCloud[] = [];
@@ -43,7 +44,7 @@ test("a person allows one repo by typing its name: that one runs there, another 
   const [tool, other] = [await repo("Someone/tool"), await repo("someone/other")];
   await expect(resolveProject(tool, s.configDir)).rejects.toThrow("heatpipe allow");
   const t = terminal(s.env, tool, ["allow"]);
-  await t.until("Type someone/tool");
+  await t.until("Type someone/tool to allow it");
   expect(t.seen()).toContain('the DigitalOcean team "Acme"'); // (who can read it then)
   t.type("someone/tool\r");
   expect((await t.end()).code).toBe(0);
@@ -79,14 +80,9 @@ test("a project that runs elsewhere can be given to one account alone, by its na
 test("what is asked for in secret isn't shown, however soon it is typed", async () => {
   const s = await start("");
   const dir = await repo("acme/tool");
-  // A slow stty, so that whoever turns the echo off after asking is caught.
-  const bin = await tempDir({
-    stty: `#!/bin/sh\ncase "$*" in -echo) sleep 0.5;; esac\nexec ${Bun.which("stty")} "$@"\n`,
-  });
-  await executable(`${bin}/stty`);
-  const t = terminal({ ...s.env, PATH: `${bin}:${process.env.PATH}` }, dir, ["init"]);
-  await t.answer("1, 2 or 3?", "1");
-  await t.answer("Token (hidden while you type):", "a-secret-that-nobody-sees");
+  const t = terminal({ ...s.env, ...(await desktop()).env }, dir, ["init"]);
+  await t.answer("Where should your commands run?", "");
+  await t.answer("Let heatpipe into your DigitalOcean account", "a-secret-that-nobody-sees");
   await t.until("no longer accepts");
   expect(t.seen()).not.toContain("nobody-sees");
   t.type("\x03");
@@ -98,7 +94,10 @@ test("another name, or an agent without a terminal, changes nothing", async () =
   const dir = await repo("someone/tool");
   const t = terminal(s.env, dir, ["allow"]);
   await t.answer("Type someone/tool", "y");
-  expect((await t.end()).code).toBe(1);
+  await t.until("That isn't someone/tool.");
+  t.type("\x03");
+  expect(await t.end()).toEqual({ code: 130, sameTerminal: true });
+  expect(t.text()).toContain("Nothing was changed");
   const cli = path.resolve(import.meta.dir, "../src/cli.ts");
   const r = Bun.spawnSync([process.execPath, cli, "allow"], {
     cwd: dir,

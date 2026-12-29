@@ -3,7 +3,8 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { DropletHost } from "../cloud/fake.ts";
 import { type FakeOracle, fakeOracle } from "../cloud/fake-oracle.ts";
-import { terminal } from "../terminal.ts";
+import { desktop } from "../desktop.ts";
+import { DOWN, terminal, UP } from "../terminal.ts";
 import { dockerDroplets, UBUNTU_READY } from "./droplets.ts";
 import { closeLaptops, laptop, repo } from "./laptop.ts";
 
@@ -36,46 +37,46 @@ async function atOracle(config: string, times: Record<string, number> = {}) {
 test.concurrent("heatpipe init: a block to paste into Oracle's terminal, its answer, and a first command that ran", async () => {
   const s = await atOracle("");
   const dir = await repo({ "notes.txt": "a\n" }, "shop");
-  const begin = () => terminal(s.l.env, dir, ["init"], { cols: 200, rows: 60 });
+  const desk = await desktop();
+  const begin = () => terminal({ ...s.l.env, ...desk.env }, dir, ["init"], { cols: 200, rows: 60 });
   const first = begin();
-  await first.answer("1, 2 or 3?", "2");
-  await first.until("paste the lines from tenancy= on");
-  const keyOf = (t: typeof first) => ({
-    fingerprint: t.seen().match(/^FP=(\S+)/m)![1]!,
-    public: t
-      .seen()
-      .match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/)![0]
-      .replaceAll("\r", ""),
-  });
-  const key = keyOf(first);
-  expect(first.seen()).not.toContain("PRIVATE");
+  await first.answer("Where should your commands run?", DOWN);
+  await first.until("Copy the six lines");
+  const keyOf = async () => {
+    const script = (await desk.has("clipboard"))!;
+    expect(script).not.toContain("PRIVATE");
+    return {
+      fingerprint: script.match(/^FP=(\S+)/m)![1]!,
+      public: script.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/)![0],
+    };
+  };
+  const key = await keyOf();
   first.type("\x03");
   expect(await first.end()).toEqual({ code: 130, sameTerminal: true });
   expect(await s.tokens()).toEqual(["acme-pending"]);
 
   const t = begin();
-  await t.answer("1, 2 or 3?", "2");
-  await t.until("paste the lines from tenancy= on");
-  expect(keyOf(t)).toEqual(key); // (the one that may have been pasted already)
+  await t.answer("Where should your commands run?", DOWN);
+  await t.until("Copy the six lines");
+  expect(await keyOf()).toEqual(key); // (the one that may have been pasted already)
   // Oracle knows it now, but at first not all of its servers do.
   s.fake.keys.set(key.fingerprint, key.public);
   s.fake.next.unknownKey = 20;
   const { tenancy, user, compartment, subnet, region, ads } = s.fake.key;
   t.type(`tenancy=${tenancy}\ruser=${user}\rcompartment=${compartment}\r\r`);
-  await t.until("Something is still missing: subnet, region, ads");
+  await t.until("✓ tenancy   ✓ user   ✓ compartment   · subnet   · region   · ads");
   t.type(`subnet=${subnet}\rregion=${region}\rads=${ads.join(",")}\r`);
-  await t.answer("Press Enter to check the key", "");
-  await t.until("waiting until Oracle knows the key");
-  await t.until("the key works", 30_000);
-  await t.answer("Whose projects", "");
-  await t.answer("How many CPUs?", "8");
-  await t.answer("Dollars per month", "20");
-  await t.answer("Which command should run first?", "cat notes.txt");
+  await t.until("Checking the key");
+  await t.until("the key is in", 30_000);
+  await t.answer("Whose projects may run there?", "");
+  await t.press("How big should the machine be?", `${UP}${UP}\r`);
+  await t.answer("How much may it cost a month?", "20");
+  await t.answer("Which command should run first", "cat notes.txt");
   expect((await t.end()).code).toBe(0);
-  const seen = t.seen();
-  expect(seen).toContain("8 CPUs, 16 GB, $0.15 an hour");
+  const seen = t.text();
+  expect(seen).toMatch(/8 CPUs, 16 GB, in .+ \$0\.15 an hour/);
   expect(seen).toContain("stops itself");
-  expect(seen).not.toMatch(/Cloudflare|DigitalOcean account/);
+  expect(seen).not.toMatch(/Cloudflare|your DigitalOcean account/);
   expect(await Bun.file(`${s.l.configDir}/config.toml`).text()).toContain(
     '[accounts.acme]\ncloud = "oracle"\nowners = ["acme"]\nregion = "ap-test-1"\nsize = "e5-8-16"\ndisk = 50',
   );
@@ -84,8 +85,8 @@ test.concurrent("heatpipe init: a block to paste into Oracle's terminal, its ans
   expect(s.fake.named(s.up()[0]!)!.shapeConfig).toEqual({ ocpus: 4, memoryInGBs: 16 });
 
   const again = begin();
-  await again.until('the key of "acme" works');
-  await again.answer("Which command should run first?", "cat notes.txt");
+  await again.until("its key works");
+  await again.answer("Which command should run first", "cat notes.txt");
   expect((await again.end()).code).toBe(0);
 }, 120_000);
 

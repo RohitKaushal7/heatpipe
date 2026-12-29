@@ -200,3 +200,12 @@ the watcher, which stays for DigitalOcean. The price: a machine that hangs compl
 If Oracle can't be asked, the machine stays on and asks again every minute, because switched off it would cost the same.
 
 "Not allowed" and "not there" are one answer at Oracle, so a machine only counts as gone when Oracle shows it as deleted, or a list that has to be there lacks it.
+
+## D-26: Questions are asked with Clack's core, in heatpipe's own look
+
+29 Dec 2026, active. `heatpipe init` printed its questions as plain lines, and with Oracle's script in between nobody could follow it. Now it goes from question to
+question, and each answer shrinks to a line. `@clack/core` reads the keys and draws again what changed; what it looks like is ours, in `src/setup/guide.ts`.
+OpenTUI, which draws `heatpipe status`, takes the whole window and gives it back empty, and a setup should stay in the terminal to be read again, with the first
+command's own output below it. Clack's ready-made prompts have a look of their own. The price: two libraries for the terminal, and three places where the guide reaches
+into what Clack keeps for itself (to replace a suggested answer, to hold Enter back, and to end a paste), so its version is fixed. Starting any command takes less
+than a millisecond longer.
