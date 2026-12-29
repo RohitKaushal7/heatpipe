@@ -14,7 +14,8 @@
 - **Store**: a project's git objects on a machine, added to by every pack.
 - **Kept folder**: a cache outside the project that the warm-up fills, named in the project's config. A run writes to a layer
   over it.
-- **Image**: a machine saved whole in the cloud, with its setup, tools, stores and bases. The next machine starts from it.
+- **Image**: a machine saved whole in the cloud, with its setup, tools, stores and bases. The next machine starts from it. At Oracle it is a disk that is
+  kept, and a copy of it is made for the next machine whenever one starts.
 - **Runner**: heatpipe's service on a machine. It starts runs, keeps their output, and knows whether the machine is in use.
 - **Daemon**: heatpipe's process on the laptop, one per user, there while there is a machine. It makes, reaches and deletes
   machines.

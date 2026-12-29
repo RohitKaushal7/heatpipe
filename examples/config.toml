@@ -17,6 +17,15 @@ monthly_limit = 50             # dollars. When it is reached, no new machine is 
 idle_minutes = 10              # the machine is deleted after this many idle minutes
 max_run_hours = 6              # at most 22
 
+# The same at Oracle Cloud, which costs less. docs/oracle.md says what is different there.
+[accounts.home]
+cloud = "oracle"
+owners = ["my-own-name"]
+region = "ap-mumbai-1"
+size = "e5-16-32"              # 16 CPUs, 32 GB, $0.30 an hour. Any even number of CPUs, and any amount of memory
+disk = 50                      # GB. A larger one is faster
+monthly_limit = 20
+
 # Your own machine: Linux on x64, with Docker. heatpipe init --host desk writes this and installs heatpipe there.
 # Accounts with the same owner are tried from top to bottom. Put this one above a cloud, and the cloud is used when it is off.
 [accounts.desk]

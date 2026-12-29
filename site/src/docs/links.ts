@@ -6,7 +6,14 @@ import { REPO } from "../data/project.ts";
 
 export const FIRST = "README.md";
 /** In the menu's order. Others that lie in docs/ come after these by themselves. */
-const ORDER = [FIRST, "docs/routing.md", "docs/machines.md", "docs/own-machines.md", "docs/status.md"];
+const ORDER = [
+  FIRST,
+  "docs/routing.md",
+  "docs/machines.md",
+  "docs/oracle.md",
+  "docs/own-machines.md",
+  "docs/status.md",
+];
 export const byOrder = (a: string, b: string): number => {
   const at = (file: string) => (ORDER.includes(file) ? ORDER.indexOf(file) : ORDER.length);
   return at(a) - at(b) || a.localeCompare(b);

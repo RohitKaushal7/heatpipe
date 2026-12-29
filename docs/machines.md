@@ -1,6 +1,7 @@
 # Machines: when they start, when they are deleted, and what they cost
 
-This page is about cloud machines. For a machine that you own, see [own-machines.md](own-machines.md).
+This page is about cloud machines. The numbers are for DigitalOcean; [oracle.md](oracle.md) says what is different at Oracle Cloud. For a machine that
+you own, see [own-machines.md](own-machines.md).
 
 ## When a machine is started
 

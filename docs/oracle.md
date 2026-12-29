@@ -1,0 +1,72 @@
+# Oracle Cloud
+
+heatpipe can create its machines at Oracle Cloud instead of DigitalOcean. It works the same way and costs about 40% less: 16 CPUs and 32 GB are $0.30
+an hour. The first part of [machines.md](machines.md) applies to both. This page is about what is different.
+
+Last tested on a real account on 29 December 2026, in Mumbai.
+
+## Setup
+
+```sh
+cd ~/code/your-project
+heatpipe init     # and choose Oracle Cloud
+```
+
+You need an Oracle Cloud account. The free trial works.
+
+Oracle has no page that creates a token for a program. Instead, `heatpipe init` creates a key on your laptop and shows you a block of commands to paste
+into Cloud Shell, Oracle's terminal in the browser. When it's done, you copy its last lines back to heatpipe. The private half of the key stays on your
+laptop, in the system keychain.
+
+The block creates:
+
+- a compartment named `heatpipe`. Everything that heatpipe creates is in it.
+- a user named `heatpipe`, which has no password. Its key can manage machines and disks in that compartment. Outside it, the key can only look up how
+  many machines the account may have and whether Oracle has room for more.
+- a rule that lets a machine in that compartment stop itself.
+- a network with one public subnet.
+
+It creates no machine and costs nothing. You can paste it again if it stops halfway. A new key can take a few minutes until all of Oracle's servers accept
+it, and `heatpipe init` waits for that.
+
+## Configuration
+
+```toml
+[accounts.me]
+cloud = "oracle"
+owners = ["my-own-name"]
+region = "ap-mumbai-1"
+size = "e5-16-32"   # 16 CPUs, 32 GB
+disk = 50           # GB
+```
+
+Oracle doesn't have a list of sizes. You can choose any even number of CPUs and any amount of memory, for example `e5-12-64`. `e5`, `e6` and `e4` are
+three generations of AMD processors. If Oracle has no room for the one you chose, heatpipe uses another one with the same numbers.
+
+`heatpipe init` offers the sizes that your account may have. A trial account usually allows one machine at a time.
+
+A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 200 GB disk 108 MB per second.
+
+## What is different
+
+- **Oracle can run out of machines.** heatpipe then says so, and the command doesn't run. Try again later, or in the next account.
+- **Oracle limits how often an account can start machines**, to about once a minute for everything in the account. heatpipe waits for up to a minute and a
+  half.
+- **heatpipe keeps a disk instead of an image.** A machine that starts from a saved image at Oracle has to wait for its disk to fill first, which made it twice as slow
+  in our tests. So heatpipe keeps a copy of the disk. The next machine starts from that copy, and Oracle makes another one at the same time.
+- **You don't need the watcher.** If your laptop goes to sleep, the machine stops itself once nothing runs on it, and then only its disk costs money. Your laptop
+  deletes it when it's back.
+
+## What it costs
+
+The kept disk costs $0.06 per GB per month, so $3 for 50 GB. The first 200 GB in an account are free, and heatpipe uses at most twice the size of your disk.
+Other disks in the account count towards those 200 GB too.
+
+Oracle bills machines by the second. `heatpipe status` calculates with Oracle's list prices of December 2026, because Oracle doesn't tell a program what
+the account pays.
+
+## Remove it
+
+1. Run `heatpipe down`, and remove the account from `~/.config/heatpipe/config.toml`.
+2. In Oracle's console, delete the user `heatpipe`. Its key stops working right away.
+3. Under Block Storage, delete the boot volumes in the compartment `heatpipe`. Then you can delete the compartment.

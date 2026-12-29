@@ -157,11 +157,11 @@ runs only while a panel is open. The price: the bar's cores are up to 10 seconds
 
 ## D-21: Clouds that bill by the second, Oracle next
 
-29 Dec 2026, active, not built yet. heatpipe makes a machine for ten minutes and deletes it, so a cloud that charges every started hour, as Hetzner and Vultr
+29 Dec 2026, active; Oracle is built. heatpipe makes a machine for ten minutes and deletes it, so a cloud that charges every started hour, as Hetzner and Vultr
 do, costs several times its price. Of those that bill by the second, Oracle comes next: 16 CPUs for $0.30 an hour near the author, and there is an account to test
 on. Google and AWS follow when there is one there too. A cloud is only offered once it has passed the tests on a real account, because this code deletes machines.
 Machines are deleted everywhere, also where a stopped one costs nothing: one way of working, and an image is cheaper to keep than a disk. The price: at Oracle, as at
-DigitalOcean, a machine that switched itself off is still billed, so the watcher has to learn it.
+DigitalOcean, a machine that switched itself off is still billed, which D-25 deals with.
 
 ## D-22: x64 only
 
@@ -185,3 +185,17 @@ where they are, so there is no second copy.
 
 "How does it know what's heavy?" runs heatpipe's own rules in the visitor's browser instead of describing them, and a test compares it with the real
 `heatpipe why`. The price: `heavy.ts`, `decide.ts`, `known-variables.ts` and `secrets.ts` have to do without what a browser lacks.
+
+## D-25: At Oracle a disk is kept, and a machine can stop itself
+
+29 Dec 2026, active. Measured there: a machine from a saved image lets heatpipe in after 97 seconds, one from a kept disk after 43, because every part of an
+image's disk is fetched when it is first read, and the boot loader waits for 67 MB. So what is saved at Oracle is a copy of the machine's disk. A machine starts
+from the kept disk itself, and a copy is made just before, for the next. Which disks are kept is only ever read from Oracle, by their mark and by no machine
+having them, so nothing is lost if the laptop dies in between. The price: $3 a month for 50 GB, where an image costs $0.20, though the first 200 GB are free;
+and only one is kept, not two.
+
+One that switches itself off is billed there as if it were on. Oracle can let a machine act under its own name, so ours may stop themselves, and then only
+the disk is billed. They may not delete themselves: that takes more rights, and one that was stopped by mistake can be started again. This takes the place of
+the watcher, which stays for DigitalOcean. The price: a machine that hangs completely isn't stopped by anybody until the laptop is back.
+
+"Not allowed" and "not there" are one answer at Oracle, so a machine only counts as gone when Oracle shows it as deleted, or a list that has to be there lacks it.
