@@ -56,7 +56,8 @@ terminal. It is calm: most of it is black, and the brightest thing is always whe
 - One axis for a page: time on Now, how long a machine was up on Machines, days on History, dollars a month on Settings.
 - Quick and light: under 8% of one core while it moves.
 
-It covers `heatpipe status`. Everything else heatpipe prints is plain text without colour, because agents read it too.
+It covers `heatpipe status` and, where [Website](#website) says so, the site. Everything else heatpipe prints is plain text without colour, because agents
+read it too.
 
 ## Colors
 
@@ -155,6 +156,20 @@ gets a bold date and no other ground.
 ### Keys
 
 On the last line, the key in ink and what it does in dim. Only keys that do something now.
+
+## Website
+
+The same black, the same scale and the same rules, made for somebody who has never heard of heatpipe. It is in `site/`.
+
+- **The picture is a thermal camera's.** A laptop's keyboard, three heat pipes and a machine's sixteen cores, seen by their warmth alone. What a thing is
+  made of decides how much of its warmth shows, and that draws it. Large letters and a picture are allowed here, as they aren't in the terminal.
+- **Type.** Host Grotesk, 600 for titles and 400 for text, tight in the large sizes. JetBrains Mono only for what is typed, printed or measured, and
+  never with its ligatures: `--watch` has two dashes.
+- **Colour.** The Heat Rule holds: a bar's heat is how much longer than usual it took, a core's is its load. Lilac (`#b79bff`) stands for the laptop where words
+  have a colour, yellow (`heat-6`) for the machine. What can be pressed lies on `chosen`, and is ink or yellow when it is on.
+- **Shown by doing.** Each section has one thing to try, and says the same without it. Nothing moves that isn't seen, and with less motion asked for, the
+  end is there at once. A page about hot laptops stays under 8% of one core.
+- **True.** What is a model, an example or a simulation says so beside it. What is measured has its date and conditions.
 
 ## Do's and Don'ts
 

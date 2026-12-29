@@ -12,7 +12,8 @@ const [spot, laptopSays, machineSays, jobs] = [
 ] as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
 
 const work = new Work();
-let scene: Scene;
+/** None as long as the window has no size to speak of, as in a tab that was opened behind another. */
+let scene: Scene | undefined;
 let warmth: Warmth;
 let painter: Painter;
 let finger: { x: number; y: number } | null = null;
@@ -46,6 +47,7 @@ function say(): void {
 /** Works everything out for this size of the window. */
 function fit(): void {
   const { width, height, top } = hero.getBoundingClientRect();
+  if (width < 200 || height < 200) return;
   const ends = (s: string) => find(s).getBoundingClientRect().bottom - top;
   const gutter = find("[data-text]").getBoundingClientRect().left;
   scene = sceneOf(Math.round(width), Math.round(height), {
@@ -65,6 +67,7 @@ function fit(): void {
   say();
 }
 function goOn(seconds: number, dt = 1 / 30): void {
+  if (!scene) return;
   for (let t = 0; t < seconds; t += dt) work.step(dt);
   warmth.settle(work);
   painter.paint(warmth);
@@ -90,7 +93,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.target as Element).matches?.("input, textarea")) return;
   const name = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const key = scene?.keys.find((k) => k.key === name);
-  if (key) warmth.touch(key.x + key.w / 2, key.y + key.h / 2, scene.pitch * 0.36, 0.75, 0.98);
+  if (scene && key) warmth.touch(key.x + key.w / 2, key.y + key.h / 2, scene.pitch * 0.36, 0.75, 0.98);
 });
 
 function run(): () => void {
@@ -100,6 +103,7 @@ function run(): () => void {
     id = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
+    if (!scene) return;
     untilSwitch -= dt;
     if (untilSwitch <= 0) route(true);
     work.step(dt);
@@ -124,5 +128,5 @@ if (isStill()) route(true);
 whileSeen(hero, run);
 new ResizeObserver(() => {
   const { width, height } = hero.getBoundingClientRect();
-  if (Math.round(width) !== scene.w || Math.round(height) !== scene.h) fit();
+  if (Math.round(width) !== scene?.w || Math.round(height) !== scene.h) fit();
 }).observe(hero);

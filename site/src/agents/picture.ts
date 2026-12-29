@@ -37,8 +37,10 @@ function side(o: Outcome, count: number): Side {
       return all;
     }),
   );
-  // From 44 degrees at the bottom to 98 at the top, in a box of 180 by 54.
-  const line = o.temperatures.map((t, i) => `${i === 0 ? "M" : "L"}${i} ${(98 - t).toFixed(1)}`).join("");
+  // From 44 degrees at the bottom to 98 at the top, in a box of 180 by 54. A thin band and not a line: a line that is stretched with its
+  // box and keeps its width loses its colours in Safari.
+  const edge = (y: number) => o.temperatures.map((t, i) => `${i} ${(98 - t + y).toFixed(1)}`);
+  const line = `M${[...edge(-4), ...edge(4).reverse()].join("L")}Z`;
   return {
     ...{ bars, line, lines: o.runs.map((_, agent) => middle(agent)) },
     waiting: `${Math.round(o.waiting * 100)}%`,

@@ -69,7 +69,7 @@ const ramp = [1, 1.5, 2.2, 3, 4].map(slowness).join(", ");
                     <stop offset="1" stop-color="var(--heat-88)" />
                   </linearGradient>
                 </defs>
-                <path d={s.line} fill="none" stroke={`url(#t${i})`} stroke-width="2.5" vector-effect="non-scaling-stroke" data-line />
+                <path d={s.line} fill={`url(#t${i})`} data-line />
               </svg>
             </div>
             <p class="absolute right-0 bottom-[21px] text-[13px] leading-none text-soft" data-degrees>
