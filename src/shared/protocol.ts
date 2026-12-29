@@ -30,6 +30,10 @@ export type BaseRequest = {
   quiet?: boolean;
 };
 
+/** What a command, the daemon and a machine's runner say to each other, as one number. Versions of heatpipe with the same one work
+ * together, so an update doesn't have to wait for what runs. Raised when that changes; a test says when it did. */
+export const SPEAKS = 1;
+
 /** What a machine or an image has ready. `bases`: each project's, by the project's key and the base's id. `setup`: heatpipe's own
  * part by its version, the day of Ubuntu's last updates, and each project's system packages and script, by its key. */
 export type Holds = { bases: Record<string, string>; setup: Record<string, string> };
@@ -78,6 +82,8 @@ export type ErrorCode =
 export type Use = {
   /** Which runner this is, by its contents. */
   version: string;
+  /** Its number. Older ones say none. */
+  speaks?: number;
   /** A run is going, or something it left is still wanted. Then the machine stays. */
   inUse: boolean;
   /** Since the last use, in ms; 0 while in use. */

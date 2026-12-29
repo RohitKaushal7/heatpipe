@@ -20,7 +20,7 @@ import { settle } from "./settle.ts";
 import { watchSleep } from "./sleep.ts";
 import { readToken } from "./token.ts";
 import { fresh } from "./userdata.ts";
-import { version } from "./version.ts";
+import { speaks, version } from "./version.ts";
 import { askWatcher, keyName } from "./watcher.ts";
 
 /** Where the daemon listens. */
@@ -52,6 +52,8 @@ export async function runDaemon(): Promise<void> {
   const commands = new Set<Command>();
   let usedAt = performance.now();
   let ending = false;
+  /** A command of another version was here: its daemon is to take over when nobody needs this one. */
+  let isOld = false;
   let changed = Promise.withResolvers<void>();
   const change = () => {
     changed.resolve();
@@ -224,8 +226,11 @@ export async function runDaemon(): Promise<void> {
         if (msg.t === "need" || msg.t === "again") {
           command ??= { wire, need: msg, machine: null, run: null };
           if (msg.who.version !== own) {
-            await outlive(say);
-            return stop();
+            if (msg.who.speaks !== speaks()) {
+              await outlive(say);
+              return stop();
+            }
+            isOld = true;
           }
           if (!commands.has(command)) {
             const one = command;
@@ -261,7 +266,9 @@ export async function runDaemon(): Promise<void> {
       usedAt = performance.now();
       change();
       wire.close();
-      void Bun.sleep(30).then(reap); // (a killed process may take a moment to be gone)
+      void Bun.sleep(30)
+        .then(reap) // (a killed process may take a moment to be gone)
+        .then(() => isOld && commands.size === 0 && !ending && stop());
     }
   }
 
@@ -423,7 +430,7 @@ export async function runDaemon(): Promise<void> {
     }
   }
 
-  /** Waits until this version's commands are done, so that another version's daemon can take over. */
+  /** Waits until this version's commands are done, so that a daemon that says other things can take over. */
   async function outlive(say: (line: string) => void): Promise<void> {
     let told = "";
     while (commands.size > 0) {

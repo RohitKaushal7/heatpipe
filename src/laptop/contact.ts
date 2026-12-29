@@ -6,7 +6,7 @@ import { times } from "../shared/times.ts";
 import { type Link, openLink } from "./link.ts";
 import { socketDir } from "./places.ts";
 import { installRunner, openTunnel, type SshTarget, type Tunnel } from "./tunnel.ts";
-import { ownRunner } from "./version.ts";
+import { ownRunner, speaks } from "./version.ts";
 
 type Here = Omit<Extract<ToMachine, { t: "here" }>, "t">;
 export type Contact = {
@@ -20,8 +20,8 @@ export type Contact = {
   readonly use: Use | null;
   /** Resolves once the machine answers. With `firstTry` it fails when the next try does, with the reason. */
   up(o?: { firstTry?: boolean }): Promise<void>;
-  /** The same, and its runner is this version's: another one is replaced as soon as it has nothing to do. Only a command that
-   * needs it asks for that, or two laptops of different versions would replace each other's for ever. */
+  /** The same, and its runner says what this heatpipe does. One of another version is replaced as soon as it has nothing to do.
+   * Only a command that needs it asks for that, or two laptops of different versions would replace each other's for ever. */
   ready(say: (line: string) => void, o?: { firstTry?: boolean }): Promise<void>;
   /** Asks now. Null without an answer. */
   ask(): Promise<Use | null>;
@@ -52,6 +52,8 @@ const WAITS = [200, 500, 1000, 2000, 5000];
 /** Connections kept ready, for the projects used last. */
 const READY = 4;
 const isBusy = (u: Use) => u.inUse || u.building;
+/** One that a command can use as it is, and that is replaced when no command is on its way to it either. */
+const fits = (u: Use) => u.speaks === speaks();
 
 /** Keeps in touch with a machine: one SSH connection, made again whenever it breaks, and over it a word every few seconds. All
  * commands' connections go through it, and one for each project's next command is opened beforehand. */
@@ -98,6 +100,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     turn = answer.catch(() => {});
     return answer;
   }
+  const isFree = () => wantsOwn && !isBusy(use!) && !(fits(use!) && o.here().busy);
   const sayHere = async (l: Link): Promise<Use> => {
     use = (await request(l, { t: "here", ...o.here() }, "use")).use;
     return use;
@@ -120,8 +123,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
     };
     let l = (await greet()) as Link | null;
     // Closed first: another laptop's run may be on its way to it.
-    const replace =
-      l !== null && use!.version !== version && wantsOwn && !isBusy(use!) && (await request(l, CLOSE, "closed")).ok;
+    const replace = l !== null && use!.version !== version && isFree() && (await request(l, CLOSE, "closed")).ok;
     if (!l || replace) {
       l?.close();
       // One that doesn't answer may only be starting, by another laptop's doing: that is none of ours to replace.
@@ -160,7 +162,7 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
           if (over || stopped) break;
           await sayHere(l);
           change();
-          if (outdated && wantsOwn && !isBusy(use!)) break; // (now it can be replaced)
+          if (outdated && isFree()) break; // (now it can be replaced)
         }
       } catch (e) {
         failure = e as Error;
@@ -260,11 +262,8 @@ export function contact(to: SshTarget, o: { name: string; here(): Here }): Conta
       let told = false;
       for (;;) {
         await self.up(how);
-        if (!outdated) {
-          wantsOwn = false;
-          return;
-        }
-        wantsOwn = true;
+        wantsOwn = outdated;
+        if (!outdated || fits(use!)) return;
         if (!told && isBusy(use!)) {
           told = true;
           say("the machine has a run of another version of heatpipe. This waits for it to end, then replaces it.");

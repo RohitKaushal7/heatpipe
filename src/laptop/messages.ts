@@ -6,7 +6,7 @@ import type { AccountStatus, Down } from "./keeper.ts";
 // is how the daemon knows that the machine is needed, and that a command that was killed has a run to cancel.
 
 /** The command that asks. */
-export type Who = { pid: number; start: string; version: string };
+export type Who = { pid: number; start: string; version: string; speaks?: number };
 export type Need = {
   who: Who;
   account: string;

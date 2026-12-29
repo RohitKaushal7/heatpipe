@@ -1,11 +1,15 @@
 import { statSync } from "node:fs";
 import runnerFile from "../../dist/runner.js" with { type: "file" };
+import { SPEAKS } from "../shared/protocol.ts";
 
 const isCompiled = () => Bun.main.startsWith("/$bunfs") || Bun.main.startsWith("B:/~BUN");
 /** How this program is started, for starting it once more. */
 export const ownCommand = (): string[] => (isCompiled() ? [process.execPath] : [process.execPath, Bun.main]);
 
-/** Tells this heatpipe from an older or newer one. A daemon and a command of two versions don't talk to each other. */
+/** What it says to a daemon and a runner, as a number. With the same one, two versions work together. */
+export const speaks = (): number => Number(process.env.HEATPIPE_SPEAKS ?? SPEAKS);
+
+/** Tells this heatpipe from an older or newer one. */
 export function version(): string {
   if (process.env.HEATPIPE_VERSION) return process.env.HEATPIPE_VERSION;
   const s = statSync(isCompiled() ? process.execPath : Bun.main);

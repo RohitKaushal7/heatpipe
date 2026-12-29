@@ -111,12 +111,27 @@ test("a hung daemon is replaced", async () => {
   await wait(async () => `${alive(first)}`, "false");
 });
 
-test("a newer heatpipe: its command waits for the old one's run and says for which, then has a daemon of its own", async () => {
+test("a newer heatpipe: its command runs beside the old one's, and the daemon is a new one when both are over", async () => {
+  const [l, dir] = [await laptop({ config: byHand(m), env: { HEATPIPE_VERSION: "1" } }), await repo()];
+  const old = await l.start(dir, "echo up; sleep 2; echo old done");
+  await old.until("up");
+  const first = l.daemon();
+  const newer = { HEATPIPE_VERSION: "2" };
+  const next = await l.heatpipe(dir, ["run", "--", "echo", "new"], { env: newer });
+  expect([next.code, next.stdout, next.stderr]).toEqual([0, "new\n", ""]);
+  expect([old.said.out, l.daemon()]).toEqual(["up\n", first]);
+  expect((await old.end()).stdout).toBe("up\nold done\n");
+  await wait(async () => `${alive(first!)}`, "false");
+  expect((await l.heatpipe(dir, ["run", "--", "echo", "again"], { env: newer })).stdout).toBe("again\n");
+  expect(l.daemon()).not.toBe(first);
+});
+
+test("one that says other things waits for the old one's run and says for which, then has a daemon of its own", async () => {
   const [l, dir] = [await laptop({ config: byHand(m), env: { HEATPIPE_VERSION: "1" } }), await repo()];
   const old = await l.start(dir, "echo up; sleep 1.5; echo old done");
   await old.until("up");
   const first = l.daemon();
-  const next = await l.start(dir, "echo new", { env: { HEATPIPE_VERSION: "2" } });
+  const next = await l.start(dir, "echo new", { env: { HEATPIPE_VERSION: "2", HEATPIPE_SPEAKS: "99" } });
   await next.until("waits for", "err");
   expect(next.said.err).toContain("sleep 1.5");
   expect((await old.end()).stdout).toBe("up\nold done\n");
@@ -134,18 +149,27 @@ test("a runner of another version is replaced when nothing runs on it", async ()
   const before = await version();
   const busy = await l.start(dir, "echo up; sleep 1.2; echo finished");
   await busy.until("up");
-  // Another laptop's heatpipe, a newer one, on the same machine.
+  // Another laptop's heatpipe, a newer one, on the same machine. Its command doesn't wait for that.
   const newer = await laptop({ config: byHand(m), env: { HEATPIPE_RUNNER: other } });
-  const r = await newer.start(dir, "echo new");
+  expect(await newer.heatpipe(dir, ["run", "--", "echo", "new"])).toMatchObject({
+    code: 0,
+    stdout: "new\n",
+    stderr: "",
+  });
+  expect([busy.said.out, await version()]).toEqual(["up\n", before]);
   expect((await busy.end()).stdout).toBe("up\nfinished\n");
-  expect(await r.end()).toMatchObject({ code: 0, stdout: "new\n" });
+  for (let i = 0; i < 100 && (await version()) === before; i++) await Bun.sleep(50);
   const replaced = await version();
   expect(replaced).not.toBe(before);
   // The first laptop's daemon is still in touch with the machine, and leaves the other's runner alone.
   await Bun.sleep(1500);
   expect(await version()).toBe(replaced);
-  // And back, for the tests that share this machine.
-  expect((await l.heatpipe(dir, ["run", "--", "true"])).code).toBe(0);
+  // And back, by one that says other things: it waits until its own is there.
+  const again = await l.start(dir, "echo up; sleep 1.2");
+  await again.until("up");
+  const odd = await laptop({ config: byHand(m), env: { HEATPIPE_SPEAKS: "99" } });
+  const waited = await odd.heatpipe(dir, ["run", "--", "echo", "odd"]);
+  expect([waited.stdout, waited.stderr]).toEqual(["odd\n", expect.stringContaining("This waits for it to end")]);
   expect(await version()).toBe(before);
 }, 30_000);
 

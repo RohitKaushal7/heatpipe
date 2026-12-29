@@ -10,7 +10,7 @@ import { stateRoot } from "./places.ts";
 import { identity, whereIs } from "./process.ts";
 import { type Dial, GoneError } from "./run.ts";
 import { startService } from "./service.ts";
-import { isElsewhere, ownCommand, version } from "./version.ts";
+import { isElsewhere, ownCommand, speaks, version } from "./version.ts";
 
 /** The daemon said no. `status`: the cloud did, with this. */
 export class RefusedError extends Error {
@@ -89,7 +89,8 @@ export function needMachine(
   },
 ): Machine {
   const { command, say, on, ...rest } = o;
-  const need: Need = { ...rest, who: { pid: process.pid, start: identity(process.pid)!, version: version() } };
+  const who = { pid: process.pid, start: identity(process.pid)!, version: version(), speaks: speaks() };
+  const need: Need = { ...rest, who };
   let talk: Talk | null = null;
   let closed = false;
   let name = on ?? "";

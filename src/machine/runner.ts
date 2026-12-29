@@ -1,7 +1,7 @@
 import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run as runProgram } from "../shared/proc.ts";
-import { RUNNER_SOCKET, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
+import { RUNNER_SOCKET, SPEAKS, type ToLaptop, type ToMachine, type Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
@@ -49,7 +49,15 @@ async function use(): Promise<Use> {
     readdir(path.join(HOME, "projects")).catch(() => []),
   ]);
   const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine, runner: version } };
-  return { version, inUse: runs.inUse, idleFor: Math.round(runs.idleFor), building: isBuilding(), runs: list, holds };
+  return {
+    version,
+    speaks: SPEAKS,
+    inUse: runs.inUse,
+    idleFor: Math.round(runs.idleFor),
+    building: isBuilding(),
+    runs: list,
+    holds,
+  };
 }
 
 /** The one way this machine goes off, which refuses if heatpipe didn't make it. */
