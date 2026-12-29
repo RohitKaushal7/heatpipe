@@ -7,7 +7,7 @@ const pathsForBrowsers = {
   name: "heatpipe-paths",
   enforce: "pre" as const,
   resolveId(id: string, from?: string) {
-    return id === "node:path" && from?.endsWith("/src/laptop/heavy.ts")
+    return id === "node:path" && /\/src\/(laptop\/heavy|shared\/secrets)\.ts$/.test(from ?? "")
       ? fileURLToPath(new URL("./src/routing/paths.ts", import.meta.url))
       : null;
   },

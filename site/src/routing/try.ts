@@ -1,4 +1,3 @@
-import "./browser.ts";
 import { whileSeen } from "../lib/seen.ts";
 import { ask, QUESTIONS } from "./ask.ts";
 

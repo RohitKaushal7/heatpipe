@@ -1,8 +1,8 @@
 // heatpipe's rules are written for Bun. What they need of it, for a browser and for the build, which runs in Node. To be imported
 // before them.
-const all = globalThis as { Bun?: unknown };
-all.Bun ??= {
-  // The rules name each command by a hash, for the record of past runs. The page keeps no record.
+
+export const standIns = {
+  /** The rules name each command by a hash, for the record of past runs. The page keeps no record. */
   CryptoHasher: class {
     update() {
       return this;
@@ -11,8 +11,20 @@ all.Bun ??= {
       return "0".repeat(64);
     }
   },
+  /** For names of files, where a star stands for anything. */
+  Glob: class {
+    readonly #whole: RegExp;
+    constructor(pattern: string) {
+      this.#whole = new RegExp(`^${pattern.split("*").map(escaped).join("[^/]*")}$`);
+    }
+    match(name: string) {
+      return this.#whole.test(name);
+    }
+  },
 };
-const regExp = RegExp as { escape?: (text: string) => string };
-regExp.escape ??= (text) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+function escaped(text: string): string {
+  return text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+}
 
-export {};
+(globalThis as { Bun?: unknown }).Bun ??= standIns;
+(RegExp as { escape?: typeof escaped }).escape ??= escaped;

@@ -7,12 +7,16 @@ import { type Box, sceneOf } from "../site/src/camera/scene.ts";
 import { REPO } from "../site/src/data/project.ts";
 import { linkFrom } from "../site/src/docs/links.ts";
 import { ask } from "../site/src/routing/ask.ts";
+import { standIns } from "../site/src/routing/browser.ts";
 import { basename, normalize } from "../site/src/routing/paths.ts";
 import { SHOP } from "../site/src/routing/shop.ts";
 import { resolveProject } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
 import { detectProject } from "../src/laptop/detect.ts";
 import { matchRule } from "../src/laptop/heavy.ts";
+import { identity } from "../src/laptop/process.ts";
+import type { MachineEntry } from "../src/laptop/rules.ts";
+import { NEVER_SENT } from "../src/shared/secrets.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 // What the website says about routing is what heatpipe does.
@@ -32,7 +36,10 @@ beforeAll(async () => {
   if (!(await Bun.file(`${top}/dist/runner.js`).exists())) sh(top, process.execPath, "run", "build:runner");
   root = await tempRepo(files);
   sh(root, "git", "remote", "add", "origin", "git@github.com:acme/shop.git");
-  configDir = await tempDir({ "config.toml": '[accounts.a]\nhost = "h"\nowners = ["acme"]\n' });
+  configDir = await tempDir({
+    "config.toml": '[accounts.a]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["acme"]\n',
+  });
+  await write(root, { ".env.local": "A=1\n" }); // (new, so never sent)
   const list = (all: string[]) => JSON.stringify(all);
   await write(configDir, {
     "projects/shop.toml": `repo = "github.com/acme/shop"\n[route]\ncommands = ${list(SHOP.commands)}\nrenders = ${list(SHOP.renders)}\n`,
@@ -47,9 +54,37 @@ test("the list on the page is the one that init proposes", async () => {
   expect(route).toEqual({ commands: SHOP.commands, renders: SHOP.renders });
 });
 
+const MACHINE: MachineEntry = {
+  ...{
+    name: "heatpipe-aaaaaa",
+    account: "a",
+    tag: "heatpipe-of-tests",
+    id: "1",
+    address: "192.0.2.1",
+    hostKey: "k",
+    size: "c-16",
+  },
+  ...{
+    price: 0.5,
+    region: "blr1",
+    madeAt: 1,
+    state: "up",
+    heard: null,
+    savingAt: null,
+    image: null,
+    matchedAt: 1,
+    refused: null,
+  },
+};
 /** What `heatpipe why` prints for a line typed in a shell. */
-async function why(line: string, ms: number | null): Promise<string[]> {
+async function why(line: string, ms: number | null, up: boolean): Promise<string[]> {
   const state = await tempDir();
+  if (up) {
+    // A machine in heatpipe's record, and a daemon that is running: this process.
+    const db = openDb(state);
+    db.becomeDaemon({ pid: process.pid, start: identity(process.pid)! }, () => false);
+    db.addMachine(MACHINE);
+  }
   const p = await resolveProject(root, configDir);
   const words = line.split(" ").filter((w) => !/^\w+=/.test(w));
   const at = words.indexOf("<");
@@ -73,7 +108,8 @@ async function why(line: string, ms: number | null): Promise<string[]> {
     ...{ HEATPIPE_SOCKETS: `${state}/s`, HEATPIPE_WRANGLER: "/no", HEATPIPE_TEST_DIR: process.env.HEATPIPE_TEST_DIR! },
   };
   const known = Object.entries(env).map(([k, v]) => `${k}:${v.length}`);
-  const typed = `${line.match(/^(\w+=\S* )*/)![0]}'${process.execPath}' '${CLI}' why -- ${line.replace(/^(\w+=\S* )*/, "")}`;
+  // (the program that is installed doesn't read the folder's .env files either: scripts/build.sh)
+  const typed = `${line.match(/^(\w+=\S* )*/)![0]}'${process.execPath}' --no-env-file '${CLI}' why -- ${line.replace(/^(\w+=\S* )*/, "")}`;
   const r = Bun.spawn(["sh", "-c", typed], {
     ...{ cwd: root, env: { ...env, HEATPIPE_KNOWN: known.join(" ") }, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   });
@@ -106,21 +142,63 @@ const LINES: [line: string, ms: number | null][] = [
   ["pnpm test < package.json", 90_000],
   ["pnpm test /etc/hosts", 90_000],
   ["node server.js", 90_000],
+  ["pnpm test .env.local", 90_000],
+  ["pnpm test --env-file=.env.local", 90_000],
+  ["pnpm test --config=/etc/hosts", 90_000],
+  ["pnpm test --out=/tmp/report-that-is-not-there.xml", 90_000],
+  ["CLAUDECODE=1 pnpm test", 90_000],
+  ["PAGER=cat pnpm test", 90_000],
+  ["PATHS=1 pnpm test", 90_000],
 ];
 for (const [line, ms] of LINES)
-  test.concurrent(`the page says of "${line}", ${ms ?? "never run"}, what heatpipe why says`, async () => {
-    expect(ask(line, { ms, up: false, isTerminal: false }).why).toEqual(await why(line, ms));
-  });
+  for (const up of [false, true])
+    test.concurrent(`the page says of "${line}", ${ms ?? "never run"}, ${up ? "a" : "no"} machine up, what heatpipe why says`, async () => {
+      const a = ask(line, { ms, up, isTerminal: false });
+      const says = await why(line, ms, up);
+      expect(a.why).toEqual(says);
+      expect(a.there).toBe(says[0]!.startsWith("on the machine"));
+    });
 
-test("with a machine up it goes there, but for what is quick", async () => {
-  const code = await Bun.file(nodePath.resolve(import.meta.dir, "../src/commands/route.ts")).text();
-  const up = ask("pnpm test", { ms: 90_000, up: true });
-  expect(up).toMatchObject({
-    there: true,
-    why: ["on the machine: one is up", expect.stringContaining("rule: pnpm test")],
-  });
-  expect(code).toContain(`tell("${up.why[0]}")`);
-  expect(ask("pnpm test", { ms: 2_000, up: true })).toMatchObject({ there: false });
+test("what only starts another command is looked through, as a shell would find the other by its name", () => {
+  const says = (line: string) => ask(line, { ms: 90_000, up: true });
+  for (const line of [
+    "timeout 120 pnpm test",
+    "timeout -k 5 -s INT 2m pnpm test",
+    "time pnpm test",
+    "env CI=1 pnpm test",
+    "nice -n 5 pnpm test",
+  ])
+    expect([line, says(line).there, says(line).typed]).toEqual([
+      line,
+      true,
+      expect.stringMatching(/heatpipe why -- pnpm test$/),
+    ]);
+  expect(says("env API_URL=1 pnpm test").why[0]).toStartWith("here: API_URL is set for it");
+  expect(says("bash -c 'pnpm test'")).toMatchObject({ verdict: "It depends on what it starts", why: [] });
+});
+
+test("in a browser, the patterns for secrets match what they do in Bun", () => {
+  for (const pattern of NEVER_SENT)
+    for (const name of [
+      ".env",
+      ".env.local",
+      "env",
+      "x.env",
+      "a.pem",
+      "pem",
+      "id_rsa",
+      "id_rsa.pub",
+      "my_id_rsa",
+      "key",
+      "a.key",
+      "a.keys",
+      "a.p12",
+    ])
+      expect([pattern, name, new standIns.Glob(pattern).match(name)]).toEqual([
+        pattern,
+        name,
+        new Bun.Glob(pattern).match(name),
+      ]);
 });
 
 test("whatever is typed gets an answer", () => {

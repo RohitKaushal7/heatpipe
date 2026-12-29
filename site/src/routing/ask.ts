@@ -1,5 +1,8 @@
+import "./browser.ts";
 import { decide } from "../../../src/laptop/decide.ts";
 import { matchRule, plainForm } from "../../../src/laptop/heavy.ts";
+import { isAsked } from "../../../src/laptop/known-variables.ts";
+import { looksSecret } from "../../../src/shared/secrets.ts";
 import { SHOP } from "./shop.ts";
 
 // Where a command would run, for the page's "try a command". heatpipe's own rules decide; this only gathers what they ask for from a
@@ -31,12 +34,29 @@ const STAND_INS = new Set([
   ...["mise", "pnpm", "npm", "npx", "yarn", "bun", "bunx", "node"],
   ...[...SHOP.commands, ...SHOP.renders].map((rule) => rule.split(" ")[0]!),
 ]);
-/** Variables that go along whatever they are set to, or that heatpipe leaves out without a word. */
-const NEVER_ASKED =
-  /^(TZ|LANG|LC_\w+|TERM|COLUMNS|LINES|CI|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|GIT_\w*|HUSKY\w*)$/;
+/** What starts others, and finds them as a shell does: by the stand-ins. */
+const STARTS_OTHERS = /^(bash|sh|zsh|fish|make|just|xargs|watch)$/;
 const NO_RULE = `here: none of ${SHOP.name}'s rules is about it, or it is one that always stays here`;
 const HERE = "It runs on your laptop";
 const THERE = "It runs on the machine";
+
+/** The command behind `time`, `timeout 60` and the like, which find it as a shell does. What `env` sets counts as set. */
+function behind(words: string[], set: string[]): string[] {
+  const [first = "", ...rest] = words;
+  const past = (valued: RegExp) => {
+    let n = 0;
+    while (n < rest.length && /^-./.test(rest[n]!)) n += valued.test(rest[n]!) ? 2 : 1;
+    return rest.slice(n);
+  };
+  if (/^(time|nohup)$/.test(first)) return behind(past(/^$/), set);
+  if (first === "nice") return behind(past(/^(-n|--adjustment)$/), set);
+  if (first === "timeout") return behind(past(/^(-[ks]|--signal|--kill-after)$/).slice(1), set);
+  if (first !== "env") return words;
+  const own = past(/^(-u|--unset)$/);
+  const from = own.findIndex((w) => !/^\w+=/.test(w));
+  set.push(...(from < 0 ? own : own.slice(0, from)));
+  return from < 0 ? [] : behind(own.slice(from), set);
+}
 
 /** `ms`: how long it took the last few times, null if it never ran. `isTerminal`: a person typed it, and could press keys. */
 export function ask(line: string, o: { ms: number | null; up: boolean; isTerminal?: boolean }): Answer {
@@ -44,7 +64,7 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   const words = [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
   const from = words.findIndex((w) => !/^\w+=/.test(w));
   const set = from < 0 ? words : words.slice(0, from);
-  const rest = from < 0 ? [] : words.slice(from);
+  const rest = from < 0 ? [] : behind(words.slice(from), set);
   const reads = rest.findIndex((w) => w.startsWith("<"));
   // (what it is given to read, or writes to, isn't part of the command)
   const argv = rest.filter((w, i) => !/^\d?[<>]/.test(w) && !/^\d?[<>]+$/.test(rest[i - 1] ?? ""));
@@ -73,7 +93,14 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
     if (isOne)
       return end(false, "It is, but not in this form: it would go on for ever, or only print a line", [NO_RULE]);
     if (isCaught) return end(false, `No, so the real ${program} starts at once`, [NO_RULE]);
-    return end(false, `No. Nothing on it starts with ${program}, so heatpipe never even sees it`, [NO_RULE]);
+    if (STARTS_OTHERS.test(program))
+      return end(
+        false,
+        `Not itself, but what ${program} starts is looked at, each by itself`,
+        [],
+        "It depends on what it starts",
+      );
+    return end(false, `No. Nothing on it starts with ${program}, so it runs as if heatpipe weren't there`, [NO_RULE]);
   }
   const rule = `rule: ${match.rule}, in ${SHOP.config}`;
   if (set.includes("HEATPIPE=off"))
@@ -81,14 +108,16 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   const isAsTyped = plainForm(argv).join(" ") === argv.join(" ");
   pass(isAsTyped ? `Yes: ${match.rule}` : `Yes. It is another way to type ${match.rule}`);
 
-  const secret = argv.find((w) => /(^|\/)\.env(\.\w+)?$|\.(pem|key)$|(^|\/)id_(rsa|ed25519)$/.test(w));
-  const away = argv.slice(1).find((w) => /^(\.\.|~|)\/./.test(w));
+  // Files that it names, also as an option's value. Whether they are there, the page can't know.
+  const named = argv.slice(1).map((w) => (w.startsWith("-") ? (w.match(/^-[^=]*=(.*)$/s)?.[1] ?? "") : w));
+  const secret = named.find((w) => w !== "" && looksSecret(w));
+  const away = named.find((w) => /^(\.\.|~|)\/./.test(w) && !/^\/(tmp\/|dev\/null$)/.test(w));
   const refused = secret
     ? `${secret} looks like a secret, and those stay on the laptop`
     : away
       ? `${away} lies outside the project, in no folder that the account lists`
       : null;
-  const variables = set.map((w) => w.split("=")[0]!).filter((name) => !NEVER_ASKED.test(name));
+  const variables = set.map((w) => w.split("=")[0]!).filter(isAsked);
   const verdict = decide(
     {
       ...{ input: reads < 0 ? "none" : "given", variables: [...new Set(variables)].sort(), ffmpeg: null },

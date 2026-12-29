@@ -2,11 +2,17 @@
 const promises = [
   [
     "No server and no account of ours",
-    "Your laptop talks to machines in your own cloud account. Nothing sits in between.",
+    "Your laptop talks to machines in your own cloud account, or to one that you have. Nothing sits in between.",
   ],
   ["Keeps your logins at home", "No tokens, dotfiles or SSH agent go to a rented machine."],
-  ["Never deletes what it didn't make", "Its own record and the cloud's name, id and tag all have to agree first."],
-  ["Goes on when you don't", "Close the lid during a run, and the command picks it up again when you're back."],
+  [
+    "Never deletes what it didn't make",
+    "Your laptop deletes one only if its own record and the cloud's name, id and tag all agree.",
+  ],
+  [
+    "Goes on when you don't",
+    "Close the lid during a run, and it goes on. Be back within the hour, and the command picks it up again.",
+  ],
 ];
 ---
 

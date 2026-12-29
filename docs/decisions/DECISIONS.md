@@ -175,3 +175,12 @@ network, and is gone without a trace when it is removed. Setting the machine its
 would have met the machine's real database. Accounts with the same owner are tried in order, so a desktop that is off gives way to a cloud. The price: Docker has to be
 there, and the container needs more rights than most (to mount, and to have a network of its own; it isn't privileged and sees no devices), so it guards
 against mistakes, not against attackers. Only `heatpipe init` makes one, so nothing appears on a machine without a person.
+
+## D-24: The website is plain Astro, and says what the program says
+
+29 Dec 2026, active, not published yet. The homepage and the docs are a static site in `site/`, with a `package.json` of its own. Fumadocs and Starlight would
+have brought a look to work against, for a handful of pages; Vite+ would have doubled Biome and Bun. The docs are read from `docs/` and `README.md`
+where they are, so there is no second copy.
+
+"How does it know what's heavy?" runs heatpipe's own rules in the visitor's browser instead of describing them, and a test compares it with the real
+`heatpipe why`. The price: `heavy.ts`, `decide.ts`, `known-variables.ts` and `secrets.ts` have to do without what a browser lacks.

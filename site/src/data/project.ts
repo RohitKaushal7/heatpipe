@@ -17,7 +17,10 @@ export const MEASURED = {
   rows: [
     { took: "0.28 s", what: "from asking until the command has started there, right after an edit" },
     { took: "2.52 s", what: "to change a line and have the result of a small test" },
-    { took: "45 s", what: "until a command has run when there was no machine at all" },
+    {
+      took: "45 s",
+      what: "until a command has run when there was no machine, from its saved image. The very first one takes about 3 minutes",
+    },
   ],
 };
 /** Dollars an hour for 16 CPUs, as DigitalOcean asks. Also in docs/machines.md: a night of 14 hours is $7. */
