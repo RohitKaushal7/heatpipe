@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Status } from "../src/laptop/messages.ts";
 import { makeDrawer, makeWarm, type Shown } from "../src/status/draw.ts";
 import { firstView } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
@@ -47,15 +48,23 @@ test("a screen is drawn often only while something moves on it", () => {
 
 test("each screen is drawn, with its name open in the frame", () => {
   const d = makeDrawer();
-  const on = (screen: "now" | "machines") => {
+  const on = (screen: "now" | "machines" | "history", x = shown(FLEETS.three), more = {}) => {
     const s = testSheet(123, 38);
-    d.draw(s, { ...firstView(NOW - 60_000), screen }, shown(FLEETS.three), NOW);
+    d.draw(s, { ...firstView(NOW - 60_000), screen, ...more }, x, NOW);
     return s;
   };
   expect(on("now").toString()).toContain("4 runs on 2 machines");
   const machines = on("machines");
   expect(machines.toString()).toContain("machines in 7 days");
   expect(machines.at(10, 1).bold).toBe(true);
+  const x = shown(FLEETS.three);
+  expect(on("history", x).toString()).toContain("Busy hours");
+  // What is chosen counts, though the record is the same.
+  expect(on("history", x, { range: 30 }).toString()).not.toBe(on("history", x).toString());
+  // How long an account lets a machine idle is in the advice.
+  const account = { ...x.status!.accounts[0]!, idleMinutes: 8 } as Status["accounts"][number];
+  const hasty = { ...x, status: { ...x.status!, accounts: [account] } };
+  expect(on("history", hasty).toString()).toContain("going after 4 min instead of 8");
 });
 
 test("the output that is shown is the chosen run's", () => {

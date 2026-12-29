@@ -2,7 +2,25 @@ import type { MinuteRow, Past, RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
 import { needsOf } from "./needs.ts";
-import { dayStarts, type Life, lives, projectName, typicalStart, work } from "./past.ts";
+import {
+  busyHours,
+  type Command,
+  type Day,
+  dayStarts,
+  days,
+  heaviest,
+  keyOf,
+  type Life,
+  lives,
+  median,
+  projectName,
+  type Range,
+  type Sentence,
+  sentences,
+  typicalStart,
+  work,
+} from "./past.ts";
+import type { View } from "./view.ts";
 
 // What each screen shows, put together from what the daemon says and what the record has. No drawing in here.
 
@@ -219,5 +237,58 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
       const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : "off";
       return [{ name: a.account, image: a.image, watcher }];
     }),
+  };
+}
+
+export type HistoryView = {
+  range: Range;
+  /** The oldest first. In dollars, and core-seconds. */
+  days: Day[];
+  /** When the record begins, as the start of that day. Null: there is nothing in it. */
+  since: number | null;
+  /** Core-seconds by day and hour, of the chosen command or of all. */
+  hours: number[][];
+  /** The hour the page's days begin with. */
+  firstHour: number;
+  /** The heaviest first; runs, typical time and failures are the chosen day's. */
+  commands: Command[];
+  /** Of the chosen day, or of all of them. `work` in core-ms, the rest in dollars. */
+  sum: { runs: number; work: number; starts: number; running: number; idle: number; starting: number };
+  sentences: Sentence[];
+};
+export function historyView(
+  p: Past,
+  v: Pick<View, "range" | "day" | "command">,
+  idleMinutes: number,
+  now: number,
+): HistoryView {
+  const { range } = v;
+  const edges = dayStarts(now, range);
+  const from = edges[0]!;
+  const all = days(lives(p, now), p.runs, now, range);
+  const chosen = all.findIndex((d) => d.at === v.day);
+  const some = chosen < 0 ? all : [all[chosen]!];
+  const add = (pick: (d: Day) => number) => some.reduce((sum, d) => sum + pick(d), 0);
+  const runs = p.runs.filter((r) => r.at >= from);
+  const ofDay = chosen < 0 ? null : Map.groupBy(runs.filter((r) => r.at >= edges[chosen]! && r.at < edges[chosen + 1]!), keyOf); // biome-ignore format: a line
+  const begins = [...p.runs.slice(0, 1).map((r) => r.at), ...p.machines.slice(0, 1).map((m) => m.madeAt)];
+  const first = begins.length > 0 ? new Date(Math.min(...begins)).setHours(0, 0, 0, 0) : null;
+  const earliest = runs.reduce((hour, r) => Math.min(hour, new Date(r.at).getHours()), 23);
+  return {
+    ...{ range, days: all, since: first },
+    hours: busyHours(p.runs, now, range, v.command ?? undefined),
+    firstHour: runs.length > 0 ? Math.floor(earliest / 4) * 4 : 8,
+    commands: heaviest(p.runs, now, range).map((c) => {
+      if (!ofDay) return c;
+      const its = ofDay.get(c.key) ?? [];
+      const good = its.filter((r) => r.code === 0 && r.endedAt !== null);
+      const failed = its.filter((r) => r.code !== null && r.code !== 0).length;
+      return { ...c, runs: its.length, typical: median(good.map((r) => r.endedAt! - r.at)), failed };
+    }),
+    sum: {
+      ...{ runs: add((d) => d.runs), work: add((d) => d.work) * 1000, starts: add((d) => d.starts) },
+      ...{ running: add((d) => d.running), idle: add((d) => d.idle), starting: add((d) => d.starting) },
+    },
+    sentences: sentences(p, now, range, idleMinutes),
   };
 }

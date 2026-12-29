@@ -1312,6 +1312,7 @@ test("a status has what the machine says of itself", async () => {
   const now = async () => (await s.keeper.status({ live: true })).machines[0]!;
   expect(await now()).toMatchObject({ load: box.load, runs: [] });
   expect((await now()).silentFor).toBeUndefined();
+  expect((await s.keeper.status()).idleMinutes).toBe(10);
   box.silentFor = 7000;
   expect((await now()).silentFor).toBe(7000); // (what it said last isn't how it is now)
 });

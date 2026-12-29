@@ -1,6 +1,6 @@
 import { C, faded, heat } from "./colors.ts";
 import { drawKeys, EDGE } from "./frame.ts";
-import { about } from "./past.ts";
+import { about, hoursOf } from "./past.ts";
 import { bar, clean, cut, fit, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { MachineNow, NowView, RunNow } from "./views.ts";
@@ -447,9 +447,7 @@ function drawLaptop(
   let end = mid + 4;
   // What it was spared, if that costs the finished ones no line they need.
   if (n.workThisMonth > MINUTE && (mid + 8 <= at.below || at.foot - (mid + 9) > FINISHED)) {
-    const hours = n.workThisMonth / 60 / MINUTE;
-    const much = hours >= 10 ? `${Math.round(hours)} h` : hours >= 1 ? `${hours.toFixed(1)} h` : about(n.workThisMonth);
-    s.text(`${much} of work`, 5, mid + 5, C.soft);
+    s.text(`${hoursOf(n.workThisMonth)} of work`, 5, mid + 5, C.soft);
     s.text("moved off it", 5, mid + 6, C.dim);
     s.text("this month", 5, mid + 7, C.dim);
     end = mid + 8;

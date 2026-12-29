@@ -1,11 +1,12 @@
 import type { Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { drawFrame } from "./frame.ts";
+import { drawHistory } from "./history.ts";
 import { drawMachines } from "./machines.ts";
 import { drawNow } from "./now.ts";
 import type { Sheet } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
-import { machinesView, type NowView, nowView } from "./views.ts";
+import { historyView, machinesView, type NowView, nowView } from "./views.ts";
 
 /** Everything the page is drawn from. */
 export type Shown = {
@@ -47,31 +48,44 @@ export function makeWarm(): (n: NowView, now: number) => NowView {
   };
 }
 
-/** Put together once for each answer of the daemon's and each look at the record, and drawn many times. */
-function once<T>(make: (x: Shown) => T): (x: Shown) => T {
-  let last: { status: Status | null; past: Past; made: T } | null = null;
-  return (x) => {
-    if (last?.status !== x.status || last.past !== x.past) last = { status: x.status, past: x.past, made: make(x) };
+/** Put together anew only when something it is made from is another, and drawn many times. */
+function once<T>(from: (x: Shown, v: View) => unknown[], make: (x: Shown, v: View) => T): (x: Shown, v: View) => T {
+  let last: { from: unknown[]; made: T } | null = null;
+  return (x, v) => {
+    const now = from(x, v);
+    if (!last?.from.every((part, i) => part === now[i])) last = { from: now, made: make(x, v) };
     return last.made;
   };
+}
+/** Of several accounts the least patient: what it says is saved then is true for all. */
+function idleMinutes(s: Status | null): number {
+  const all = (s?.accounts ?? []).flatMap((a) => ("error" in a || !a.idleMinutes ? [] : [a.idleMinutes]));
+  return all.length > 0 ? Math.min(...all) : 10;
 }
 
 export function makeDrawer(): Drawer {
   const warm = makeWarm();
-  const nowOf = once((x) => nowView(x.status, x.past, x.heardAt, x.degrees));
-  const machinesOf = once((x) => machinesView(x.status, x.past, x.heardAt || Date.now()));
+  const answer = (x: Shown) => [x.status, x.past];
+  const nowOf = once(answer, (x) => nowView(x.status, x.past, x.heardAt, x.degrees));
+  const machinesOf = once(answer, (x) => machinesView(x.status, x.past, x.heardAt || Date.now()));
+  // (a month of runs is a lot to go through, and hardly changes from one second to the next)
+  const historyOf = once(
+    (x, v) => [x.past, idleMinutes(x.status), v.range, v.day, v.command],
+    (x, v) => historyView(x.past, v, idleMinutes(x.status), x.heardAt || Date.now()),
+  );
   return {
     draw(s, v, x, now) {
       const accounts = (x.status?.accounts ?? []).filter((a) => "spent" in a);
       const spots = drawFrame(s, v, accounts, now);
       const lines = x.output?.run === v.run ? (x.output?.lines ?? null) : null;
-      if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x), now), lines, now));
-      if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x), now));
+      if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x, v), now), lines, now));
+      if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now));
+      if (v.screen === "history") spots.push(...drawHistory(s, v, historyOf(x, v), now));
       return spots;
     },
     isMoving(v, x, now) {
       if (v.screen !== "now") return now - v.openedAt < 1000;
-      const n = nowOf(x);
+      const n = nowOf(x, v);
       return (
         n.machines.some((m) => m.state === "starting") || n.runs.some((r) => r.state === "runs" || r.state === "waits")
       );

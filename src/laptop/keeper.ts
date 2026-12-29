@@ -68,6 +68,8 @@ export type AccountStatus = {
   strays: string[];
   spent: number;
   limit: number;
+  /** After how long without use a machine goes. */
+  idleMinutes?: number;
   /** What the next machine starts from. */
   image: { madeAt: number; bytes: number } | null;
   needsYou: string[];
@@ -666,7 +668,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const image = d.db.images(a.name).findLast((i) => i.state === "ready");
       return {
         ...{ account: a.name, machines, strays, needsYou },
-        ...{ spent: d.db.spent(a.name, now()), limit: a.monthlyLimit },
+        ...{ spent: d.db.spent(a.name, now()), limit: a.monthlyLimit, idleMinutes: a.idleMinutes },
         image: image ? { madeAt: image.madeAt, bytes: image.bytes } : null,
       };
     },

@@ -240,6 +240,11 @@ export function about(ms: number): string {
   if (min < 48 * 60) return min % 60 === 0 ? `${min / 60} h` : `${Math.floor(min / 60)} h ${min % 60} min`;
   return `${Math.round(min / 60 / 24)} days`;
 }
+/** Work, which is counted in core-ms: "14 h", "1.5 h", "40 min". */
+export function hoursOf(coreMs: number): string {
+  const hours = coreMs / HOUR;
+  return hours >= 9.95 ? `${Math.round(hours)} h` : hours >= 1 ? `${hours.toFixed(1)} h` : about(coreMs);
+}
 /** A command as one short line. */
 function brief(text: string, most = 40): string {
   const line = text.replace(/\s+/g, " ").trim();
