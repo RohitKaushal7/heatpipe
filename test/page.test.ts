@@ -29,7 +29,7 @@ function isGivenBack(bytes: string): boolean {
   return last("\x1b[?1049h", "\x1b[?1049l") && last("\x1b[?25l", "\x1b[?25h") && last("\x1b[?1003h", "\x1b[?1003l");
 }
 
-test("it opens, goes round its screens and leaves the terminal as it was", async () => {
+test.concurrent("it opens, goes round its screens and leaves the terminal as it was", async () => {
   const { t } = await page();
   expect(await t.until("Machines")).toMatch(/^\n {4}Now {3}Machines {3}History/);
   expect(t.bytes()).toContain("\x1b[?1049h");
@@ -42,7 +42,7 @@ test("it opens, goes round its screens and leaves the terminal as it was", async
   expect(isGivenBack(t.bytes())).toBe(true);
 }, 20_000);
 
-test("Ctrl-C and signals leave it as cleanly", async () => {
+test.concurrent("Ctrl-C and signals leave it as cleanly", async () => {
   const ways: [(t: ReturnType<typeof inWindow>) => void, number][] = [
     [(t) => t.type("\x03"), 130],
     [(t) => t.proc.kill("SIGTERM"), 143],
@@ -59,19 +59,104 @@ test("Ctrl-C and signals leave it as cleanly", async () => {
   );
 }, 20_000);
 
-test("when the terminal is closed the process is gone within a second, and says nothing", async () => {
-  const log = path.join(await tempDir(), "said");
+test.concurrent("when the terminal is closed the process is gone within a second, and says nothing", async () => {
+  const dir = await tempDir();
   const l = await laptop({ config: "" });
-  const cmd = ["sh", "-c", `exec bun "$0" status 2>"$1"`, CLI, log];
-  const t = inWindow(cmd, { cols: 100, rows: 30, env: l.env });
-  open.push(t);
-  await t.until("Machines");
-  t.close();
-  expect(await t.ends(1000)).not.toBe("still there");
-  expect(await Bun.file(log).text()).toBe("");
+  // (several at once: it is a matter of luck whether the hang-up or a read that fails is heard first)
+  await Promise.all(
+    Array.from({ length: 6 }, async (_, i) => {
+      const log = path.join(dir, `said${i}`);
+      const cmd = ["sh", "-c", `exec bun "$0" status 2>"$1"`, CLI, log];
+      const t = inWindow(cmd, { cols: 100, rows: 30, env: l.env });
+      open.push(t);
+      await t.until("Machines");
+      t.close();
+      expect(await t.ends(1000)).not.toBe("still there");
+      expect(await Bun.file(log).text()).toBe("");
+    }),
+  );
 }, 20_000);
 
-test("an error while drawing gives the terminal back and says what it was", async () => {
+/** The line under the screens' names. (What came of the last question may cover the keys at the foot for a while.) */
+const ON_MACHINES = /^ {10}▔{8} /m;
+/** The page with made-up machines, and what was asked of them. */
+async function made(way: string) {
+  const file = path.join(await tempDir(), "done");
+  const program = path.resolve(import.meta.dir, "page-program.ts");
+  const t = inWindow(["bun", program, way, file], { cols: 123, rows: 38, env: process.env });
+  open.push(t);
+  const said = async () => ((await Bun.file(file).exists()) ? (await Bun.file(file).text()).trim().split("\n") : []);
+  const until = async (line: string) => {
+    for (let i = 0; i < 200 && !(await said()).some((l) => l.startsWith(line)); i++) await Bun.sleep(25);
+    expect((await said()).join("\n")).toContain(line);
+  };
+  return { t, file, said, until };
+}
+
+test.concurrent("a y is for the question that was there: a late answer about a machine takes no other one's place", async () => {
+  const { t, file, said, until } = await made("late");
+  await t.until("3 runs on 1 machine");
+  t.type("2");
+  await t.until(ON_MACHINES);
+  t.type("d");
+  await t.until("Delete heatpipe-kvqmna?");
+  t.type("y");
+  await until("down heatpipe-kvqmna false");
+  t.type("1");
+  await t.until("Finished");
+  t.type("j");
+  await t.until("x stop it");
+  t.type("x");
+  await t.until('Stop "ffmpeg');
+  // Only now does the daemon say that the machine is in use.
+  await Bun.write(`${file}.go`, "");
+  await until("answered");
+  expect(t.screen()).toContain('Stop "ffmpeg');
+  t.type("y");
+  await until("stop ");
+  // And with no question open, but the machine out of sight, it is said and not asked.
+  t.type("2");
+  await t.until(ON_MACHINES);
+  t.type("dy1");
+  await t.until(/heatpipe-kvqmna is in use\.(?!.*y deletes it)/);
+  t.type("y");
+  await Bun.sleep(200);
+  expect((await said()).filter((l) => l.startsWith("down"))).toEqual(Array(2).fill("down heatpipe-kvqmna false"));
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 30_000);
+
+test.concurrent("once the page is left for a shell, Ctrl-C and signals end the process again", async () => {
+  await Promise.all(
+    (["SIGINT", "SIGTERM", "SIGHUP"] as const).map(async (signal) => {
+      const { t, until } = await made("stays");
+      await t.until("3 runs on 1 machine");
+      t.type("k");
+      await t.until("s shell in its folder");
+      t.type("s");
+      await until("shell ");
+      if (signal === "SIGINT") t.type("\x03");
+      else t.proc.kill(signal);
+      expect(await t.ends()).not.toBe("still there");
+    }),
+  );
+}, 30_000);
+
+test.concurrent("a daemon that can't start: the page says so, and where to look", async () => {
+  const { t } = await made("mute");
+  expect(await t.until("daemon.log")).toContain("! heatpipe's daemon doesn't start. What it said last is in");
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 20_000);
+
+test.concurrent("a record that can't be read is said where it can be seen", async () => {
+  const { t } = await made("no-record");
+  expect(await t.ends()).toBe(125);
+  expect(t.bytes().slice(t.bytes().lastIndexOf("\x1b[?1049l") + 1)).toContain("the record can't be read");
+  expect(t.screen()).toContain("the record can't be read");
+}, 20_000);
+
+test.concurrent("an error while drawing gives the terminal back and says what it was", async () => {
   const program = path.resolve(import.meta.dir, "page-program.ts");
   const l = await laptop({ config: "" });
   const t = inWindow(["bun", program, "breaks"], { cols: 100, rows: 30, env: l.env });
@@ -81,7 +166,7 @@ test("an error while drawing gives the terminal back and says what it was", asyn
   expect(t.bytes().slice(t.bytes().lastIndexOf("\x1b[?1049l"))).toContain("the ink has run out");
 }, 20_000);
 
-test("a daemon that hangs is said to be asked again, and nothing looks like now until it answers", async () => {
+test.concurrent("a daemon that hangs is said to be asked again, and nothing looks like now until it answers", async () => {
   const { l, t } = await page();
   await t.until("Nothing has run yet");
   await t.until((s) => !s.includes("asking"));
@@ -94,7 +179,7 @@ test("a daemon that hangs is said to be asked again, and nothing looks like now 
   expect(await t.ends()).toBe(0);
 }, 30_000);
 
-test("a daemon that is killed: another one is started and the page goes on", async () => {
+test.concurrent("a daemon that is killed: another one is started and the page goes on", async () => {
   const { l, t } = await page();
   await t.until((s) => s.includes("Nothing has run yet") && !s.includes("asking"));
   const pid = l.daemon()!;
@@ -116,7 +201,7 @@ test("a daemon that is killed: another one is started and the page goes on", asy
   expect(await t.ends()).toBe(0);
 }, 30_000);
 
-test("a window made smaller says what it needs, and goes on when it is large enough again", async () => {
+test.concurrent("a window made smaller says what it needs, and goes on when it is large enough again", async () => {
   const { t } = await page([100, 30]);
   await t.until("Machines");
   t.proc.terminal!.resize(60, 20);
@@ -127,12 +212,8 @@ test("a window made smaller says what it needs, and goes on when it is large eno
   expect(await t.ends()).toBe(0);
 }, 20_000);
 
-test("a run is stopped and a machine deleted after a y, and what came of it is said", async () => {
-  const file = path.join(await tempDir(), "done");
-  const program = path.resolve(import.meta.dir, "page-program.ts");
-  const t = inWindow(["bun", program, "acts", file], { cols: 123, rows: 38, env: process.env });
-  open.push(t);
-  const said = async () => ((await Bun.file(file).exists()) ? (await Bun.file(file).text()).trim().split("\n") : []);
+test.concurrent("a run is stopped and a machine deleted after a y, and what came of it is said", async () => {
+  const { t, said } = await made("acts");
   await t.until("3 runs on 1 machine");
   t.type("j");
   await t.until("x stop it");
@@ -147,12 +228,12 @@ test("a run is stopped and a machine deleted after a y, and what came of it is s
   t.type("\r");
   await t.until("output of f86a3b");
   t.type("2");
-  await t.until("d delete it");
+  await t.until(ON_MACHINES);
   t.type("d");
   await t.until("Delete heatpipe-kvqmna?");
   t.type("y");
-  // It says that it is in use: asked once more.
-  await t.until("heatpipe-kvqmna is in use.");
+  // It says that it is in use: asked once more, with what runs there.
+  await t.until('heatpipe-kvqmna is in use. It runs "cargo build --release"');
   t.type("y");
   await t.until("heatpipe-kvqmna is deleted");
   expect((await said()).slice(1)).toEqual(["down heatpipe-kvqmna false", "down heatpipe-kvqmna true"]);
@@ -161,7 +242,7 @@ test("a run is stopped and a machine deleted after a y, and what came of it is s
 }, 30_000);
 
 const NOW = 1_800_000_000_000;
-test("in a pipe, without colours, in a simple terminal and in a small window it prints the text", async () => {
+test.concurrent("in a pipe, without colours, in a simple terminal and in a small window it prints the text", async () => {
   const l = await laptop({ config: "" });
   const db = l.db();
   db.startRun({
@@ -196,7 +277,25 @@ test("in a pipe, without colours, in a simple terminal and in a small window it 
   }
 }, 30_000);
 
-test("the text says what it always did", () => {
+test.concurrent("the text keeps to one short line for each command, whatever was typed", () => {
+  const command = `bash -c \nexport A=1; \x1b[31m${"pnpm test ".repeat(150)}`;
+  const run = { ...{ id: "abc123", machine: "m", project: "app-0123abcd", command, pid: 1, pidStart: "1", at: NOW }, ...{ endedAt: null, code: null, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null } }; // biome-ignore format: a line
+  const text = statusText(
+    {
+      ...{ accounts: [], hands: [], broken: [], waiting: [], kept: [{ id: "abc123", command, for: 1000 }] },
+      ...{ running: [run], last: [{ ...run, endedAt: NOW + 1000, code: 0 }] },
+    },
+    NOW,
+  );
+  const its = text.split("\n").filter((l) => l.includes("abc123"));
+  expect(its.length).toBe(3);
+  for (const line of its) {
+    expect(line).toContain("bash -c export A=1; pnpm test");
+    expect(line.length).toBeLessThan(260);
+  }
+});
+
+test.concurrent("the text says what it always did", () => {
   const account = { account: "work", spent: 2.5, limit: 50, strays: [], needsYou: ["look here"] };
   const machine = {
     name: "heatpipe-abcdef",

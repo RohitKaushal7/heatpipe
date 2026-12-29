@@ -1,4 +1,5 @@
 import { HERE, type Past, type PastMachine, type RunRow } from "../laptop/db.ts";
+import { clean } from "./sheet.ts";
 
 // Everything the page says about the past, worked out from the record: no drawing, no clock and no database in here.
 
@@ -25,6 +26,9 @@ export const work = (r: RunRow): number => r.cpuMs ?? (r.endedAt === null ? 0 : 
 /** Those that ran on a machine. A heavy command that stayed on the laptop is in the record too, but it is no machine's work, and how
  * long it took there says nothing about how long it takes here. */
 export const onMachines = (runs: RunRow[]): RunRow[] => runs.filter((r) => r.machine !== HERE);
+
+/** `heatpipe shell`, which is in the record as well: that took as long as somebody looked around. */
+const isShell = (r: RunRow) => /^heatpipe shell(?: |$)/.test(r.command);
 
 /** What makes two runs the same command. */
 export const keyOf = (r: RunRow): string => `${r.project}\0${r.key ?? r.command}`;
@@ -188,7 +192,7 @@ type Group = { command: Command; before: number | null; after: number | null; wo
 function commands(runs: RunRow[], now: number, n: Range): Group[] {
   const edges = dayStarts(now, n);
   const groups = Map.groupBy(
-    onMachines(runs).filter((r) => r.at >= edges[0]! && r.at < edges[n]!),
+    onMachines(runs).filter((r) => r.at >= edges[0]! && r.at < edges[n]! && !isShell(r)),
     keyOf,
   );
   return [...groups]
@@ -272,7 +276,7 @@ export function gist(command: string): string {
 }
 /** A command as one short line. */
 function brief(text: string, most = 40): string {
-  const line = gist(text).replace(/\s+/g, " ").trim();
+  const line = clean(gist(text));
   const letters = [...line];
   return letters.length <= most
     ? line

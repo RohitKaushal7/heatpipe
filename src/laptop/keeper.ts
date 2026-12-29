@@ -466,7 +466,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   }
 
   /** What the cloud listed last under this laptop's tag. */
-  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[] };
+  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[], isDenied: false };
 
   const self = {
     account: a,
@@ -532,6 +532,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       d.cloud = cloud;
       keys = null;
       trouble = null;
+      listed.at = Number.NEGATIVE_INFINITY;
       for (const m of [lookedAt, triedAt, oddSince]) m.clear();
       for (const e of entries()) if (e.refused) d.db.changeMachine(e.name, { refused: null });
     },
@@ -634,8 +635,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const all = entries();
       const known = new Set(d.db.machines().map((e) => e.name)); // (another account may be the same team's)
       if (!o.live || Math.abs(now() - listed.at) >= MINUTE) {
-        const list = await d.cloud.list(d.tag).catch(() => []);
-        listed = { at: now(), names: list.map((m) => m.name) };
+        let isDenied = false;
+        const list = await d.cloud.list(d.tag).catch((e) => {
+          isDenied = e instanceof CloudRefused && (e.status === 401 || e.status === 403);
+          return [];
+        });
+        listed = { at: now(), names: list.map((m) => m.name), isDenied };
       }
       const strays = listed.names.filter((n) => !known.has(n));
       const machines = all.map((e) => {
@@ -663,7 +668,9 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       const needsYou = [
         ...(trouble && all.length > 0
           ? [`${all.map((e) => e.name).join(", ")} can't be looked after: ${trouble}. ${NEW_TOKEN}`]
-          : []),
+          : listed.isDenied
+            ? [`The cloud no longer accepts heatpipe's token, so no machine can be made or deleted. ${NEW_TOKEN}`]
+            : []),
         ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
         ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. Delete it with: heatpipe down ${n}`),
       ];

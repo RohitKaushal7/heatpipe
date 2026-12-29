@@ -4,7 +4,7 @@ import type { Status } from "../src/laptop/messages.ts";
 import { C, heat } from "../src/status/colors.ts";
 import { degreesOf } from "../src/status/laptop.ts";
 import { drawNow } from "../src/status/now.ts";
-import { firstView, type Spot, type View } from "../src/status/view.ts";
+import { firstView, press, type Spot, type View } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
 import { type Box, DAY, FLEETS, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
 import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
@@ -208,14 +208,48 @@ test("a chosen run's output takes the place of the finished ones", () => {
   const many = draw(FLEETS.one, { view, output: Array.from({ length: 200 }, (_, i) => `line ${i}`) }).s.toString();
   expect(many).toContain("line 199");
   expect(many).not.toContain("line 100");
-  expect(draw(FLEETS.one, { view, output: null }).s.toString()).toContain("nothing was kept");
-  expect(draw(FLEETS.one, { view, output: [] }).s.toString()).toContain("It has printed nothing.");
+  // While it runs, there may be something in a moment.
+  for (const output of [null, []])
+    expect(draw(FLEETS.one, { view, output }).s.toString()).toMatch(/Output of cargo.*\n {4}nothing to show yet *\n/);
   // One that is over, too.
   const past = pastOf(FLEETS.one, NOW);
   const last = past.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!)[0]!;
   expect(draw(FLEETS.one, { past, view: { run: last.id, open: true }, output: ["x"] }).s.toString()).toContain(
     `Output of ${last.command}`,
   );
+  const over = (output: string[] | null) =>
+    draw(FLEETS.one, { past, view: { run: last.id, open: true }, output }).s.toString();
+  expect(over(null)).toContain("nothing was kept");
+  expect(over([])).toContain("It has printed nothing.");
+});
+
+test("with an output open, the keys do the same as without: the next run, or a shell in its folder", () => {
+  const past = pastOf(FLEETS.one, NOW);
+  const status = { kept: past.runs.map((r) => ({ id: r.id, command: r.command, for: MINUTE })) };
+  const go = (open: boolean, name: string, run: string) => {
+    const o = { ...firstView(NOW - 60_000), run, open };
+    return press(o, { name }, draw(FLEETS.one, { past, status, view: o, output: ["x"] }).spots, NOW);
+  };
+  const { spots } = draw(FLEETS.one, { past, status });
+  const all = spots.flatMap(({ is }) => ("run" in is ? [is.run] : []));
+  expect(all.length).toBeGreaterThan(6);
+  for (const [i, id] of all.entries()) {
+    expect(go(true, "down", id).view.run).toBe(all[Math.min(all.length - 1, i + 1)]!);
+    expect(go(true, "up", id).view.run).toBe(all[Math.max(0, i - 1)]!);
+    for (const key of ["x", "s"]) expect(go(true, key, id).act).toEqual(go(false, key, id).act);
+  }
+  expect(go(true, "s", all.at(-1)!).act).toEqual({ shell: all.at(-1)! });
+});
+
+test("why the daemon doesn't answer is said when it has been silent for a while, not at once", () => {
+  const lines = (heardAt: number) => {
+    const s = testSheet(...WIDE);
+    const n = nowView(statusOf(FLEETS.one, NOW), pastOf(FLEETS.one, NOW), heardAt, 47, "it doesn't start");
+    drawNow(s, firstView(NOW - 60_000), n, null, NOW);
+    return s.toString();
+  };
+  expect(lines(NOW - 60_000)).toMatch(/^ {4}! it doesn't start/m);
+  expect(lines(NOW - 500)).not.toContain("it doesn't start");
 });
 
 test("without a load there are no graphs and no zeros", () => {
@@ -400,7 +434,7 @@ test("routing that is switched off is said at the top, and the wire from the lap
   for (const size of SIZES) expect(draw(FLEETS.one, { past: off, size }).s.toString()).toContain("routing is off");
 });
 
-test("what a shell was given is shown, not the shell, and all of it above its output", () => {
+test("what a shell was given is shown, not the shell, and what was typed above its output", () => {
   const command = "bash -c export XDG_CACHE_HOME=/tmp/x; time node scripts/test.mjs core/capacity.test.ts";
   const run = { ...FLEETS.one[0]!.runs![0]!, command, gb: 0.003 };
   const { s } = draw([{ ...FLEETS.one[0]!, runs: [run] }], { view: { run: run.id, open: true }, output: ["x"] });

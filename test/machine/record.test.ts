@@ -53,6 +53,14 @@ test.concurrent("the record has a run's CPU and memory, and what the machine is"
   expect(m!.readyAt!).toBeGreaterThan(m!.madeAt);
 }, 60_000);
 
+test.concurrent("two commands that begin alike are two in the record", async () => {
+  const s = await cloudy(host, { saves: false });
+  const before = `export A=${"x".repeat(300)}; `;
+  for (const c of ["true", "false"]) await s.l.heatpipe(s.dir, ["run", "--", "bash", "-c", before + c]);
+  const commands = s.l.db().lastRuns(2).map((r) => r.command); // biome-ignore format: a line
+  expect(commands.toSorted()).toEqual([`bash -c ${before}false`, `bash -c ${before}true`]);
+}, 60_000);
+
 test.concurrent("minutes that went by while there was no daemon arrive with the next one", async () => {
   const minute = 2000;
   const s = await cloudy(host, { saves: false, times: { here: 300, minute }, machineTimes: { minute } });

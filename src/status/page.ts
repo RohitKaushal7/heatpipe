@@ -3,8 +3,8 @@ import type { Status } from "../laptop/messages.ts";
 import { C } from "./colors.ts";
 import { type Drawer, makeDrawer, type Shown } from "./draw.ts";
 import { EDGE } from "./frame.ts";
-import { dayStarts } from "./past.ts";
-import { type Cells, makeSheet } from "./sheet.ts";
+import { dayStarts, gist } from "./past.ts";
+import { type Cells, clean, cut, makeSheet } from "./sheet.ts";
 import { fromDaemon, type Source } from "./source.ts";
 import { firstView, type Key, press, type Spot } from "./view.ts";
 import { monthStart } from "./views.ts";
@@ -28,6 +28,13 @@ export type End = number | { shell: string };
 export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Promise<End> {
   const source = o.source ?? fromDaemon();
   const drawer = o.drawer ?? makeDrawer();
+  /** The last 30 days, and all of this month. */
+  const read = () => source.past(Math.min(dayStarts(Date.now(), 30)[0]!, monthStart(Date.now())));
+  // (read before the page is there: an error on it would go with it, unseen)
+  const shown: Shown = {
+    ...{ status: null, heardAt: 0, trouble: null },
+    ...{ past: read(), degrees: source.degrees(), output: null },
+  };
   const renderer = await createCliRenderer({
     ...{ exitOnCtrlC: false, exitSignals: [], consoleMode: "disabled", openConsoleOnError: false },
     ...{ useMouse: true, enableMouseMovement: true, backgroundColor: C.page },
@@ -42,9 +49,6 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   let sheet: Cells = makeSheet(size().width, size().height);
   let spots: Spot[] = [];
   let view = firstView(Date.now());
-  /** The last 30 days, and all of this month. */
-  const read = () => source.past(Math.min(dayStarts(Date.now(), 30)[0]!, monthStart(Date.now())));
-  const shown: Shown = { status: null, heardAt: 0, past: read(), degrees: source.degrees(), output: null };
 
   /** Gives the terminal back, however this ends. */
   const leave = (how: End | Error) => {
@@ -111,8 +115,10 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
           ...(s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : a.machines.map((m) => `${m.name} ${m.state}`))),
         ];
         if (there(status).join() !== there(shown.status).join()) shown.past = read();
-        Object.assign(shown, { status, heardAt: Date.now() });
-      } catch {} // (the page says since when it has heard nothing)
+        Object.assign(shown, { status, heardAt: Date.now(), trouble: null });
+      } catch (e) {
+        shown.trouble = (e as Error).message; // (said once it has been silent for a while)
+      }
       shown.degrees = source.degrees();
       await readOutput();
       const isFresh = Date.now() - shown.heardAt < ASK;
@@ -140,8 +146,14 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
       say(`${what.down} is being deleted …`);
       const got = await source.down(what.down, what.force);
       if (got.ok || !got.busy || what.force) return say(got.message);
-      // Something began to use it since the question was asked.
-      view = { ...view, said: null, asking: { what: "down", id: what.down, text: got.message, force: true } };
+      // It is asked once more, now with what that ends. But the answer may come late: a `y` is for the question that the person is
+      // looking at, so this one takes no other's place, and isn't asked of someone who is elsewhere by now.
+      const isThere = view.screen === "machines" && view.machine === what.down && !view.asking;
+      if (!isThere) return say(got.message);
+      const its = (shown.status?.running ?? []).filter((r) => r.machine === what.down);
+      const runs = its.map((r) => `"${cut(clean(gist(r.command)), 40)}"`).join(", ");
+      const text = runs ? `${got.message} It runs ${runs}.` : got.message;
+      view = { ...view, said: null, asking: { what: "down", id: what.down, text, force: true } };
     } catch (e) {
       say((e as Error).message);
     }
@@ -173,12 +185,17 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     spots = [];
     drawNow();
   });
-  process.on("SIGINT", () => leave(130));
-  process.on("SIGTERM", () => leave(143));
-  process.on("SIGHUP", gone);
   const fail = (e: unknown) => leave(e as Error);
-  process.on("uncaughtException", fail);
-  process.on("unhandledRejection", fail);
+  const heard: [on: NodeJS.EventEmitter, what: string, then: (e: unknown) => void][] = [
+    [process, "SIGINT", () => leave(130)],
+    [process, "SIGTERM", () => leave(143)],
+    [process, "SIGHUP", gone],
+    [process, "uncaughtException", fail],
+    [process, "unhandledRejection", fail],
+    // (of a terminal that is closed, a read may fail before the hang-up is heard)
+    [process.stdin, "error", (e) => ((e as NodeJS.ErrnoException).code === "EIO" ? gone() : fail(e))],
+  ];
+  for (const [on, what, then] of heard) on.on(what, then);
   renderer.closed.then(
     () => leave(0),
     () => left || gone(),
@@ -187,8 +204,8 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   drawNow();
   void goOnAsking();
   void goOnReading();
+  // All of it: after the page there may be a shell, and until that has its machine a Ctrl-C has to end the process again.
   return over.promise.finally(() => {
-    process.off("uncaughtException", fail);
-    process.off("unhandledRejection", fail);
+    for (const [on, what, then] of heard) on.off(what, then);
   });
 }

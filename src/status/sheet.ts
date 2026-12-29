@@ -46,8 +46,12 @@ export const clean = (s: string): string =>
     .trim();
 /** A line that a program printed: its spaces stay, and of one that was written over again and again, as progress is, the last. */
 export function plain(s: string): string {
-  const line = Bun.stripANSI(s.slice(0, 4000)).toWellFormed();
-  const last = line.split("\r").findLast((part) => part.trim()) ?? "";
+  let last = "";
+  for (let end = s.length; end > 0 && !last.trim(); ) {
+    const from = s.lastIndexOf("\r", end - 1) + 1;
+    if (from < end) last = Bun.stripANSI(s.slice(from, Math.min(end, from + 4000))).toWellFormed();
+    end = from - 1;
+  }
   return last.replaceAll("\t", "  ").replace(/\p{Cc}/gu, "").replace(ODD, "").trimEnd(); // biome-ignore format: one after the other
 }
 /** At most this many cells wide, with `…` where it was cut. */

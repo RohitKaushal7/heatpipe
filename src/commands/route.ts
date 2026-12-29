@@ -17,7 +17,7 @@ import { type Asker, openAsker } from "../laptop/prompt.ts";
 import { UnsupportedRepoError } from "../laptop/snapshot.ts";
 import { isOff, refresh, turn } from "../laptop/stand-ins.ts";
 import { inputOf, setForIt } from "../laptop/variables.ts";
-import { say, tilde, UsageError } from "./common.ts";
+import { asTyped, say, tilde, UsageError } from "./common.ts";
 import { inFolder, nameOnce, parseRun } from "./run.ts";
 
 type Plan = {
@@ -118,7 +118,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
       say(`heatpipe: ${reason}, so this runs here (said once a day)`);
     const at = Date.now();
     const code = await runHere(argv, { low: isLate });
-    const command = argv.join(" ").slice(0, 200);
+    const command = asTyped(argv);
     const what = { project: p.key, command, rule: match.rule, key: match.key, because, reason };
     quietly(() => db.ranHere({ ...what, at, endedAt: Date.now(), code }));
     return code;

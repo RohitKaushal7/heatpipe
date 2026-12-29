@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "bun@1.5.0",
   "scripts": {
-    "test": "bun test --parallel=3 ./test/*.test.ts",
+    "test": "bun test --parallel=3 --max-concurrency=4 ./test/*.test.ts",
     "test:machine": "scripts/test-machine.sh",
     "test:all": "scripts/test-all.sh",
     "check": "tsc --noEmit && biome check .",

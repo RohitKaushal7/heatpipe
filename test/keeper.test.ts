@@ -866,6 +866,20 @@ test("a token that isn't accepted any more: a command goes on, the person hears 
   expect([s.names(), (await s.keeper.status()).needsYou]).toEqual([[], []]);
 });
 
+test("a token that isn't accepted any more is said also when no machine is up, until there is another", async () => {
+  const s = await start();
+  const says = async (live: boolean) => (await s.keeper.status({ live })).needsYou;
+  expect(await says(false)).toEqual([]);
+  for (const status of [401, 403]) {
+    s.fake.next.refuse = { path: "", status, message: "Unable to authenticate you", id: "Unauthorized" };
+    for (const live of [false, true])
+      expect(await says(live)).toEqual([expect.stringMatching(/no longer accepts heatpipe's token.*heatpipe init/)]);
+  }
+  s.fake.next.refuse = undefined;
+  s.keeper.renew(account(), s.cloud);
+  expect(await says(true)).toEqual([]); // (at once, though the cloud is asked once a minute)
+});
+
 test("a token for another team doesn't make heatpipe forget a machine that is up", async () => {
   const s = await start();
   const m = await s.need();

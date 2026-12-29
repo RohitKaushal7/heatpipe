@@ -20,7 +20,7 @@ import { depsKey } from "../shared/deps.ts";
 import { run } from "../shared/proc.ts";
 import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
-import { FAILED, raise, say, write } from "./common.ts";
+import { asTyped, FAILED, raise, say, write } from "./common.ts";
 
 export type RunOptions = {
   with: string[];
@@ -169,7 +169,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     dir: cwd,
     base: p.project.base !== null,
     maxMs,
-    command: asShell ? "heatpipe shell" : o.command.join(" ").slice(0, 200),
+    command: asShell ? "heatpipe shell" : asTyped(o.command),
     say: (line) => say(`heatpipe: ${line}`),
     patience: routed?.patience,
     route: () => routeOf(),

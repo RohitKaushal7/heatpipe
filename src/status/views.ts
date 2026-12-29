@@ -65,6 +65,8 @@ export type RunNow = {
 };
 export type NowView = {
   needs: string[];
+  /** Why the daemon gave no answer when it was asked last. */
+  trouble: string | null;
   /** The one that is up longest first, the person's own last. */
   machines: MachineNow[];
   /** What runs or waits, the oldest first, then what is over, the newest first. */
@@ -96,7 +98,13 @@ const OVER = 80;
 /** A machine that was asked for and isn't in the record yet. */
 const NEW = "new";
 
-export function nowView(s: Status | null, p: Past, heardAt: number, degrees: number | null): NowView {
+export function nowView(
+  s: Status | null,
+  p: Past,
+  heardAt: number,
+  degrees: number | null,
+  trouble: string | null = null,
+): NowView {
   const typical = typicalStart(p);
   const recorded = new Map(p.machines.map((m) => [m.name, m]));
   const uses = new Map<string, Use["runs"]>();
@@ -180,6 +188,7 @@ export function nowView(s: Status | null, p: Past, heardAt: number, degrees: num
   const from = monthStart(heardAt || Date.now());
   return {
     needs: s ? needsOf(s) : [],
+    trouble,
     machines: machines.toSorted((a, b) => Number(a.own) - Number(b.own) || (a.madeAt ?? 0) - (b.madeAt ?? 0)),
     runs: [
       ...running.map((r) => runOf(r, "runs")),

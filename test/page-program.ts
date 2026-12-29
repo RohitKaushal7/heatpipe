@@ -7,13 +7,22 @@ import { FLEETS, pastOf, statusOf } from "./fleet.ts";
 
 const what = process.argv[2];
 // (it must never go on by itself: once, one of these was started as the daemon, and started another, and so on)
-if (what !== "breaks" && what !== "acts") throw new Error("this program is for a test, and does two things only");
+const WAYS = ["breaks", "acts", "late", "stays", "mute", "no-record"];
+if (!WAYS.includes(what ?? "")) throw new Error(`this program is for a test, and does these things only: ${WAYS}`);
 
 /** Machines that are made up, and a file that says what was asked of them. */
 const done = (line: string) => appendFileSync(process.argv[3]!, `${line}\n`);
 const acts: Source = {
-  status: async () => statusOf(FLEETS.one, Date.now()),
-  past: () => pastOf(FLEETS.one, Date.now(), 7),
+  async status() {
+    if (what === "mute") throw new Error("heatpipe's daemon doesn't start. What it said last is in /there/daemon.log.");
+    const { runs } = pastOf(FLEETS.one, Date.now(), 7);
+    const kept = what === "stays" ? runs.map((r) => ({ id: r.id, command: r.command, for: 1000 })) : [];
+    return statusOf(FLEETS.one, Date.now(), { kept });
+  },
+  past() {
+    if (what === "no-record") throw new Error("the record can't be read");
+    return pastOf(FLEETS.one, Date.now(), 7);
+  },
   output: async (id) => [`output of ${id}`],
   degrees: () => 47,
   stop(r) {
@@ -22,6 +31,10 @@ const acts: Source = {
   },
   async down(name, force) {
     done(`down ${name} ${force}`);
+    if (what === "late") {
+      while (!(await Bun.file(`${process.argv[3]}.go`).exists())) await Bun.sleep(20);
+      setTimeout(() => done("answered"), 100); // (when the page has it)
+    }
     return force
       ? { ok: true, message: `${name} is deleted` }
       : { ok: false, busy: true, message: `${name} is in use.` };
@@ -37,9 +50,10 @@ const breaks = {
   },
   isMoving: () => true,
 };
-openPage(what === "acts" ? { source: acts } : { drawer: breaks }).then(
+openPage(what === "breaks" ? { drawer: breaks } : { source: acts }).then(
   (end) => {
     if (typeof end === "object") done(`shell ${end.shell}`);
+    if (what === "stays") return void setTimeout(() => {}, 15_000); // (as a shell that waits for its machine)
     process.exit(typeof end === "number" ? end : 0);
   },
   (e) => {

@@ -37,7 +37,7 @@ test.concurrent("x and y stop the run, x and another key don't, and Enter shows 
   expect(w.screen()).not.toMatch(/\n {4}second\n/);
   await w.until(/\n {4}first\n {4}second\n/);
   w.type("x");
-  await w.until('Stop "sh -c echo first;');
+  await w.until('Stop "echo first;');
   w.type("n");
   await w.until("x stop it");
   await Bun.sleep(700);

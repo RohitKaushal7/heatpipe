@@ -116,7 +116,8 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
   if (v.screen === "machines" && name === "d") {
     const all = spots.flatMap(({ is }) => ("machine" in is ? [is] : []));
     const m = all.find((is) => is.machine === v.machine) ?? all[0];
-    if (m?.down) return same({ asking: { what: "down", id: m.machine, text: m.down, force: false } });
+    if (m?.down)
+      return same({ machine: m.machine, asking: { what: "down", id: m.machine, text: m.down, force: false } });
   }
   if (v.screen === "history") {
     if (name === "r") return same({ range: v.range === 7 ? 30 : 7, day: null, openedAt: now });

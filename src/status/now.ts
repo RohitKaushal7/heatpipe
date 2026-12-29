@@ -171,15 +171,16 @@ function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
     s.text(cut(more, s.width - EDGE - at - what.length - 2), at + what.length + 2, 3, C.soft);
   } else s.text(said, at, 3, C.cold);
 
-  if (n.needs.length === 0) return 6;
+  const needs = isOld && n.trouble ? [n.trouble, ...n.needs] : n.needs;
+  if (needs.length === 0) return 6;
   const room = s.height >= 38 ? 6 : s.height >= 29 ? 4 : 2;
-  const shown = n.needs.length <= room ? n.needs : n.needs.slice(0, room - 1);
+  const shown = needs.length <= room ? needs : needs.slice(0, room - 1);
   const wide = s.width - 2 * EDGE - 2;
   for (const [i, text] of shown.entries()) {
     s.text("!", EDGE, 5 + i, C.bad, { bold: true });
     s.text(cut(clean(text), wide), EDGE + 2, 5 + i, C.bad);
   }
-  const rest = n.needs.length - shown.length;
+  const rest = needs.length - shown.length;
   if (rest > 0) s.text(`and ${rest} more: heatpipe status | cat`, EDGE + 2, 5 + shown.length, C.bad);
   return 5 + shown.length + (rest > 0 ? 1 : 0) + 2;
 }
@@ -419,12 +420,14 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     s.text(fit(gist(r.command), end - start - (hasProject ? 11 : 0)), start, y, ink);
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
-  const can = {
-    ...(r.state === "runs" ? { stop: `Stop "${cut(clean(gist(r.command)), 40)}"?` } : {}),
-    ...(r.state === "held" ? { shell: true as const } : {}),
-  };
-  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: { run: r.id, ...can } });
+  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
 }
+/** A run, and what can be done with it. */
+const runSpot = (r: RunNow): Spot["is"] => ({
+  run: r.id,
+  ...(r.state === "runs" ? { stop: `Stop "${cut(clean(gist(r.command)), 40)}"?` } : {}),
+  ...(r.state === "held" ? { shell: true as const } : {}),
+});
 
 /** No machine is up. Gives the line after what it says. */
 function drawNothing(s: Sheet, n: NowView, y: number): number {
@@ -516,7 +519,10 @@ function drawBelow(
     for (const [i, r] of over.slice(0, room).entries()) drawRun(pen, r, machine(r), y + 1 + i, EDGE);
     return;
   }
-  const none = o.output === null ? "nothing was kept" : "It has printed nothing.";
+  // (they aren't seen now, but the keys still go from one to the next)
+  for (const r of over.slice(0, room)) pen.spots.push({ x: 0, y, w: 0, h: 0, is: runSpot(r) });
+  const isOver = chosen.state === "over" || chosen.state === "held";
+  const none = !isOver ? "nothing to show yet" : o.output === null ? "nothing was kept" : "It has printed nothing.";
   if (!o.output?.length) s.text(none, EDGE, y + 1, C.dim);
   for (const [i, line] of (o.output ?? []).slice(-room).entries()) {
     const text = plain(line);

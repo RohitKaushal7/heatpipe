@@ -1,6 +1,7 @@
 import { askDaemon } from "../laptop/ask.ts";
 import type { Down } from "../laptop/keeper.ts";
 import type { FromDaemon, ToDaemon } from "../laptop/messages.ts";
+import { clean, cut } from "../status/sheet.ts";
 import { say, UsageError } from "./common.ts";
 
 /** One question to the daemon, and its answer. */
@@ -37,7 +38,7 @@ export async function downCommand(args: string[]): Promise<number> {
     const status = await askOnce({ t: "status" });
     const all = status.t === "status" ? status.status.running : [];
     const its = all.filter((r) => r.machine === got.machine);
-    const running = its.map((r) => `"${r.command}"`).join(", ");
+    const running = its.map((r) => `"${cut(clean(r.command), 200)}"`).join(", ");
     const what = `${got.message}${running ? ` It is running ${running}.` : ""}`;
     if (!terminal) throw new Error(`${what} Use --force to delete it all the same.`);
     if (!/^y(es)?$/i.test(prompt(`${what} Delete it all the same? [y/N]`) ?? "")) return 1;

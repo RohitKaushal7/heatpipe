@@ -2,6 +2,7 @@ import type { RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
 import { brokenBase, watcherTrouble } from "../status/needs.ts";
 import { projectName } from "../status/past.ts";
+import { clean, cut } from "../status/sheet.ts";
 import { UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 import { shellCommand } from "./shell.ts";
@@ -11,6 +12,8 @@ const span = (ms: number) => {
   if (minutes < 1) return `${Math.max(0, Math.round(ms / 1000))} s`;
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
+/** What was typed, on one line. */
+const typed = (command: string) => cut(clean(command), 200);
 const project = (r: RunRow) => projectName(r.project);
 
 /** Whether a page can be shown here, and somebody is there to see it. */
@@ -66,14 +69,14 @@ export function statusText(s: Status, now: number): string {
   for (const b of s.broken) lines.push(`! ${brokenBase(b)}`);
   if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
   if (s.kept.length > 0) lines.push("", "held for a look");
-  for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${k.command}, ${span(k.for)} ago)`);
+  for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${typed(k.command)}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");
-  for (const r of s.running) lines.push(`  ${r.id}  ${r.command}  (${project(r)}, ${span(now - r.at)})`);
+  for (const r of s.running) lines.push(`  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(now - r.at)})`);
   const ended = s.last.filter((r) => r.endedAt !== null);
   if (ended.length > 0) lines.push("", "last");
   for (const r of ended)
     lines.push(
-      `  ${r.id}  ${r.command}  (${project(r)}, ${span(r.endedAt! - r.at)}, ${r.code === null ? "stopped" : `exit ${r.code}`})`,
+      `  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(r.endedAt! - r.at)}, ${r.code === null ? "stopped" : `exit ${r.code}`})`,
     );
   return `${lines.join("\n")}\n`;
 }

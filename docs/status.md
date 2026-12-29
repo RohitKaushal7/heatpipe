@@ -21,8 +21,8 @@ The laptop, a line to each machine, and under each machine what runs on it or wa
 | `44 h of work moved off it`  | processor time on machines since the first of the month                                                    |
 | `61°`                        | the laptop's processor, where the system says                                                              |
 
-A command is named by what it is about: `bash -c export A=1; time pnpm test` is `pnpm test` here, and so is `mise exec -- pnpm test`. All of
-it is above its output.
+A command is named by what it is about: `bash -c export A=1; time pnpm test` is `pnpm test` here, and so is `mise exec -- pnpm test`. As it was
+typed, it is above its output, as far as the window is wide.
 
 What only a person can put right is at the top in red: a machine that can't be deleted, a token that no longer works, a base that can't
 be built. If the daemon hasn't answered for five seconds the page says so, and nothing on it looks like now any more.
@@ -42,7 +42,7 @@ One column for each day, from its date down through its busy hours and its cost 
 - **typical** is the median of those that went well. **trend** compares the last three days with those before, with at least five runs on both
   sides.
 - **Cost** is what the machines' time came to. Saved images cost $0.06 for each GB and month more, which only the sum at the top right has.
-- What ran on the laptop is in none of these numbers.
+- What ran on the laptop is in none of these numbers, and a `heatpipe shell` isn't among the commands.
 
 The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. "Going after 5 min instead of 10
 saves $5.90" takes away what the additional cold starts would cost. "More than 8 cores were busy 7% of the time" counts every minute in which
@@ -68,7 +68,7 @@ that was so at any moment, so the advice to take a smaller machine errs on the c
 All of it is on the laptop, in heatpipe's state folder, which only you can read.
 
 - **Runs, machines and minutes** stay for good: a run is a line, and so is a machine's minute. A machine that was up for ten hours a day would
-  add about 13 MB in a year.
+  add about 13 MB in a year. Of a command the first 2,000 characters are noted, with whatever was typed in them.
 - **What a run printed**: the last 200 lines, at most 256 KB, for a week. It can have secrets in it, as a test's output can.
   `keep_output = false` at the top of `config.toml` keeps none, and removes what there is. A shell's is never kept.
 

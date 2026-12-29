@@ -13,6 +13,8 @@ export type Shown = {
   /** What the daemon said last, and when. */
   status: Status | null;
   heardAt: number;
+  /** What went wrong when it was asked last. */
+  trouble: string | null;
   past: Past;
   degrees: number | null;
   /** The end of what a run printed. No lines: that wasn't kept. */
@@ -66,7 +68,10 @@ function idleMinutes(s: Status | null): number {
 export function makeDrawer(): Drawer {
   const warm = makeWarm();
   const answer = (x: Shown) => [x.status, x.past];
-  const nowOf = once(answer, (x) => nowView(x.status, x.past, x.heardAt, x.degrees));
+  const nowOf = once(
+    (x) => [...answer(x), x.trouble],
+    (x) => nowView(x.status, x.past, x.heardAt, x.degrees, x.trouble),
+  );
   const machinesOf = once(answer, (x) => machinesView(x.status, x.past, x.heardAt || Date.now()));
   // (a month of runs is a lot to go through, and hardly changes from one second to the next)
   const historyOf = once(
