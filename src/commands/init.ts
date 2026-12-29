@@ -607,7 +607,8 @@ async function firstRun(cwd: string, p: Resolved, proof: string): Promise<number
   const db = openDb(stateRoot());
   let { account } = p;
   const had = isCloud(account) ? db.machines(account.name).length > 0 : true;
-  step(5, had ? "First command" : "First machine, about 4 minutes");
+  const long = isCloud(account) && account.cloud === "oracle" ? 2 : 4;
+  step(5, had ? "First command" : `First machine, about ${long} minutes`);
   const shown = progress();
   let stopping: Promise<never> | null = null;
   let asking: { close(): void } | null = null;
