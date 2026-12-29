@@ -51,8 +51,8 @@ Without a watcher a 16-CPU machine left on for a 14-hour night costs about $7, w
 
 ## The watcher
 
-`heatpipe init` offers it, `heatpipe watcher on` adds it later, and `heatpipe watcher off` removes it. It fits in
-Cloudflare's free plan.
+`heatpipe init` offers it, `heatpipe watcher on` adds it later, and `heatpipe watcher off` removes it. Each cloud account has
+its own, and so does each laptop. Cloudflare's free plan has room for five.
 
 - It deletes machines with your laptop's tag and a name of heatpipe's that are switched off or over a day old. One that had
   something done to it in the cloud less than ten minutes ago is left alone, since it may be in the middle of being saved.

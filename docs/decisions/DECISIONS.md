@@ -86,3 +86,10 @@ and then only for runs, not for what they share.
 project's. What the project's files state counts, read from the files being sent, so a branch with another version gets that
 one. mise knows those files and where to download from; writing that ourselves would be a project of its own. It is only on
 the machine.
+
+## D-12: A watcher for each cloud account
+
+29 Dec 2026, active. Each cloud account has a Worker of its own, with a token for that account alone, instead of one Worker
+for all. One that breaks or leaks concerns one account, and two accounts' watchers can be in different Cloudflare accounts.
+The price: each is updated by itself, and each takes one of the five timers Cloudflare's free plan has, for every laptop.
+When those run short, it becomes one Worker for each Cloudflare account.
