@@ -2,6 +2,7 @@ import {
   HERE,
   IMAGE_PRICE,
   type MinuteRow,
+  MONTH,
   type Past,
   type PastImage,
   type PastMachine,
@@ -23,7 +24,6 @@ const DAY = 24 * HOUR;
 /** The cloud bills at least this much of a machine. */
 const LEAST = MINUTE;
 /** What a saved image costs, spread evenly over a month. */
-const MONTH = 30 * 24 * HOUR;
 
 /** The starts of the last n days and of tomorrow, by the laptop's own calendar, the oldest first: n + 1 numbers. */
 export function dayStarts(now: number, n: number): number[] {

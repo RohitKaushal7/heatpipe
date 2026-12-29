@@ -81,6 +81,7 @@ export type Past = {
 export type PastImage = { madeAt: number; goneAt: number | null; bytes: number };
 
 export const IMAGE_PRICE = 0.06; // dollars per GB and month
+export const MONTH = 30 * 24 * 3_600_000; // (as clouds bill one, give or take a day)
 const RETRY = 3_600_000;
 const LEAST = 60_000; // the cloud bills at least a minute
 
@@ -117,6 +118,7 @@ export function openDb(stateRoot: string) {
     }
   };
   for (const name of ["rule", "key", "because", "reason"]) addColumn("runs", name, "text");
+  addColumn("goneImages", "account", "text"); // (not known of those from before)
   for (const name of ["cpuMs", "ram"]) addColumn("runs", name, "integer");
   db.run("create table if not exists routing (at integer not null, isOn integer not null)");
   db.run(`create table if not exists minutes (
@@ -206,10 +208,11 @@ export function openDb(stateRoot: string) {
     changeImage: (name: string, c: Partial<ImageEntry>): void => change<ImageEntry>("images", name, c),
     dropImage(name: string, goneAt = Date.now()): void {
       const i = this.images().find((x) => x.name === name);
-      const add = "insert into goneImages (madeAt, goneAt, bytes) values ($madeAt, $goneAt, $bytes)";
+      const add = "insert into goneImages (account, madeAt, goneAt, bytes) values ($account, $madeAt, $goneAt, $bytes)";
       db.transaction(() => {
         const { changes } = db.query("delete from images where name = $name").run({ name });
-        if (changes > 0 && i?.state === "ready") db.query(add).run({ madeAt: i.madeAt, goneAt, bytes: i.bytes });
+        if (changes > 0 && i?.state === "ready")
+          db.query(add).run({ account: i.account, madeAt: i.madeAt, goneAt, bytes: i.bytes });
       }).immediate();
     },
 
@@ -499,7 +502,16 @@ export function openDb(stateRoot: string) {
         const time = Math.min(end, Math.max(until, r.made_at + LEAST)) - Math.max(r.made_at, from);
         if (r.made_at <= now) dollars += (Math.max(time, 0) / 3_600_000) * r.price;
       }
-      for (const i of this.images(account)) if (i.state === "ready") dollars += (i.bytes / 1e9) * IMAGE_PRICE;
+      const gone = db
+        .query<PastImage, { account: string; from: number }>(
+          "select madeAt, goneAt, bytes from goneImages where account = $account and goneAt > $from",
+        )
+        .all({ account, from });
+      const there = this.images(account).filter((i) => i.state === "ready");
+      for (const i of [...gone, ...there.map((i) => ({ ...i, goneAt: null }))]) {
+        const time = Math.min(i.goneAt ?? until, until) - Math.max(i.madeAt, from);
+        dollars += (Math.max(time, 0) / MONTH) * (i.bytes / 1e9) * IMAGE_PRICE;
+      }
       return dollars;
     },
   };

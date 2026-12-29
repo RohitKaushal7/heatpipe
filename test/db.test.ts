@@ -160,15 +160,21 @@ test("only this month's part of a machine that spans two is counted", async () =
   expect(db.spent("work", at("2027-03-01T00:00:00"))).toBe(0);
 });
 
-test("images are remembered, and count at $0.06 per GB and month", async () => {
+test("images are remembered, and count at $0.06 per GB and month, for as long as they are there", async () => {
   const db = openDb(await tempDir());
-  db.addImage(image());
+  const madeAt = at("2027-01-05T00:00:00");
+  db.addImage(image({ madeAt }));
   expect(db.spent("work", at("2027-01-20T00:00:00"))).toBe(0); // (not there yet)
   db.changeImage(image().name, { id: "9", state: "ready", bytes: 5e9 });
-  expect(db.images("work")).toEqual([image({ id: "9", state: "ready", bytes: 5e9 })]);
-  expect(db.spent("work", at("2027-01-20T00:00:00"))).toBeCloseTo(0.3, 6);
-  db.dropImage(image().name);
+  expect(db.images("work")).toEqual([image({ madeAt, id: "9", state: "ready", bytes: 5e9 })]);
+  expect(db.spent("work", madeAt + 60_000)).toBeLessThan(0.0001);
+  expect(db.spent("work", at("2027-01-20T00:00:00"))).toBeCloseTo(0.15, 6); // (half of 30 days)
+  expect(db.spent("work", at("2027-02-04T00:00:00"))).toBeCloseTo(0.03, 6); // (only this month's part)
+  db.dropImage(image().name, at("2027-01-08T00:00:00"));
   expect(db.images()).toEqual([]);
+  expect(db.spent("work", at("2027-01-20T00:00:00"))).toBeCloseTo(0.03, 6);
+  expect(db.spent("other", at("2027-01-20T00:00:00"))).toBe(0);
+  expect(db.spent("work", at("2027-02-04T00:00:00"))).toBe(0);
 });
 
 test("what heatpipe itself wrote on the laptop is known by its size and time, for 90 days", async () => {
