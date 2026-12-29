@@ -14,8 +14,11 @@ const GB = 2 ** 30;
 const TOP = 6;
 
 type Columns = {
-  /** Where the name, the size and the line begin, and how wide the last two are. */
+  /** Where the name, the account, the size and the line begin, and how wide the account and the line are. With one account that has no
+   * width. */
   name: number;
+  account: number;
+  whose: number;
   size: number;
   line: number;
   wide: number;
@@ -23,12 +26,30 @@ type Columns = {
   /** Where "ready in", "up for", "runs" and "cost" end. */
   ends: [number, number, number, number];
 };
-function columns(s: Sheet): Columns {
+/** One of the person's own is told by its name. */
+const whoseOf = (m: MachineRow): string => (m.own ? "" : m.account);
+function columns(s: Sheet, rows: MachineRow[], several: boolean): Columns {
   const right = s.width - EDGE;
-  const isShort = s.width < 100;
-  const line = isShort ? 34 : 43;
+  const isNarrow = s.width < 100;
+  // (what every name begins with goes before the account does)
+  const isShort = isNarrow || (several && s.width < 140);
   const ends: Columns["ends"] = [right - 26, right - 16, right - 8, right];
-  return { name: 19, size: isShort ? 28 : 37, line, wide: Math.max(0, ends[0] - 9 - line), isShort, ends };
+  const longest = (of: (m: MachineRow) => string) => Math.max(0, ...rows.map((m) => widthOf(of(m))));
+  const sizes = isNarrow
+    ? 5
+    : Math.min(
+        8,
+        Math.max(
+          5,
+          longest((m) => m.size),
+        ),
+      );
+  const [account, gap] = [isShort ? 28 : 37, isNarrow ? 1 : 2];
+  const room = Math.min(isNarrow ? 8 : 14, ends[0] - 9 - account - gap - sizes - 1);
+  const whose = several ? Math.max(0, Math.min(room, longest(whoseOf))) : 0;
+  const size = account + (whose > 0 ? whose + gap : 0);
+  const line = size + sizes + 1;
+  return { name: 19, account, whose, size, line, wide: Math.max(0, ends[0] - 9 - line), isShort, ends };
 }
 /** The steps an axis of time may have, in minutes. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10_080];
@@ -68,7 +89,7 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, is
     drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
-  const c = columns(s);
+  const c = columns(s, all, m.several);
   const chosen = all.find((x) => x.name === v.machine) ?? all[0]!;
   const lower = s.height >= 38 ? 12 : s.height >= 29 ? 9 : 7;
   const bottom = s.height - 3 - lower; // (where the details begin)
@@ -111,7 +132,8 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, is
 
   const hasChart = s.width >= 110;
   const half = hasChart ? EDGE + Math.floor((s.width - 2 * EDGE) * 0.49) : s.width - EDGE;
-  drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now, isOld);
+  const whose = m.several ? whoseOf(chosen) : "";
+  drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now, isOld, whose);
   if (hasChart) drawStarts(s, m.starts, { x: half + 7, y: bottom, foot: s.height - 3 });
   drawFoot(
     s,
@@ -194,7 +216,8 @@ function drawRow(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions):
   } else s.text(o.day, EDGE, y, C.ink);
   if (!m.own) s.text(hhmm(m.madeAt), 12, y, dim);
   const name = c.isShort || m.own ? m.short : m.name;
-  s.text(cut(name, c.size - c.name - 1), c.name, y, strong, { bold: m.live });
+  s.text(cut(name, c.account - c.name - 1), c.name, y, strong, { bold: m.live });
+  s.text(cut(whoseOf(m), c.whose), c.account, y, dim);
   s.text(cut(m.size, c.line - c.size - 1), c.size, y, dim);
   drawLife(s, c, m, y, o);
 
@@ -280,17 +303,25 @@ function drawDetails(
   at: { y: number; foot: number; half: number },
   now: number,
   isOld: boolean,
+  whose: string,
 ): void {
   const { y, foot, half } = at;
-  const name = m.own ? m.short : m.name;
-  s.text("›", 2, y, heat(0.72), { bold: true });
-  s.text(name, EDGE, y, C.ink, { bold: true });
   const most = Math.max(0, ...m.minutes.map((x) => x.ram));
   const memory =
     most > 0 ? `${Math.round(most / GB)}${m.memory ? ` of ${Math.round(m.memory / GB)}` : ""} GB at most` : "";
   s.right(memory, half, y, C.memory);
-  const from = EDGE + widthOf(name) + 1;
-  s.text(cut(clean(fate(m)), half - widthOf(memory) - 2 - from), from, y, C.soft);
+  const end = half - widthOf(memory) - 2;
+  const became = clean(fate(m));
+  // What became of it matters more than what every name begins with, and than all of the account, which the list has too.
+  const isShort = m.own || (whose !== "" && EDGE + widthOf(`${m.name} (${whose}) ${became}`) > end);
+  const left = end - EDGE - widthOf(`${m.short} () ${became}`);
+  const its = whose ? ` (${cut(whose, isShort ? Math.max(6, left) : 24)})` : "";
+  const name = isShort ? m.short : m.name;
+  s.text("›", 2, y, heat(0.72), { bold: true });
+  s.text(name, EDGE, y, C.ink, { bold: true });
+  s.text(its, EDGE + widthOf(name), y, C.dim);
+  const from = EDGE + widthOf(name + its) + 1;
+  s.text(cut(became, end - from), from, y, C.soft);
 
   if (m.runs.length === 0) s.text("Nothing has run on it yet.", EDGE, y + 1, C.dim);
   const room = foot - y - 1;

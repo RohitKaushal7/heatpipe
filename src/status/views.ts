@@ -84,6 +84,8 @@ export type NowView = {
   trouble: string | null;
   /** The one that is up longest first, the person's own last. */
   machines: MachineNow[];
+  /** There are several cloud accounts, so a machine says which it is in. */
+  several: boolean;
   /** What runs or waits, the oldest first, then what is over, the newest first. */
   runs: RunNow[];
   degrees: number | null;
@@ -98,6 +100,10 @@ export type NowView = {
   /** It is asked every second, not twice a minute. */
   live: boolean;
 };
+
+/** The person's own don't count: each is told by its name. Nor does what can't be asked, which may be a mistake in config.toml. */
+const isSeveral = (s: Status | null, p: Past): boolean =>
+  new Set([...(s?.accounts ?? []).filter((a) => !("error" in a)), ...p.machines].map((x) => x.account)).size > 1;
 
 export const monthStart = (now: number): number => {
   const day = new Date(now);
@@ -210,6 +216,7 @@ export function nowView(
   return {
     needs: s ? needsOf(s) : [],
     trouble,
+    several: isSeveral(s, p),
     machines: machines.toSorted((a, b) => Number(a.own) - Number(b.own) || (a.madeAt ?? 0) - (b.madeAt ?? 0)),
     runs: [
       ...running.map((r) => runOf(r, "runs")),
@@ -240,6 +247,8 @@ export type MachinesView = {
   up: MachineRow[];
   /** The newest first. */
   gone: MachineRow[];
+  /** There are several cloud accounts, so a machine says which it is in. */
+  several: boolean;
   /** Cold starts of the last 30 days, in ms. */
   starts: { ms: number; from: "image" | "plain" | null }[];
   accounts: {
@@ -275,6 +284,7 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
   return {
     up: [...all.filter((l) => l.live).toReversed(), ...own],
     gone: all.filter((l) => !l.live),
+    several: isSeveral(s, p),
     starts: all
       .filter((l) => l.madeAt >= from && l.readyAt !== null)
       .map((l) => ({ ms: l.readyAt! - l.madeAt, from: l.from })),

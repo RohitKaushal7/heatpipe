@@ -111,7 +111,7 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
   const { shape, groups, left } = arrange(n, { top, foot, isOpen: v.open && chosen !== null });
   const c = columns(s, shape.head);
   const lit = chosen?.state === "runs" ? chosen : null;
-  const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0 };
+  const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0, several: n.several };
   pen.biggest = Math.max(1, ...groups.map((g) => g.machine.cpus));
 
   if (c.isWide && groups.length > 0) {
@@ -155,7 +155,10 @@ type Pen = {
   spots: Spot[];
   /** The cores of the largest machine. */
   biggest: number;
+  several: boolean;
 };
+/** Its account, if there are several. One of the person's own is told by its name. */
+const whoseOf = (pen: Pen, m: MachineNow) => (pen.several && !m.own ? m.account : null);
 
 /** What runs where, and what needs the person. Gives the line the machines begin at. */
 function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
@@ -265,7 +268,9 @@ function drawMachine(pen: Pen, m: MachineNow, y: number): void {
     x += widthOf(shown) + 2;
   };
   put(name, isBack ? C.soft : C.ink, true);
-  if (m.kind) put(m.kind, C.dim);
+  const whose = whoseOf(pen, m);
+  if (whose) put(cut(whose, 24), C.dim);
+  if (m.kind && !(whose && s.width < 90)) put(m.kind, C.dim); // (how it is matters more)
   put(text, color);
   drawMarks(pen, y, x - 1);
 
@@ -327,11 +332,14 @@ function drawMachine(pen: Pen, m: MachineNow, y: number): void {
 function drawLine(pen: Pen, m: MachineNow, y: number): void {
   const { s, c, lit, isOld, now, spots } = pen;
   const isBack = lit !== null && lit.machine !== m.name;
-  const at = LEFT + (s.width >= 90 ? 15 : 8);
+  // There is room for its account or its size, and its cores show the size.
+  const whose = whoseOf(pen, m);
+  const more = pen.several ? Math.max(0, Math.min(6, c.x - 1 - LEFT - 15 - BLOCK)) : 0;
+  const at = LEFT + (s.width >= 90 ? 15 + more : 8);
   const isPlain = m.own || !m.kind || s.width < 90;
   const name = cut(m.short, isPlain ? at - LEFT - 1 : 8);
   s.text(name, LEFT, y, isBack ? C.soft : C.ink, { bold: true });
-  if (!isPlain) s.text(cut(m.kind, at - 1 - LEFT - widthOf(name) - 1), LEFT + widthOf(name) + 1, y, C.dim);
+  if (!isPlain) s.text(cut(whose ?? m.kind, at - 1 - LEFT - widthOf(name) - 1), LEFT + widthOf(name) + 1, y, C.dim);
   const each = Math.max(2, pen.biggest / Math.min(BLOCK, c.x - 1 - at)); // (cores to a letter)
   const cells = m.cpus > 0 ? Math.max(1, Math.round(m.cpus / each)) : 0;
   for (let i = 0; i < cells; i++) {

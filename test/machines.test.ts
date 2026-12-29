@@ -5,7 +5,7 @@ import { C, heat } from "../src/status/colors.ts";
 import { drawMachines } from "../src/status/machines.ts";
 import { firstView, press, type Spot, type View } from "../src/status/view.ts";
 import { machinesView } from "../src/status/views.ts";
-import { type Box, DAY, FLEETS, HOUR, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
+import { type Box, DAY, FLEETS, HOUR, inTwo, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
 import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 
 /** A Tuesday afternoon. */
@@ -56,6 +56,32 @@ test("what is up comes first, then what is gone, by day, with the day's name onc
   const days = s.lines().slice(over + 1).map((l) => /^ {2}(?: |›) (Today|[A-Z][a-z]{2} [ \d]\d)/.exec(l)?.[1]).filter(Boolean); // biome-ignore format: a line
   expect(days.length).toBeGreaterThan(1);
   expect(new Set(days).size).toBe(days.length);
+});
+
+test("with several accounts each machine says whose it is, in the list and below it", () => {
+  const xhd = "heatpipe-xhdwtr";
+  const past = recordOf(FLEETS.three);
+  const two = { ...past, machines: past.machines.map((m) => (m.name === xhd ? { ...m, account: "rohitkaushal7", size: "e5-16-32" } : m)) }; // biome-ignore format: a line
+  for (const size of [...SIZES, [100, 30], [139, 38], [140, 38]] as const) {
+    const status = inTwo(statusOf(FLEETS.three, NOW), [xhd]);
+    const { s } = draw(FLEETS.three, { size, status, past: two, view: { machine: xhd } });
+    const row = (name: string) => s.lines()[rowOf(s, new RegExp(`● .*${name}`))]!;
+    const its = row("xhdwtr");
+    if (size[0] >= 100) expect(its).toMatch(/xhdwtr +rohitkaushal7 +e5-16-32 /);
+    else expect(its).toMatch(/xhdwtr +rohit\w*… +\S/);
+    if (size[1] >= 29) expect(row("kvqmna")).toMatch(/kvqmna +work +c-16 /);
+    expect(s.toString()).toContain("heatpipe-xhdwtr (rohitkaushal7) is starting");
+    // The person's own is told by its name.
+    expect(row("attic")).toMatch(/attic +yours/);
+    expect(draw(FLEETS.three, { size, status, past: two, view: { machine: "host:mine:attic" } }).s.toString()).toContain("attic is your own"); // biome-ignore format: a line
+  }
+  // What became of it isn't cut off for that: the name is said in fewer letters, then the account.
+  const away = { ...gone({ account: "rohitkaushal7" }), name: "heatpipe-bwovvw" };
+  const minutes = [{ machine: away.name, at: away.readyAt!, cores: 1, most: 1, ram: 3 * 2 ** 30 }];
+  const over = draw([], { past: { ...EMPTY, machines: [away, gone({})], minutes }, view: { machine: away.name } }).s;
+  expect(over.toString()).toMatch(/› bwovvw \(rohitkau…\) deleted when idle +3 of 32 GB at most/);
+  // With one there is nothing to tell apart.
+  expect(draw(FLEETS.one).s.toString()).not.toMatch(/ work |\(work\)/);
 });
 
 test("days take turns with two grounds, and what is up has none", () => {

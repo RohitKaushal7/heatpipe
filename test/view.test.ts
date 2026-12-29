@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { C } from "../src/status/colors.ts";
 import { drawFoot, drawFrame, drawKeys } from "../src/status/frame.ts";
 import { firstView, type Key, press, type Spot, type View } from "../src/status/view.ts";
 import { SIZES, testSheet } from "./sheet.ts";
@@ -107,7 +108,28 @@ test("the frame names the screens, the open one in bold, and what the month has 
   }
 });
 
-test("of several accounts the one nearest its limit is shown, with its name", () => {
+test("each account's month is shown where there is room, with a line beneath for how much of its limit that is", () => {
+  const list = [month(), month({ account: "rohitkaushal7", spent: 0.031 })];
+  const { s } = frameOf(list, {}, [123, 38]);
+  expect(s.lines()[1]).toMatch(/ {3}this month {3}work \$20\.81 of \$50 {3}rohitkaushal7 \$0\.03 of \$50 {4}$/);
+  const [one, two] = [s.find("work $")!, s.find("rohitkaushal7 $")!];
+  expect(s.lines()[2]!.slice(one.x)).toBe(`${"▔".repeat(18)}   ${"▔".repeat(26)}    `);
+  const spent = (x: number, w: number) => Array.from({ length: w }, (_, i) => s.at(x + i, 2).fg).filter((c) => c !== C.hairline).length; // biome-ignore format: a line
+  expect([spent(one.x, 18), spent(two.x, 26)]).toEqual([7, 0]);
+  // That the daemon doesn't answer is said as well, or else the one nearest its limit is enough.
+  for (const [w, all] of [
+    [140, true],
+    [123, false],
+  ] as const) {
+    // biome-ignore format: a line
+    const t = testSheet(w, 38);
+    drawFrame(t, firstView(NOW), list, "asking the daemon again");
+    expect(t.lines()[1]).toContain("asking the daemon again");
+    expect(t.lines()[1]!.includes("rohitkaushal7")).toBe(all);
+  }
+});
+
+test("of several accounts the one nearest its limit is shown where there is no room for all, with its name", () => {
   const list = [
     month(),
     month({ account: "play", spent: 9, limit: 10 }),

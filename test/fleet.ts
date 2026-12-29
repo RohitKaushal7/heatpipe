@@ -105,6 +105,14 @@ const MANY: Box[] = [
 ];
 export const FLEETS = { one: [K3], three: [K3, NEW, OWN], seven: [K3, NEW, OWN, ...MANY], none: [] } satisfies Record<string, Box[]>; // biome-ignore format: one thing a line
 
+/** The same with a second account, which has the machines of these names. */
+export function inTwo(s: Status, its: string[], account = "rohitkaushal7"): Status {
+  const [first] = s.accounts as Extract<Status["accounts"][number], { spent: number }>[];
+  const [here, there] = [false, true].map((is) => first!.machines.filter((m) => its.includes(m.name) === is));
+  const second = { ...first!, account, machines: there!, spent: 0.031, image: null };
+  const waiting = s.waiting?.map((w) => (there!.some((m) => m.state === "starting") ? { ...w, account } : w));
+  return { ...s, accounts: [{ ...first!, machines: here! }, second], waiting };
+}
 /** What the daemon would say of these machines. */
 export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): Status {
   const cloud = boxes.filter((b) => !b.own);

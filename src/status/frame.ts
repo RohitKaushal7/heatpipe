@@ -14,8 +14,8 @@ export const isLate = (d: { heardAt: number; live: boolean }, now: number) =>
   d.heardAt === 0 || now - d.heardAt > (d.live ? 5000 : 35_000);
 export const askingAgain = (heardAt: number) => `asking the daemon${heardAt > 0 ? " again" : ""}`;
 
-/** The screens' names, and what this month has cost: of several accounts the one nearest its limit. Between them, if the screen
- * itself has no place for it, that the daemon doesn't answer. */
+/** The screens' names, and what this month has cost: of each account, or if there isn't room for all, of the one nearest its limit.
+ * Between them, if the screen itself has no place for it, that the daemon doesn't answer. */
 export function drawFrame(s: Sheet, v: View, month: Month[], silence: string | null = null): Spot[] {
   let x = EDGE;
   const spots = SCREENS.map(([screen, name]): Spot => {
@@ -32,9 +32,33 @@ export function drawFrame(s: Sheet, v: View, month: Month[], silence: string | n
     if (silence) s.text(cut(silence, s.width - EDGE - x - 2), x + 2, 1, C.cold);
     return spots;
   }
-  const whose = month.length > 1 && nearest.account ? ` (${nearest.account})` : "";
-  const amount = `$${nearest.spent.toFixed(2)} of ${whole(nearest.limit)}`;
+  const amountOf = (m: Month) => `$${m.spent.toFixed(2)} of ${whole(m.limit)}`;
+  /** Beneath the money: how much of the limit that is. */
+  const line = (m: Month, at: number, wide: number) => {
+    const used = Math.round(Math.min(1, share(m)) * wide);
+    s.text("▔".repeat(used), at, 2, heat(0.62));
+    s.text("▔".repeat(wide - used), at + used, 2, C.hairline);
+  };
   const end = s.width - EDGE;
+  if (month.length > 1) {
+    const title = "this month";
+    const wides = month.map((m) => widthOf(`${m.account} ${amountOf(m)}`));
+    let at = end - wides.reduce((sum, wide) => sum + 3 + wide, title.length);
+    if (x + (silence ? widthOf(silence) + 5 : 0) <= at) {
+      if (silence) s.text(silence, x + 2, 1, C.cold);
+      s.text(title, at, 1, C.dim);
+      at += title.length + 3;
+      for (const [i, m] of month.entries()) {
+        s.text(m.account ?? "", at, 1, C.dim);
+        s.right(amountOf(m), at + wides[i]!, 1, C.soft);
+        line(m, at, wides[i]!);
+        at += wides[i]! + 3;
+      }
+      return spots;
+    }
+  }
+  const whose = month.length > 1 && nearest.account ? ` (${nearest.account})` : "";
+  const amount = amountOf(nearest);
   // Where there isn't room for both, the money is said in fewer words first, and then the silence. An account's name goes last.
   const [long, short] = [`${amount} this month${whose}`, `${amount}${whose}`];
   const brief = whose ? [`${amount} (${cut(nearest.account ?? "", 9)})`, amount] : [];
@@ -45,10 +69,8 @@ export function drawFrame(s: Sheet, v: View, month: Month[], silence: string | n
   const [said, money] = all.find(([text, m]) => x + (text ? widthOf(text) + 5 : 0) <= end - widthOf(m)) ?? ["", amount];
   s.text(said, x + 2, 1, C.cold);
   const wide = widthOf(money);
-  const used = Math.round(Math.min(1, share(nearest)) * wide);
   s.right(money, end, 1, C.soft);
-  s.text("▔".repeat(used), end - wide, 2, heat(0.62));
-  s.text("▔".repeat(wide - used), end - wide + used, 2, C.hairline);
+  line(nearest, end - wide, wide);
   return spots;
 }
 

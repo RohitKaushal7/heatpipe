@@ -31,7 +31,8 @@ the daemon hasn't answered for five seconds, every screen says so, and the page 
 
 This screen lists the machines that are up, followed by the ones that are gone, grouped by day. Each machine has a line that begins when it was
 created and shows when it was starting, how busy its cores were, and when it was idle. All lines have the same scale, which goes up to the longest one
-on the screen. For a machine of your own, you see only the most recent part.
+on the screen. For a machine of your own, you see only the most recent part. If you have several cloud accounts, each machine's account is shown here and
+on Now. In that case the cost at the top right is given for each account, or in a small window only for the one closest to its limit.
 
 Below the list you see what happened to the machine you've selected and what ran on it. Below that is how long cold starts took over the last 30 days,
 both from the saved image and from plain Ubuntu.

@@ -6,7 +6,7 @@ import { degreesOf } from "../src/status/laptop.ts";
 import { drawNow } from "../src/status/now.ts";
 import { firstView, press, type Spot, type View } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
-import { type Box, DAY, FLEETS, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
+import { type Box, DAY, FLEETS, inTwo, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
 import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 
 /** A Tuesday afternoon. */
@@ -48,6 +48,25 @@ test("nothing ever: it says how to begin, at every size", () => {
     expect(s.toString()).toContain("Nothing has run yet");
     expect(s.toString()).toContain("heatpipe run -- ");
   }
+});
+
+test("with several accounts each machine says whose it is, with room for graphs and without", () => {
+  for (const size of SIZES)
+    for (const boxes of [FLEETS.three, FLEETS.seven]) {
+      const status = inTwo(statusOf(boxes, NOW), ["heatpipe-xhdwtr"]);
+      const lines = draw(boxes, { size, status }).s.lines();
+      const of = (name: string) => lines.find((l) => l.includes(`${name} `));
+      if (size[0] >= 90 || of("xhdwtr")?.includes("starting,")) {
+        expect(of("xhdwtr")).toMatch(/xhdwtr +rohit(kaushal7|\w*…)/);
+        expect(of("kvqmna")).toMatch(/kvqmna +work /);
+      }
+      expect(of("xhdwtr") ?? "starting").toContain("starting");
+    }
+  expect(draw(FLEETS.three).s.toString()).not.toContain("kvqmna  work");
+  // One that is only asked for: the account it will be in.
+  const none = inTwo(statusOf(FLEETS.none, NOW), []);
+  const waiting = [{ command: "go test", project: "ledger-0123abcd", account: "rohitkaushal7", machine: null, for: SECOND, why: "machine" as const }]; // biome-ignore format: a line
+  expect(draw([], { status: { ...none, waiting } }).s.toString()).toContain("a new machine  rohitkaushal7  starting");
 });
 
 test("a command hangs from the machine it is on", () => {
