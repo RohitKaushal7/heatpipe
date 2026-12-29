@@ -248,6 +248,8 @@ test("the rest of an account: who may use it, what it has made, its image, its w
   expect(there).toMatch(/› work {3}Oracle Cloud, ap-mumbai-1/);
   expect(there).toMatch(/Watcher +not needed {3}a machine there stops itself/);
   expect(there).toContain("100 GB disk");
+  expect(there).toContain('size = "c-8" under [accounts.work]');
+  expect(there).not.toContain("plain Ubuntu"); // (the kept disk fits every size there)
 });
 
 test("a machine whose cores are all busy a lot is said to be, though no bigger one is suggested", () => {
@@ -270,9 +272,17 @@ test("an account that can't be asked, or has left config.toml, says so in the li
   expect(colorOf(s, "a machine is left over")).toBe(C.bad);
   const watcher = { url: "https://x", ok: false, message: "403", askedAt: NOW };
   expect(draw({ account: { watcher } }).text).toContain("the watcher doesn't work: 403");
+  // What one could do about its settings doesn't concern an account that isn't written down.
   const gone = draw({ setup: { accounts: [] } }).text;
   expect(gone).toMatch(/› work/);
   expect(gone).toContain("It is no longer in config.toml.");
+  expect(gone).toMatch(/This month +\$20\.81/);
+  expect(gone).not.toMatch(/suggestion|idle_minutes|Idle time|Owners|Folders/);
+  const unread = draw({ setup: { accounts: null, mistake: "oh" } }).text;
+  expect(unread).toContain("config.toml can't be read, see This laptop.");
+  expect(unread).not.toMatch(/no longer in config|suggestion|idle_minutes|Owners|Folders|none yet/);
+  const nobody = draw({ setup: { accounts: null, mistake: "oh" }, status: { accounts: [] } }).text;
+  expect(nobody).toMatch(/Accounts +› This laptop\n +can't be read/);
 });
 
 test("a daemon that hasn't answered yet: what is written down, and nothing claimed of the rest", () => {
@@ -281,7 +291,12 @@ test("a daemon that hasn't answered yet: what is written down, and nothing claim
   expect(text).toMatch(/Machine size +c-16\n/);
   expect(text).toMatch(/Owners +acme/);
   expect(text).not.toMatch(/This month|Saved image|Watcher|Token|learning|needs you/);
-  expect(draw({ status: null, on: PROJECT }).text).not.toContain("needs you");
+  const project = draw({ status: null, on: PROJECT }).text;
+  expect(project).not.toContain("needs you");
+  expect(project).toMatch(/Prepared +in the saved image, 2 days old/); // (that is in the record)
+  const own = draw({ status: null, on: "account:desk", setup: { accounts: [DESK] } }).text;
+  expect(own).toMatch(/May use +12 CPUs, 32 GB/);
+  expect(own).not.toMatch(/Now|connected|up\n/);
 });
 
 test("a machine of one's own: whether it is there, what may be used of it, and who takes over", () => {
@@ -303,10 +318,17 @@ test("a machine of one's own: whether it is there, what may be used of it, and w
   expect(see({})).toMatch(/Now +not connected/);
   const { cpus: _, memory: __, ...open } = DESK;
   expect(see({ setup: { accounts: [open], projects }, status: { hands: [hand] } })).toMatch(/May use +16 CPUs, 32 GB/);
-  // The project says where it is prepared, and the order it goes by.
-  const project = draw({ on: PROJECT, setup: { accounts, projects, images: {} }, status: { hands: [hand] } }).text;
-  expect(project).toMatch(/Runs on +desk, then work/);
-  expect(project).toMatch(/Prepared +on desk\n/);
+  // The project says where it is prepared, of the first place it goes to, and the order it goes by.
+  const project = (o: Partial<Setup>, hands: Status["hands"]) =>
+    draw({ on: PROJECT, setup: { accounts, projects, ...o }, status: { hands } }).text;
+  expect(project({}, [hand])).toMatch(/Runs on +desk, then work/);
+  expect(project({}, [hand])).toMatch(/Prepared +on desk\n/);
+  expect(project({}, [])).toMatch(/Prepared +in the saved image/);
+  expect(project({ images: {} }, [])).toMatch(/Prepared +not known while desk isn't connected\n/);
+  const empty = { ...hand, use: { ...hand.use, holds: { bases: {}, setup: {} } } };
+  expect(project({ images: {} }, [empty])).toMatch(/Prepared +not in a saved image yet\n/);
+  const alone = [{ ...projects[0]!, accounts: ["desk"] }];
+  expect(project({ images: {}, projects: alone }, [empty])).toMatch(/Prepared +not yet\n/);
 });
 
 test("a project: how often each routed command ran where, and all that is written down of it", () => {
@@ -317,8 +339,8 @@ test("a project: how often each routed command ran where, and all that is writte
   expect(text).toMatch(/pnpm test +11 +58 s +3 +9 s\n/);
   expect(text).toMatch(/tsc +7 +3 min\n/);
   expect(text).toMatch(/node --test +2 +–\n/); // (none went well)
-  expect(text).toMatch(/pnpm lint +not yet\n/);
-  expect(text).toMatch(/ffmpeg +not yet\n/);
+  expect(text).toMatch(/pnpm lint +none\n/);
+  expect(text).toMatch(/ffmpeg +none\n/);
   // Each number ends beneath its heading.
   const [head, row] = [s.find("on a machine")!, s.find("58 s")!];
   expect(row.x + 4).toBe(head.x + "on a machine".length);
@@ -358,9 +380,40 @@ test("a project with next to nothing in its file, one with a mistake, and one th
   );
   expect(colorOf(failed.s, "It failed: pnpm: not found")).toBe(C.bad);
   expect(failed.text).toMatch(/From branch +develop/);
-  expect(see({ project: { ...PLAIN, base } }).text).toMatch(/Prepared +not yet, the next run does it/);
+  expect(see({ project: { ...PLAIN, base } }).text).toMatch(/Prepared +not in a saved image yet/);
   const folder = see({ place: { root: `${process.env.HOME}/films`, origin: null } }).text;
   expect(folder).toMatch(/Folder +~\/films/);
+});
+
+test("runs on the laptop alone, no account at all, and values that somebody wrote where only names belong", () => {
+  const runs = caught("pnpm test", 9, 4000, { machine: "here" });
+  const here = draw({ on: PROJECT, past: { ...EMPTY, runs } }).text;
+  expect(here).toMatch(/In 30 days +none on a machine\n/);
+  expect(here).toMatch(/pnpm test +9 +4 s\n/);
+  expect(draw({ on: PROJECT, past: EMPTY }).text).toMatch(/In 30 days +no runs\n/);
+  // With no account it isn't a permission that is missing.
+  const none = draw({ on: PROJECT, status: { accounts: [] }, setup: { accounts: [], projects: [listed("shop", { accounts: [] })] } }); // biome-ignore format: a line
+  expect(none.text).toMatch(/Runs on +nothing yet {3}heatpipe init sets up an account/);
+  expect(none.text).not.toMatch(/needs you|heatpipe allow/);
+  // Where a permission can't be read either, that is said and nothing else.
+  const mistake = "allowed.json isn't in the format that heatpipe wrote.";
+  const odd = draw({ on: PROJECT, setup: { projects: [listed("shop", { accounts: [], mistake })] } }).text;
+  expect(odd).toContain(mistake);
+  expect(odd).not.toContain("No account allows it");
+  const project = {
+    ...{ ...SHOP, env: ["CI", "TOKEN=hunter2"] },
+    base: {
+      ...SHOP.base!,
+      install: "NPM_TOKEN=hunter2 pnpm i",
+      warm: "export A='hunter2 x' && B=\"hunter2\" pnpm test --reporter=dot",
+    },
+    route: { ...SHOP.route!, commands: ["KEY=hunter2 pnpm test"] },
+  };
+  const secret = draw({ on: PROJECT, setup: { projects: [listed("shop", { project })] } }).text;
+  expect(secret).not.toContain("hunter2");
+  expect(secret).toMatch(/Variables +CI, TOKEN\n/);
+  expect(secret).toMatch(/Installed with +NPM_TOKEN=… pnpm i\n/);
+  expect(secret).toMatch(/Warmed with +export A=… && B=… pnpm test --reporter=dot\n/);
 });
 
 test("which commands stay on the laptop, for each way it can be set", () => {
@@ -428,7 +481,7 @@ test("a config.toml that can't be read is said of the laptop, and its accounts g
   const { s, text } = draw({ on: LAPTOP, status, setup: { accounts: null, mistake } });
   expect(colorOf(s, 'accounts.work: "sizes"')).toBe(C.bad);
   expect(text).toMatch(/This laptop {2}needs you/);
-  expect(text).toMatch(/\n {4}work /);
+  expect(text).toMatch(/\n {4}work\n/);
   expect(text).not.toContain("none yet");
 });
 

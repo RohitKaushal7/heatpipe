@@ -150,7 +150,11 @@ function drawList(s: Sheet, g: Places, m: ConfigView, chosen: string, o: Options
   const names = wrap(m.others.map(clean).join(", "), wide, 3);
   type Entry = Item | { title: string } | { text: string } | null;
   const titled = (title: string, list: Item[], none: string): Entry[] => [{ title }, ...(list.length > 0 ? list : [{ text: none }]), null]; // biome-ignore format: a line
-  let all: Entry[] = [...titled("Accounts", accounts, "none yet"), ...titled("Projects", projects, "none yet"), laptop];
+  let all: Entry[] = [
+    ...titled("Accounts", accounts, m.setup.accounts ? "none yet" : "can't be read"),
+    ...titled("Projects", projects, "none yet"),
+    laptop,
+  ];
   const room = s.height - 3 - TOP;
   if (m.others.length > 0 && all.length + 2 + names.length <= room)
     all.push(null, { text: "Also ran" }, ...names.map((text) => ({ text })));
@@ -212,6 +216,10 @@ export function some(list: string[], width: number): string {
   return cut(all.join(", "), width);
 }
 
+/** A command without the values it gives to variables: one of them may be a secret. */
+export const withoutValues = (command: string): string =>
+  command.replace(/(^|[\s;&|(])([A-Za-z_]\w*)=(?:"[^"]*"|'[^']*'|[^\s;&|)"'])+/g, "$1$2=…");
+
 /** Writes what is said of the chosen one: labels, and beside them values. */
 type Pen = ReturnType<typeof penFor>;
 function penFor(s: Sheet, g: Places) {
@@ -271,7 +279,9 @@ const whereOf = ({ written }: AccountView): string =>
 function accountRows(s: Sheet, p: Pen, a: AccountView, now: number): Row[][] {
   const { written, heard } = a;
   const trouble: Row[] = a.trouble.map((text) => ({ rank: RANK.keep, lines: p.below(text, C.bad, 4) }));
-  if (!written && a.trouble.length === 0) trouble.push({ rank: RANK.keep, lines: p.below("It is no longer in config.toml.", C.soft) }); // biome-ignore format: a line
+  // (what it is allowed to do, and what would suit it better, is nothing one could go by then)
+  const lost = a.isGone ? "It is no longer in config.toml." : "config.toml can't be read, see This laptop.";
+  if (!written) trouble.push({ rank: RANK.keep, lines: p.below(lost, a.isGone ? C.soft : C.bad) });
   const allowed = [
     p.list(RANK.more, "Owners", written?.owners ?? []),
     p.list(RANK.rare, "Folders", (written?.folders ?? []).map(tilde)),
@@ -290,7 +300,7 @@ function accountRows(s: Sheet, p: Pen, a: AccountView, now: number): Row[][] {
       : p.row(RANK.keep, "Now", "not connected", { note: "the next command connects to it" });
     return [
       trouble,
-      [state, ...(parts ? [p.row(RANK.more, "May use", parts)] : [])],
+      [...(a.own === undefined ? [] : [state]), ...(parts ? [p.row(RANK.more, "May use", parts)] : [])],
       allowed,
       [
         ...(a.own?.up ? [p.list(RANK.some, "Prepared", a.holds)] : []),
@@ -341,7 +351,7 @@ function accountRows(s: Sheet, p: Pen, a: AccountView, now: number): Row[][] {
     }
     rest.push(p.row(RANK.rare, "Token", a.tokenFile ? `in ${tilde(a.tokenFile)}` : "in the keychain"));
   }
-  return [trouble, money, ...suitRows(s, p, a), allowed, rest];
+  return written ? [trouble, money, ...suitRows(s, p, a), allowed, rest] : [trouble, money, rest];
 }
 
 /** What is set, what would suit better, and how sure that is: the idle time, then the size and the longest run. */
@@ -376,7 +386,11 @@ function suitRows(s: Sheet, p: Pen, a: AccountView): Row[][] {
   const size = partOf(s, p, "Machine size", {
     ...{ value: m.size ?? "–", learned: m.sizes, name: (slug: string) => slug, isAtMost: true },
     range: (from, to) => `${from} to ${to} cost about the same`,
-    write: (value) => [...under(`size = "${value}"`), "The next start is from plain Ubuntu (3 minutes)"],
+    // (at Oracle all sizes have the same disk, so the next machine starts from the one that is kept)
+    write: (value) => [
+      ...under(`size = "${value}"`),
+      ...(cloud?.cloud === "oracle" ? [] : ["The next start is from plain Ubuntu (3 minutes)"]),
+    ],
     nothing: "nothing to compare it with yet",
   });
   const is = heard?.sizes?.find((x) => x.slug === m.size);
@@ -528,20 +542,17 @@ function projectRows(s: Sheet, p: Pen, x: ProjectView, m: ConfigView, now: numbe
   const trouble: Row[] = x.mistake ? [{ rank: RANK.keep, lines: p.below(x.mistake, C.bad, 5) }] : [];
   const where: Row[] = [];
   if (place) where.push(place.origin ? p.row(RANK.more, "Repo", place.origin) : p.row(RANK.more, "Folder", tilde(place.root))); // biome-ignore format: a line
-  // (with a config.toml that can't be read nobody knows)
-  if (m.setup.accounts !== null && place)
-    where.push(
-      x.accounts.length > 0
-        ? p.row(RANK.keep, "Runs on", x.accounts.join(", then "))
-        : p.text(
-            RANK.keep,
-            "Runs on",
-            "No account allows it yet. To allow it, run heatpipe allow in its folder.",
-            C.bad,
-          ),
-    );
+  if (x.accounts.length > 0) where.push(p.row(RANK.keep, "Runs on", x.accounts.join(", then ")));
+  else if (m.setup.accounts?.length === 0)
+    where.push(p.row(RANK.keep, "Runs on", "nothing yet", { note: "heatpipe init sets up an account" }));
+  // (with a config.toml or a file of its own that can't be read, nobody knows)
+  else if (m.setup.accounts && !x.mistake) {
+    const text = "No account allows it yet. To allow it, run heatpipe allow in its folder.";
+    where.push(p.text(RANK.keep, "Runs on", text, C.bad));
+  }
   const failed = use?.failed ? `, ${use.failed} failed` : "";
-  where.push(p.row(RANK.keep, "In 30 days", use?.runs ? `${count(use.runs, "run")}${failed}` : "no runs"));
+  const runs = use?.runs ? `${count(use.runs, "run")}${failed}` : use?.here ? "none on a machine" : "no runs";
+  where.push(p.row(RANK.keep, "In 30 days", runs));
   if (!project) return [trouble, where];
 
   const { base, tools } = project;
@@ -550,15 +561,15 @@ function projectRows(s: Sheet, p: Pen, x: ProjectView, m: ConfigView, now: numbe
     const because = x.broken && `It failed: ${x.broken.trim().split("\n").at(-1)}`;
     const { preparedIn: at } = x;
     const text = !at
-      ? "not yet, the next run does it"
+      ? unprepared(x, m)
       : "machine" in at
         ? `on ${at.machine}`
         : `in the saved image, ${about(now - at.image)} old`;
     return [
       because ? p.text(RANK.keep, "Prepared", because, C.bad, 3) : p.row(RANK.keep, "Prepared", text),
       ...(project.branch === "main" ? [] : [p.row(RANK.some, "From branch", project.branch)]),
-      p.list(RANK.some, "Installed with", base.install ? [base.install] : []),
-      p.list(RANK.some + 1, "Warmed with", base.warm ? [base.warm] : []),
+      p.list(RANK.some, "Installed with", base.install ? [withoutValues(base.install)] : []),
+      p.list(RANK.some + 1, "Warmed with", base.warm ? [withoutValues(base.warm)] : []),
       p.list(RANK.rare + 2, "Packages", base.packages),
       p.list(RANK.rare + 1, "Kept folders", base.kept),
       p.list(RANK.rare, "Rebuilt after", base.deps),
@@ -575,9 +586,22 @@ function projectRows(s: Sheet, p: Pen, x: ProjectView, m: ConfigView, now: numbe
       p.list(RANK.some + 2, "From Ubuntu", tools?.apt ?? []),
       p.list(RANK.some + 3, "Script", x.script ? [x.script] : []),
       p.list(RANK.more + 1, "Not sent", project.exclude, "only what git ignores"),
-      p.list(RANK.more + 2, "Variables", project.env),
+      p.list(
+        RANK.more + 2,
+        "Variables",
+        project.env.map((name) => name.replace(/=.*/s, "")),
+      ),
     ],
   ];
+}
+
+/** Why nobody can say where its base is. */
+function unprepared(x: ProjectView, m: ConfigView): string {
+  const its = m.accounts.flatMap((a) => (a.written && x.accounts.includes(a.name) ? [{ a, written: a.written }] : []));
+  const away = its.find(({ a, written }) => !isCloud(written) && !a.own?.up);
+  if (away) return `not known while ${away.a.name} isn't connected`;
+  // (it may be on a machine that is up: that one is saved when it is idle)
+  return its.some(({ written }) => isCloud(written)) ? "not in a saved image yet" : "not yet";
 }
 
 /** Which commands go to a machine by themselves, how often each did or didn't, and how long it takes there and here. */
@@ -600,8 +624,8 @@ function routeRows(s: Sheet, p: Pen, x: ProjectView, m: ConfigView): Row[] {
   const rules = [...route.commands, ...route.renders].map((rule, i): Row => {
     const use = x.use?.rules.get(rule);
     const line: Line = (y) => {
-      s.text(cut(clean(rule), away - 5 - p.value), p.value, y, use ? C.ink : C.soft);
-      if (!use) return s.right("not yet", awayTook, y, C.dim);
+      s.text(cut(clean(withoutValues(rule)), away - 5 - p.value), p.value, y, use ? C.ink : C.soft);
+      if (!use) return s.right("none", awayTook, y, C.dim);
       side(use.away, away, awayTook, y);
       side(use.here, here, right, y);
     };

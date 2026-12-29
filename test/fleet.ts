@@ -294,7 +294,12 @@ export const listed = (name: string, o: Partial<Listed> = {}): Listed => ({
 export const setupOf = (now: number, o: Partial<Setup> = {}): Setup => ({
   ...{ file: `${HOME}/.config/heatpipe/config.toml`, accounts: [WORK], mistake: null, allowed: [], tokens: {} },
   projects: [listed("engine"), listed("shop", { project: SHOP, script: "shop.sh" })],
-  ...{ images: { work: ["shop-0123abcd"] }, routing: "on", keepsOutput: true, check: { at: now - 5 * MINUTE } },
+  ...{
+    images: { work: { madeAt: now - 2 * DAY, bases: ["shop-0123abcd"] } },
+    routing: "on",
+    keepsOutput: true,
+    check: { at: now - 5 * MINUTE },
+  },
   record: `${HOME}/.local/state/heatpipe`,
   ...o,
 });

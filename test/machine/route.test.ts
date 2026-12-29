@@ -88,7 +88,7 @@ test.concurrent("a short command runs here while a machine starts, and the next 
   took(s, 3);
   expect(await go(s, "bun heavy.ts 'exit 3'")).toEqual({ out: "here\n", err: "", code: 3 });
   expect(last(s)).toMatchObject({ machine: "here", because: "short", rule: "bun heavy.ts", code: 3 });
-  expect(s.l.db().projectPlaces().get(s.key)).toEqual({ root: s.dir, origin: "github.com/acme/app" }); // (for heatpipe status)
+  expect(s.l.db().projectPlaces().get(s.key)).toEqual([{ root: s.dir, origin: "github.com/acme/app" }]); // (for heatpipe status)
   expect(await isUp(s)).toBe(true);
   expect(await go(s, "bun heavy.ts 'echo x > out.txt'")).toEqual({ out: "there\n", err: "", code: 0 });
   await until(() => last(s).code !== null); // (the daemon notes it a moment after the command is back)

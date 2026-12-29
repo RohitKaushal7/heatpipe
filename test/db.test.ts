@@ -391,16 +391,26 @@ test("a record from before keeps its runs", async () => {
   expect(openDb(dir).lastRuns(3)).toMatchObject([{ id: "a", rule: null, code: 0 }]);
 });
 
-test("where a project was last run is kept, and written only when it is another folder", async () => {
+test("the folders a project was run in, the last one first, and each folder for one project only", async () => {
   const db = openDb(await tempDir());
+  const origin = "github.com/acme/shop";
   expect(db.projectPlaces()).toEqual(new Map());
-  db.ranIn("shop-0123abcd", { root: "/a/shop", origin: "github.com/acme/shop" });
-  db.ranIn("notes-4567cdef", { root: "/a/notes", origin: null });
-  db.ranIn("shop-0123abcd", { root: "/b/shop", origin: "github.com/acme/shop" });
-  expect(db.projectPlaces()).toEqual(
-    new Map([
-      ["notes-4567cdef", { root: "/a/notes", origin: null }],
-      ["shop-0123abcd", { root: "/b/shop", origin: "github.com/acme/shop" }],
-    ]),
-  );
+  db.ranIn("shop-0123abcd", { root: "/a/shop", origin }, 1);
+  db.ranIn("notes-4567cdef", { root: "/a/notes", origin: null }, 2);
+  db.ranIn("shop-0123abcd", { root: "/worktree/shop", origin }, 3);
+  const roots = (key: string) =>
+    db
+      .projectPlaces()
+      .get(key)
+      ?.map((p) => p.root);
+  expect(db.projectPlaces().get("notes-4567cdef")).toEqual([{ root: "/a/notes", origin: null }]);
+  expect(roots("shop-0123abcd")).toEqual(["/worktree/shop", "/a/shop"]);
+  db.ranIn("shop-0123abcd", { root: "/a/shop", origin }, 4);
+  expect(roots("shop-0123abcd")).toEqual(["/a/shop", "/worktree/shop"]);
+  // Its remote was added later, so it goes by another key now.
+  db.ranIn("notes-89abcdef", { root: "/a/notes", origin: "github.com/acme/notes" }, 5);
+  expect([roots("notes-4567cdef"), roots("notes-89abcdef")]).toEqual([undefined, ["/a/notes"]]);
+  // Worktrees come and go: the oldest are forgotten.
+  for (let i = 0; i < 30; i++) db.ranIn("shop-0123abcd", { root: `/w/${i}`, origin }, 10 + i);
+  expect(roots("shop-0123abcd")).toEqual(Array.from({ length: 10 }, (_, i) => `/w/${29 - i}`));
 });

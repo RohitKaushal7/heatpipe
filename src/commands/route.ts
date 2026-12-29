@@ -8,6 +8,7 @@ import {
   type Resolved,
   type RouteConfig,
   resolveProject,
+  upToCloud,
 } from "../laptop/config.ts";
 import { type Db, openDb } from "../laptop/db.ts";
 import { type Because, decide, type Verdict } from "../laptop/decide.ts";
@@ -207,12 +208,8 @@ const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
     ),
   );
 
-/** Where its commands can end up. What comes after a cloud never gets one: a cloud makes a machine if there is none. */
-function mayGoTo(p: Resolved): Account[] {
-  const all = [p.account, ...p.others];
-  const cloud = all.findIndex(isCloud);
-  return cloud === -1 ? all : all.slice(0, cloud + 1);
-}
+/** Where its commands can end up. */
+const mayGoTo = (p: Resolved): Account[] => upToCloud([p.account, ...p.others]);
 /** The account that has a machine up for this project. Nothing is started to find out. */
 async function whoIsReady(p: Resolved, db: Db): Promise<string | null> {
   const d = db.daemon();

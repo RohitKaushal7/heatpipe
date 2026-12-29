@@ -574,6 +574,13 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
   return { key, account: account!, others, project, origin: place.origin, root: place.root };
 }
 
+/** Where a command can end up, of the accounts its project may use. What comes after a cloud never gets one: a cloud makes a machine if
+ * there is none. */
+export function upToCloud(all: Account[]): Account[] {
+  const cloud = all.findIndex(isCloud);
+  return cloud === -1 ? all : all.slice(0, cloud + 1);
+}
+
 /** A project as it is written down, for someone who wants to see them all. */
 export type Listed = {
   name: string;
@@ -591,9 +598,9 @@ export type Listed = {
   /** Why it can't be used as it is written. */
   mistake: string | null;
 };
-/** All projects with a configuration: yours by name, then those that bring their own, of the places where any was run. What is wrong
- * with one of them is said of it alone. */
-export async function listProjects(configDir: string, known: Map<string, Place> = new Map()): Promise<Listed[]> {
+/** All projects with a configuration: yours by name, then those that bring their own. `known`: the folders each project was run in, the
+ * last one first. What is wrong with one of them is said of it alone. */
+export async function listProjects(configDir: string, known: Map<string, Place[]> = new Map()): Promise<Listed[]> {
   const accounts = await readAccounts(configDir).catch(() => []); // (what is wrong there isn't the projects' fault)
   const listed = async (file: string, carriedBy: Place | null): Promise<Listed> => {
     const its: Listed = {
@@ -610,7 +617,7 @@ export async function listProjects(configDir: string, known: Map<string, Place> 
       its.name = safeName(its.name);
       its.key = projectKey(its.name, its.place);
       its.accounts = await accountsFor(its.place, accounts, configDir).then(
-        (all) => all.map((a) => a.name),
+        (all) => upToCloud(all).map((a) => a.name),
         (e) => {
           if (!(e instanceof NoAccountError)) throw e;
           return [];
@@ -625,15 +632,27 @@ export async function listProjects(configDir: string, known: Map<string, Place> 
     return its;
   };
   const dir = path.join(configDir, "projects");
-  const names = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".toml")).toSorted();
+  // (as resolveProject goes through them: of two files for one repo it uses the last)
+  const names = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".toml"));
   const mine = await Promise.all(names.map((f) => listed(path.join(dir, f), null)));
-  const keys = new Set(mine.map((p) => p.key));
+  const whatFor = (p: Place | null) => p && (p.origin ?? p.root);
+  for (const [i, p] of mine.entries()) {
+    const used = p.place && mine.findLast((x) => whatFor(x.place) === whatFor(p.place));
+    if (used && used !== mine[i]) p.mistake = `nothing uses this file, because ${path.basename(used.file)} is for the same ${p.place?.origin ? "repo" : "folder"}`; // biome-ignore format: a line
+  }
+  const ours = new Set(mine.map((p) => whatFor(p.place)));
   const carried = await Promise.all(
-    [...known].flatMap(([key, place]) => (keys.has(key) ? [] : [path.join(place.root, "heatpipe.toml")].map(async (file) => ((await Bun.file(file).exists()) ? listed(file, place) : null)))), // biome-ignore format: one after the other
+    [...known.values()].map(async (places) => {
+      for (const place of places) {
+        const file = path.join(place.root, "heatpipe.toml");
+        // (your own file counts alone)
+        if (!ours.has(whatFor(place)) && (await Bun.file(file).exists())) return [await listed(file, place)];
+      }
+      return [];
+    }),
   );
-  // Two files for one repo: only one of them is used, so only one is shown.
-  const all = [...mine, ...carried.flatMap((p) => p ?? []).toSorted((a, b) => (a.name < b.name ? -1 : 1))];
-  return all.filter((p, i) => p.key === null || all.findLastIndex((x) => x.key === p.key) === i);
+  const byName = (a: Listed, b: Listed) => (a.name === b.name ? 0 : a.name < b.name ? -1 : 1);
+  return [...mine.toSorted(byName), ...carried.flat().toSorted(byName)];
 }
 
 /** Which of these accounts a folder sent along may go to as well, and what it must leave out by its own project's settings. Throws if

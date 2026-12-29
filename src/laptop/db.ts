@@ -138,7 +138,9 @@ export function openDb(stateRoot: string) {
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
   addColumn("broken", "at", "integer not null default 0");
 
-  db.run("create table if not exists places (project text primary key, root text not null, origin text)");
+  db.run(
+    "create table if not exists places (root text primary key, project text not null, origin text, at integer not null)",
+  );
   db.run("create table if not exists boxes (account text primary key, box text not null)");
 
   type Row = { entry: string };
@@ -412,21 +414,32 @@ export function openDb(stateRoot: string) {
     /** True the first time for this text, whichever process asks. */
     sayOnce: (what: string): boolean =>
       db.query("insert or ignore into said (what) values ($what)").run({ what }).changes > 0,
-    /** The folder a project was last run in: its own heatpipe.toml is there, if it has one. */
-    ranIn(project: string, { root, origin }: Place): void {
-      const is = "select 1 from places where project = $project and root = $root and origin is $origin";
-      if (db.query(is).get({ project, root, origin })) return; // (as nearly always, and a write takes a moment)
-      db.query("insert or replace into places (project, root, origin) values ($project, $root, $origin)").run({
-        ...{ project, root, origin },
-      });
+    /** The folders a project was run in, the last one first: its own heatpipe.toml is there, if it has one. More than one, because the
+     * last may have been a worktree that is gone by now. */
+    ranIn(project: string, { root, origin }: Place, at = Date.now()): void {
+      const last = db
+        .query<Place, { project: string }>(
+          "select root, origin from places where project = $project order by at desc limit 1",
+        )
+        .get({ project });
+      if (last?.root === root && last.origin === origin) return; // (as nearly always, and a write takes a moment)
+      const older = "select root from places where project = $project order by at desc limit -1 offset 10";
+      db.transaction(() => {
+        // (the same folder under another key: its remote or its name has changed)
+        db.query("delete from places where root = $root").run({ root });
+        db.query("insert into places (project, root, origin, at) values ($project, $root, $origin, $at)").run({
+          ...{ project, root, origin, at },
+        });
+        db.query(`delete from places where project = $project and root in (${older})`).run({ project });
+      }).immediate();
     },
-    projectPlaces: (): Map<string, Place> =>
-      new Map(
-        db
-          .query<Place & { project: string }, []>("select project, root, origin from places order by project")
-          .all()
-          .map(({ project, root, origin }) => [project, { root, origin }]),
-      ),
+    projectPlaces(): Map<string, Place[]> {
+      const rows = db
+        .query<Place & { project: string }, []>("select project, root, origin from places order by project, at desc")
+        .all();
+      const all = Map.groupBy(rows, (r) => r.project);
+      return new Map([...all].map(([key, list]) => [key, list.map(({ root, origin }) => ({ root, origin }))]));
+    },
     /** Bases that couldn't be built, and when. When main or the configuration changes it is another base. */
     broken: (): BrokenRow[] =>
       db

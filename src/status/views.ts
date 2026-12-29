@@ -377,7 +377,8 @@ export function suitsOf(s: Status | null, p: Past, waitingCosts: number, now: nu
 
 /** How often a rule's commands ran in one place, and how long one takes that goes well. */
 export type Side = { runs: number; typical: number | null };
-export type ProjectUse = { runs: number; failed: number; rules: Map<string, { away: Side; here: Side }> };
+/** `runs` are those on machines, `here` those on the laptop. */
+export type ProjectUse = { runs: number; failed: number; here: number; rules: Map<string, { away: Side; here: Side }> };
 /** What came of what is set, as the record has it. */
 export type Used = {
   /** By the projects' keys, over 30 days. The ones that ran most come first. */
@@ -402,7 +403,11 @@ export function usedOf(p: Past, now: number): Used {
     return [
       key,
       {
-        ...{ runs: away.length, failed: away.filter((r) => r.code !== null && r.code !== 0).length },
+        ...{
+          runs: away.length,
+          here: list.length - away.length,
+          failed: away.filter((r) => r.code !== null && r.code !== 0).length,
+        },
         rules: new Map(
           [...rules].map(([rule, its]) => {
             const [there, here] = [onMachines(its), its.filter((r) => r.machine === HERE)];
@@ -429,15 +434,17 @@ export function usedOf(p: Past, now: number): Used {
 export type AccountView = {
   id: string;
   name: string;
-  /** As config.toml has it. Null: it isn't in there any more, or that can't be read. */
+  /** As config.toml has it. */
   written: Account | null;
+  /** It isn't in config.toml any more. (If that can't be read nobody knows.) */
+  isGone: boolean;
   /** What the daemon says of a cloud account. Null: nothing yet, or that it can't be asked, and then `trouble` says why. */
   heard: Heard | null;
   trouble: string[];
   suits: Suits | null;
   hasSuggestion: boolean;
-  /** One's own machine, if there is a connection or was one. */
-  own: Status["hands"][number] | null;
+  /** One's own machine, if there is a connection or was one. Undefined: the daemon hasn't said yet. */
+  own: Status["hands"][number] | null | undefined;
   /** The projects that may use it, and what they go to when it is away. */
   projects: string[];
   next: string[];
@@ -452,7 +459,7 @@ export type AccountView = {
 export type ProjectView = Listed & {
   id: string;
   use: ProjectUse | null;
-  /** Where its base is: in the saved image, or on this machine. */
+  /** Where its base is, going by the accounts it may use: in a saved image, which was made then, or on one's own machine. */
   preparedIn: { image: number } | { machine: string } | null;
   /** Why its base couldn't be built. */
   broken: string | null;
@@ -480,15 +487,16 @@ export function configView(s: Status | null, setup: Setup, suiting: Suiting, use
     const its = written.find((a) => a.name === name) ?? null;
     const said = s?.accounts.find((a) => a.account === name);
     const heard = said && !("error" in said) ? said : null;
-    const own = its && !isCloud(its) ? s?.hands.find((h) => h.name === `host:${name}:${its.host}`) : null;
+    const isIts = (h: Status["hands"][number]) => its && !isCloud(its) && h.name === `host:${name}:${its.host}`;
+    const own = s ? (s.hands.find(isIts) ?? null) : undefined;
     const suits = suiting.of.get(name) ?? null;
     const projects = setup.projects.filter((p) => p.accounts.includes(name));
-    const holds = own ? Object.keys(own.use?.holds.bases ?? {}) : (setup.images[name] ?? []);
+    const holds = own ? Object.keys(own.use?.holds.bases ?? {}) : (setup.images[name]?.bases ?? []);
     const watcher = heard && watcherTrouble(heard);
     return {
-      ...{ id: `account:${name}`, name, written: its, heard, suits, own: own ?? null },
+      ...{ id: `account:${name}`, name, written: its, isGone: !its && setup.accounts !== null, heard, suits, own },
       trouble: said && "error" in said ? [said.error] : [...(heard?.needsYou ?? []), ...(watcher ? [watcher] : [])],
-      hasSuggestion: isBetter(suits?.idle) || isBetter(suits?.sizes),
+      hasSuggestion: its !== null && (isBetter(suits?.idle) || isBetter(suits?.sizes)),
       projects: projects.map((p) => p.name),
       next: [...new Set(projects.flatMap((p) => p.accounts.slice(p.accounts.indexOf(name) + 1, p.accounts.indexOf(name) + 2)))], // biome-ignore format: a line
       allowed: setup.allowed.filter((a) => a.account === name).map((a) => ("repo" in a ? a.repo : a.folder)),
@@ -499,14 +507,18 @@ export function configView(s: Status | null, setup: Setup, suiting: Suiting, use
   });
   const projects = setup.projects.map((p): ProjectView => {
     const broken = s?.broken.find((b) => b.project === p.key)?.error ?? null;
-    const machine = accounts.find((a) => a.own && p.accounts.includes(a.name) && a.own.use?.holds.bases[p.key ?? ""]);
-    const cloud = accounts.find((a) => p.accounts.includes(a.name) && setup.images[a.name]?.includes(p.key ?? ""));
-    const image = cloud?.heard?.image?.madeAt;
+    const key = p.key ?? "";
+    const its = p.accounts.flatMap((name) => accounts.find((a) => a.name === name) ?? []);
+    const preparedIn = its.flatMap((a): ProjectView["preparedIn"][] => {
+      const image = setup.images[a.name];
+      if (image?.bases.includes(key)) return [{ image: image.madeAt }];
+      return a.own?.use?.holds.bases[key] ? [{ machine: a.name }] : [];
+    })[0];
     return {
       ...p,
-      ...{ id: `project:${p.file}`, use: used.projects.get(p.key ?? "") ?? null, broken },
-      preparedIn: image !== undefined ? { image } : machine ? { machine: machine.name } : null,
-      needsYou: p.mistake !== null || broken !== null || (setup.accounts !== null && p.accounts.length === 0),
+      ...{ id: `project:${p.file}`, use: used.projects.get(key) ?? null, broken, preparedIn: preparedIn ?? null },
+      // (without any account it is heatpipe init that is missing, and not a permission)
+      needsYou: p.mistake !== null || broken !== null || (written.length > 0 && p.accounts.length === 0),
     };
   });
   const known = new Set(setup.projects.map((p) => p.key));

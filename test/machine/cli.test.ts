@@ -369,7 +369,7 @@ test("what a command printed can be read afterwards, and while it runs, by the l
   expect((await r.end()).code).toBe(0);
   expect((await kept())!.at(-1)).toBe("done");
   // And where its project is.
-  expect([...l.db().projectPlaces().values()].map((p) => p.root)).toContain(dir);
+  expect([...l.db().projectPlaces().values()].flat().map((p) => p.root)).toContain(dir);
   // Not when it isn't wanted, and then what was kept goes as well.
   const config = await Bun.file(path.join(l.configDir, "config.toml")).text();
   await write(l.configDir, { "config.toml": `keep_output = false\n${config}` });

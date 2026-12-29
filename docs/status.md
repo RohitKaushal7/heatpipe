@@ -66,17 +66,18 @@ wrong. In a narrow window these are a green and a red dot.
 - **An account** shows this month's cost and where it is heading, the idle time and machine size with the suggestions described below, how your longest
   run compares to the longest one that is allowed, who may use the account, this month's machines, the saved image and which projects are prepared in it,
   the watcher, and where the token is kept. Your own machine shows whether it is connected and what commands may use of it.
-- **A project** shows its repository or folder, the accounts it may go to in the order they are tried, and its runs in the last 30 days. Then each
+- **A project** shows its repository or folder, the accounts it goes to in the order they are tried, and its runs in the last 30 days. Then each
   command that is routed, with how often it ran on a machine and on the laptop, and the typical time of those that succeeded. Then what it is prepared
   with, its tools, which files aren't sent, and which variables are.
 - **This laptop** shows whether routing is on, why heavy commands stayed on the laptop, what a minute of waiting counts as, whether output is kept, when
   the check last ran, and where the configuration and the record are. A reason is only listed if it came up at least five times in one project and you can
   change it: with a line in the project's configuration, by using a shell that has read heatpipe's hook, or by changing the version of ffmpeg.
 
-The page never shows the value of a token or a variable, only where the token is and what the variables are called.
+The page never shows the value of a token, or of a variable that is passed on or that a command in these files sets. It only shows where the token is and
+what the variables are called.
 
 A project with a `heatpipe.toml` in its own repository appears once it has run with a version of heatpipe that notes the folder (from 29 December 2026).
-Projects that ran without a configuration are listed by name under "Also ran". If the window is too low for everything, the page leaves out the least
+Projects whose configuration heatpipe doesn't find, mostly because they have none, are listed by name under "Also ran". If the window is too low for everything, the page leaves out the least
 important lines and says how many.
 
 ### Suggestions
@@ -146,7 +147,7 @@ Everything is stored on your laptop, in heatpipe's state folder, which only you 
 
 - **Runs, machines and minutes** are kept forever. A run is one line, and so is each minute of a machine. A machine that is up for ten hours a day
   adds about 13 MB a year. The first 2,000 characters of each command are stored, including anything secret that was typed in them.
-- **The folder each project was last run in**, so that the page can find a `heatpipe.toml` there.
+- **The last ten folders each project was run in**, so that the page can find a `heatpipe.toml` there.
 - **The output of a run** is kept for a week: the last 200 lines, up to 256 KB. It can contain secrets, for example if a test prints them. To store no
   output and delete what is there, set `keep_output = false` at the top of `config.toml`. The output of `heatpipe shell` is never stored.
 
@@ -159,6 +160,6 @@ Measured with `bun bench/status.ts` on a laptop with an Intel Core Ultra 7, in a
 | Now, three busy machines | 75 ms               | 4.2%              | 76 MB  |
 | Now, nothing running     | 43 ms               | 1.5%              | 64 MB  |
 | Machines, History        | 30 to 45 ms         | 1.5%              | 75 MB  |
-| Config                   | 30 ms               | 0.7%              | 71 MB  |
+| Config                   | 34 ms               | 0.9%              | 70 MB  |
 
 Other heatpipe commands don't load any of this.

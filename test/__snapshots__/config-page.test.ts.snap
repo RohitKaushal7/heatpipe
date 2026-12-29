@@ -127,8 +127,8 @@ exports[`project at 97 by 29 1`] = `
     This laptop                              pnpm test                 11   58 s     3    9 s
                                              tsc                        7  3 min
     Also ran                                 node --test                2      –
-    ledger, reel                             pnpm lint                   not yet
-                                             ffmpeg                      not yet
+    ledger, reel                             pnpm lint                      none
+                                             ffmpeg                         none
                               Stays local    under 5 s, or 20 s with no machine up
 
                               Prepared       in the saved image, 2 days old
@@ -232,8 +232,8 @@ exports[`project at 123 by 38 1`] = `
     This laptop                              pnpm test                           11   58 s     3    9 s
                                              tsc                                  7  3 min
     Also ran                                 node --test                          2      –
-    ledger, reel                             pnpm lint                             not yet
-                                             ffmpeg                                not yet
+    ledger, reel                             pnpm lint                                none
+                                             ffmpeg                                   none
                               Stays local    under 5 s, or 20 s with no machine up
 
                               Prepared       in the saved image, 2 days old
@@ -367,8 +367,8 @@ exports[`project at 180 by 50 1`] = `
     This laptop                              pnpm test                           11   58 s     3    9 s
                                              tsc                                  7  3 min
     Also ran                                 node --test                          2      –
-    ledger, reel                             pnpm lint                             not yet
-                                             ffmpeg                                not yet
+    ledger, reel                             pnpm lint                                none
+                                             ffmpeg                                   none
                               Stays local    under 5 s, or 20 s with no machine up
 
                               Prepared       in the saved image, 2 days old

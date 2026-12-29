@@ -28,8 +28,8 @@ export type Setup = {
   projects: Listed[];
   /** The accounts whose token is in a file, and where, as there is no keychain. */
   tokens: Record<string, string>;
-  /** The bases in each account's saved image, by the projects' keys. */
-  images: Record<string, string[]>;
+  /** Each account's saved image, with the projects whose base is in it, by their keys. */
+  images: Record<string, { madeAt: number; bases: string[] }>;
   /** Null: it was never switched on. */
   routing: "on" | "off" | null;
   /** Whether the end of what a run prints is kept. */
@@ -70,7 +70,7 @@ export async function readSetup(o: { db: Db; configDir: string; stateRoot: strin
     tokens: of((name) => [path.join(stateRoot, "tokens", name)].find(existsSync)),
     images: of((name) => {
       const newest = ready.findLast((i) => i.account === name);
-      return newest && Object.keys(newest.holds.bases);
+      return newest && { madeAt: newest.madeAt, bases: Object.keys(newest.holds.bases) };
     }),
     routing: wasOn ? (isNowOff ? "off" : "on") : null,
     keepsOutput: keepOutput,

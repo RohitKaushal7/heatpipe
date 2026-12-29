@@ -39,7 +39,7 @@ test("what is written down and what the record has about it, without a token's v
     ...{ file: path.join(configDir, "config.toml"), mistake: null, routing: "on", keepsOutput: false },
     ...{
       record: stateRoot,
-      images: { work: ["shop-22222222"] },
+      images: { work: { madeAt: 2, bases: ["shop-22222222"] } },
       tokens: { work: path.join(stateRoot, "tokens/work") },
     },
     ...{ allowed: [{ account: "work", repo: "github.com/friend/tool" }] },

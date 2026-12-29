@@ -562,10 +562,10 @@ folders = ["${scratch}"]
     "projects/notes.txt": "not one",
   });
   const known = new Map([
-    ["tool-11111111", { root: carried, origin: "github.com/acme/tool" }],
-    ["asks-22222222", { root: asks, origin: "github.com/acme/asks" }],
-    ["gone-33333333", { root: "/no/such/folder", origin: "github.com/acme/gone" }],
-    ["plain-44444444", { root: await tempDir(), origin: "github.com/acme/plain" }],
+    ["tool-11111111", [{ root: carried, origin: "github.com/acme/tool" }]],
+    ["asks-22222222", [{ root: asks, origin: "github.com/acme/asks" }]],
+    ["gone-33333333", [{ root: "/no/such/folder", origin: "github.com/acme/gone" }]],
+    ["plain-44444444", [{ root: await tempDir(), origin: "github.com/acme/plain" }]],
   ]);
   const all = await listProjects(dir, known);
   const of = (name: string) => all.find((p) => p.name === name)!;
@@ -594,4 +594,37 @@ test("the list of projects survives a config.toml that can't be read, and none a
   const got = await listProjects(await tempDir({ ...files, "config.toml": "[accounts" }));
   expect(got).toMatchObject([{ name: "shop", accounts: [], mistake: null }]);
   expect(await listProjects(await tempDir())).toEqual([]);
+});
+
+test("a file that nothing uses isn't shown as if it were, and a worktree that is gone hides nothing", async () => {
+  const carried = await tempDir({ "heatpipe.toml": "" });
+  const place = (root: string, name: string) => ({ root, origin: `github.com/acme/${name}` });
+  const dir = await tempDir({
+    "config.toml": '[accounts.work]\nhost = "work"\nowners = ["acme"]\n',
+    "projects/backend.toml": 'repo = "github.com/acme/api"\n',
+    "projects/one.toml": 'repo = "github.com/acme/shop"\nname = "first"\n',
+    "projects/two.toml": 'repo = "https://github.com/Acme/Shop.git"\nname = "second"\n',
+  });
+  const known = new Map([
+    ["api-11111111", [place(carried, "api")]], // (your own file counts alone, whatever it is called)
+    ["tool-22222222", [place("/gone/worktree", "tool"), place(carried, "tool")]],
+  ]);
+  const all = await listProjects(dir, known);
+  expect(all.map((p) => p.name)).toEqual(["backend", "first", "second", "tool"]);
+  expect(all.at(-1)!.file).toBe(path.join(carried, "heatpipe.toml"));
+  // Of the two for the shop it says which one counts, and that is the one that runs go by.
+  const used = (await resolveProject(await repoOf("git@github.com:acme/shop.git"), dir)).project.name;
+  const [mine, other] = [all.find((p) => p.name === used)!, all.find((p) => p.name === (used === "first" ? "second" : "first"))!]; // biome-ignore format: a line
+  expect(mine.mistake).toBeNull();
+  expect(other.mistake).toBe(`nothing uses this file, because ${path.basename(mine.file)} is for the same repo`);
+});
+
+test("the accounts of a project end at the first cloud, which always has a machine", async () => {
+  const cloud = (name: string) =>
+    `[accounts.${name}]\ncloud = "digitalocean"\nregion = "r"\nsize = "s"\nowners = ["acme"]\n`;
+  const own = (name: string) => `[accounts.${name}]\nhost = "${name}"\nowners = ["acme"]\n`;
+  const see = async (...accounts: string[]) =>
+    (await listProjects(await tempDir({ "config.toml": accounts.join(""), "projects/a.toml": 'repo = "github.com/acme/a"\n' })))[0]!.accounts; // biome-ignore format: a line
+  expect(await see(own("desk"), own("attic"), cloud("work"), cloud("play"), own("late"))).toEqual(["desk", "attic", "work"]); // biome-ignore format: a line
+  expect(await see(own("desk"), own("attic"))).toEqual(["desk", "attic"]);
 });
