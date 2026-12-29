@@ -55,7 +55,7 @@ test.concurrent("from nothing to a first command that ran there", async () => {
   expect((await t.end()).code).toBe(0);
   const seen = t.seen();
   const order = [
-    "Cloud account",
+    "DigitalOcean account",
     "for team Acme",
     "Machine",
     "16 CPUs",
