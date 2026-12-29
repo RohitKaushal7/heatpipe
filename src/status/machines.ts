@@ -1,4 +1,5 @@
-import { C, heat } from "./colors.ts";
+import { GOING } from "../laptop/messages.ts";
+import { C, faded, heat } from "./colors.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { about, dayStarts, gist, median, projectName, took } from "./past.ts";
 import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
@@ -29,6 +30,25 @@ function columns(s: Sheet): Columns {
   const ends: Columns["ends"] = [right - 26, right - 16, right - 8, right];
   return { name: 19, size: isShort ? 28 : 37, line, wide: Math.max(0, ends[0] - 9 - line), isShort, ends };
 }
+/** The steps an axis of time may have, in minutes. */
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10_080];
+type Tick = { x: number; label: string };
+/** Where the time a machine was up is told by, from nought on, in steps that leave some room between the numbers. The first one says
+ * what they are: minutes or hours. */
+function ticksOf(c: Columns, longest: number): Tick[] {
+  const each = longest / c.wide; // (ms to a letter)
+  const step = STEPS.find((n) => (n * MINUTE) / each >= 6);
+  if (c.wide < 8 || !step) return [];
+  const [per, unit] = step < 60 ? [1, " min"] : [60, " h"];
+  const all: Tick[] = [];
+  for (let n = 0; n * MINUTE <= longest; n += step) {
+    const at = Math.round((n * MINUTE) / each);
+    const label = n === 0 ? `0${unit}` : `${n / per}`;
+    if (at + label.length > c.wide - 1) break;
+    all.push({ x: c.line + at, label });
+  }
+  return all.length < 2 ? [] : all;
+}
 /** The part of a list that is shown, with the chosen one in it and the one after that. */
 function part<T>(list: T[], chosen: number, room: number): [T, number][] {
   const from = Math.max(0, Math.min(chosen - room + Math.min(2, room), list.length - room));
@@ -36,7 +56,11 @@ function part<T>(list: T[], chosen: number, room: number): [T, number][] {
 }
 const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
 
-export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): Spot[] {
+/** Nobody noted when one from before heatpipe did was ready: it isn't starting for all that. */
+const isStarting = (m: MachineRow) => m.live && !m.own && m.readyAt === null && m.startingMs !== null;
+
+/** `isOld`: the daemon doesn't answer, so nothing here is known to be so now. */
+export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, isOld = false): Spot[] {
   const all = [...m.up, ...m.gone];
   drawLead(s, m, now);
   if (all.length === 0) {
@@ -57,20 +81,21 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): S
   const seen = [...up, ...gone].map(([x]) => x);
   const longest = Math.max(MINUTE, ...seen.filter((x) => !x.own).map((x) => (x.goneAt ?? now) - x.madeAt));
   const grown = ease((now - v.openedAt) / 700);
+  const ticks = ticksOf(c, longest);
   const row = (x: MachineRow, y: number, ground: string | null, day: string) => {
     if (ground) s.ground(EDGE, y, s.width - EDGE - EDGE + 1, 1, ground);
-    drawRow(s, c, x, y, { isOn: x === chosen, day, longest, grown, now });
+    drawRow(s, c, x, y, { isOn: x === chosen, day, longest, ticks, grown, now, isOld });
   };
   const places = new Map<string, number>();
   if (up.length > 0) {
-    drawTitle(s, c, up.length < m.up.length ? `Up, ${up.length} of ${m.up.length}` : "Up", TOP, true);
+    drawTitle(s, c, up.length < m.up.length ? `Up, ${up.length} of ${m.up.length}` : "Up", TOP, ticks);
     for (const [i, [x]] of up.entries()) {
       row(x, TOP + 1 + i, x === chosen ? C.chosen : null, "");
       places.set(x.name, TOP + 1 + i);
     }
   }
   if (gone.length > 0) {
-    drawTitle(s, c, "Gone", goneAt, up.length === 0);
+    drawTitle(s, c, "Gone", goneAt, up.length === 0 ? ticks : null);
     const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
     const today = dayOf(now);
     // (which of the two grounds a day has doesn't change while one goes down the list)
@@ -86,7 +111,7 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): S
 
   const hasChart = s.width >= 110;
   const half = hasChart ? EDGE + Math.floor((s.width - 2 * EDGE) * 0.49) : s.width - EDGE;
-  drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now);
+  drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now, isOld);
   if (hasChart) drawStarts(s, m.starts, { x: half + 7, y: bottom, foot: s.height - 3 });
   drawFoot(
     s,
@@ -137,34 +162,34 @@ function drawLead(s: Sheet, m: MachinesView, now: number): void {
   }
 }
 
-/** A section's name. The first one also names the columns, and what the colours of the lines mean. */
-function drawTitle(s: Sheet, c: Columns, title: string, y: number, isFirst: boolean): void {
+/** A section's name. The first one also names the columns and has the time axis, with what the colours of the lines mean above it. */
+function drawTitle(s: Sheet, c: Columns, title: string, y: number, ticks: Tick[] | null): void {
   s.text(title, EDGE, y, C.ink, { bold: true });
-  if (!isFirst) {
+  if (!ticks) {
     const from = EDGE + title.length + 2;
     s.text("─".repeat(s.width - EDGE - from), from, y, C.hairline);
     return;
   }
-  let x = c.line;
   const legend = [["▄", "starting", C.cold], ["▄", "running", heat(0.68)], ["▁", "idle", C.idle]] as const; // biome-ignore format: a table
+  let x = c.line + c.wide - legend.reduce((sum, [, name]) => sum + name.length + 4, -2);
   if (c.wide > 32)
     for (const [mark, name, color] of legend) {
-      s.text(mark, x, y, color);
-      s.text(name, x + 2, y, C.dim);
+      s.text(mark, x, y - 1, color);
+      s.text(name, x + 2, y - 1, C.dim);
       x += name.length + 4;
     }
+  for (const t of ticks) s.text(t.label, t.x, y, C.dim);
   for (const [i, name] of ["ready in", "up for", "runs", "cost"].entries()) s.right(name, c.ends[i]!, y, C.dim);
 }
 
-type RowOptions = { isOn: boolean; day: string; longest: number; grown: number; now: number };
+type RowOptions = { isOn: boolean; day: string; longest: number; ticks: Tick[]; grown: number; now: number; isOld: boolean }; // biome-ignore format: a line
 function drawRow(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions): void {
-  const { isOn, now } = o;
+  const { isOn, now, isOld } = o;
   const strong = isOn || m.live ? C.ink : C.soft;
   const dim = isOn ? C.soft : C.dim; // (dim is hard to read on the ground of what is chosen)
   if (isOn) s.text("›", 2, y, heat(0.72), { bold: true });
   if (m.live) {
-    const isStarting = !m.own && m.readyAt === null;
-    s.text("●", EDGE, y, isStarting ? C.cold : m.busy ? heat(0.7) : C.idle);
+    s.text("●", EDGE, y, isStarting(m) ? C.cold : m.busy && !m.leaving ? heat(isOld ? faded(0.7) : 0.7) : C.idle);
     if (!m.own && m.madeAt < new Date(now).setHours(0, 0, 0, 0)) s.text(weekday(m.madeAt), EDGE + 2, y, dim);
   } else s.text(o.day, EDGE, y, C.ink);
   if (!m.own) s.text(hhmm(m.madeAt), 12, y, dim);
@@ -178,7 +203,7 @@ function drawRow(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions):
   if (m.own) {
     s.right("free", cost, y, dim);
   } else {
-    if (m.live && m.readyAt === null) s.right("starting", ready, y, C.cold);
+    if (isStarting(m)) s.right("starting", ready, y, C.cold);
     else if (m.readyAt === null) s.right("–", ready, y, dim);
     else s.right(spell(m.startingMs!, true), ready, y, plain ? C.ink : C.cold, { bold: plain });
     s.right(spell((m.goneAt ?? now) - m.madeAt, true), up, y, strong);
@@ -196,6 +221,8 @@ function drawLife(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions)
   const begin = m.own ? end - o.longest : m.madeAt;
   const ready = m.startingMs === null ? begin : m.readyAt === null ? end : m.readyAt;
   const cells = Math.min(c.wide, Math.max(2, Math.round(((end - begin) / each) * o.grown)));
+  // (from nought there is something in every row)
+  for (const t of o.ticks) if (t.x >= c.line + cells && t.x > c.line) s.text("▏", t.x, y, C.hairline);
   const cpus = Math.max(1, m.cpus ?? 1, ...(m.cpus ? [] : m.minutes.map((x) => x.most)));
   let k = 0;
   for (let q = 0; q < cells; q++) {
@@ -221,10 +248,10 @@ function drawLife(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions)
   }
 }
 
-/** The question before it is deleted, with what that would end. Null for one that heatpipe doesn't delete: it is gone, or the
- * person's own. */
+/** The question before it is deleted, with what that would end. Null for one that heatpipe doesn't delete: it is gone or about to
+ * go, or the person's own. */
 function goes(m: MachineRow): string | null {
-  if (!m.live || m.own) return null;
+  if (!m.live || m.own || m.leaving) return null;
   const [first, ...more] = m.runs.filter((r) => r.endedAt === null).toReversed();
   if (!first) return `Delete ${m.name}?`;
   const others = more.length > 0 ? ` and ${more.length} more are` : " is";
@@ -233,7 +260,8 @@ function goes(m: MachineRow): string | null {
 
 /** What became of a machine, in words. */
 function fate(m: MachineRow): string {
-  if (m.live) return m.own ? "is your own" : m.readyAt === null ? "is starting" : "is up";
+  if (m.leaving) return m.leaving === GOING ? `is ${GOING}` : m.leaving;
+  if (m.live) return m.own ? "is your own" : isStarting(m) ? "is starting" : "is up";
   const words: Record<string, string> = {
     idle: "went when idle",
     "asked to": "was deleted by hand",
@@ -246,7 +274,13 @@ function fate(m: MachineRow): string {
   return words[m.why ?? ""] ?? `is gone: ${m.why ?? "nobody noted why"}`;
 }
 /** The chosen one: what became of it, the most memory it used, and what ran on it. */
-function drawDetails(s: Sheet, m: MachineRow, at: { y: number; foot: number; half: number }, now: number): void {
+function drawDetails(
+  s: Sheet,
+  m: MachineRow,
+  at: { y: number; foot: number; half: number },
+  now: number,
+  isOld: boolean,
+): void {
   const { y, foot, half } = at;
   const name = m.own ? m.short : m.name;
   s.text("›", 2, y, heat(0.72), { bold: true });
@@ -267,7 +301,7 @@ function drawDetails(s: Sheet, m: MachineRow, at: { y: number; foot: number; hal
     const failed = isOver && r.code !== null && r.code !== 0;
     s.text(hhmm(r.at), EDGE, row, C.dim);
     const [mark, color] = !isOver
-      ? ["●", heat(0.7)]
+      ? ["●", heat(isOld ? faded(0.7) : 0.7)]
       : failed
         ? ["✗", C.bad]
         : r.code === null

@@ -27,6 +27,22 @@ test("a last line without an end counts, and so does an empty one in between", a
   expect(await readOutput("abc123", { stateRoot })).toEqual(["one", "", "three"]);
 });
 
+test("nothing is too little to be kept: one letter, or a blank line at the beginning", async () => {
+  const stateRoot = await tempDir();
+  for (const [printed, lines] of [
+    ["5", ["5"]],
+    ["\n", [""]],
+    ["\nhello\n", ["", "hello"]],
+    ["\n\n", ["", ""]],
+    ["ab", ["ab"]],
+  ] as const) {
+    const kept = keepOutput("abc123", { stateRoot });
+    kept.push(bytes(printed));
+    await kept.end();
+    expect(await readOutput("abc123", { stateRoot })).toEqual([...lines]);
+  }
+});
+
 test("a letter that is cut between two pieces stays whole", async () => {
   const stateRoot = await tempDir();
   const kept = keepOutput("abc123", { stateRoot });

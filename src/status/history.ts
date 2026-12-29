@@ -145,11 +145,11 @@ function drawSum(pen: Pen, now: number): void {
   const isToday = day !== undefined && now - day < 86_400_000 && new Date(now).getDate() === new Date(day).getDate();
   const who = day === undefined ? "" : isToday ? "Today: " : `${dayName(day).replace(/ +/, " ")} ${month(day)}: `;
   s.text(who, x, 3, C.ink, { bold: true });
-  const { runs, work, starts, running, idle, starting } = h.sum;
+  const { runs, work, starts, running, idle, starting, image } = h.sum;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const parts = [
     ...[count(runs, "run"), `${hoursOf(work)} of work`, count(starts, "cold start")],
-    dollars(running + idle + starting),
+    dollars(running + idle + starting + image),
   ];
   if (day !== undefined && day < h.since!) parts.splice(0, 4, "nothing is recorded of that day");
   // In a small window the least telling goes first.
@@ -230,15 +230,18 @@ function drawHours(pen: Pen, y: number): void {
 function drawCost(pen: Pen, y: number): void {
   const { s, h, shape, grounds } = pen;
   s.text("Cost", EDGE, y, C.ink, { bold: true });
-  const kinds = ["running", "idle", "starting"] as const;
-  const tint = { running: heat(0.68), idle: C.idle, starting: C.cold };
-  const pale = { running: heat(faded(0.68)), idle: C.chosen, starting: C.hairline };
-  const total = (d: HistoryView["days"][number]) => d.running + d.idle + d.starting;
+  const kinds = ["running", "idle", "starting", "image"] as const;
+  const tint = { running: heat(0.68), idle: C.idle, starting: C.cold, image: C.dim };
+  const pale = { running: heat(faded(0.68)), idle: C.chosen, starting: C.hairline, image: C.hairline };
+  const total = (d: HistoryView["days"][number]) => d.running + d.idle + d.starting + d.image;
   const most = Math.max(...h.days.map(total));
   const isKnown = most > 0 && (pen.chosen < 0 || h.days[pen.chosen]!.at >= h.since!);
   if (most > 0) s.right(dollars(most), shape.x - 2, y, C.dim);
-  // From the top: as they lie on one another.
-  for (const [i, kind] of (shape.cost > 3 ? kinds.toReversed() : (["idle", "running"] as const)).entries()) {
+  // From the top: as they lie on one another. (in a small window without the thinnest)
+  for (const [i, kind] of kinds
+    .slice(0, shape.cost - 1)
+    .toReversed()
+    .entries()) {
     s.text("■", EDGE, y + 1 + i, tint[kind]);
     s.text(kind, EDGE + 2, y + 1 + i, C.soft);
     s.right(isKnown ? dollars(h.sum[kind]) : "–", EDGE + 17, y + 1 + i, C.ink);
@@ -254,7 +257,7 @@ function drawCost(pen: Pen, y: number): void {
       return (sum / most) * shape.cost * 8 * grown;
     });
     // (a day that cost next to nothing is seen all the same)
-    if (sum > 0) tops[2] = Math.max(1, tops[2]!);
+    if (sum > 0) tops[3] = Math.max(1, tops[3]!);
     for (let q = 0; q < shape.cost; q++) {
       const which = tops.findIndex((t) => t > q * 8 + 0.5);
       if (which < 0) break;

@@ -133,8 +133,8 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     }
   }
 
-  const say = (text: string) => {
-    view = { ...view, said: { text, at: Date.now() } };
+  const say = (text: string, goesOn?: true) => {
+    view = { ...view, said: { text, at: Date.now(), goesOn } };
     drawNow();
   };
   async function act(what: { stop: string } | { down: string; force: boolean }): Promise<void> {
@@ -143,7 +143,7 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
         const run = shown.status?.running.find((r) => r.id === what.stop);
         return say(run ? source.stop(run) : "It is over already.");
       }
-      say(`${what.down} is being deleted …`);
+      say(`${what.down} is being deleted …`, true);
       const got = await source.down(what.down, what.force);
       if (got.ok || !got.busy || what.force) return say(got.message);
       // It is asked once more, now with what that ends. But the answer may come late: a `y` is for the question that the person is

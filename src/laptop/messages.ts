@@ -5,6 +5,9 @@ import type { AccountStatus, Down } from "./keeper.ts";
 // What a command and the daemon say to each other, on this laptop. The command keeps its connection for as long as it lives: that
 // is how the daemon knows that the machine is needed, and that a command that was killed has a run to cancel.
 
+/** Why a machine is there that a delete was sent for, or is about to be. */
+export const GOING = "being deleted";
+
 /** The command that asks. */
 export type Who = { pid: number; start: string; version: string; speaks?: number };
 export type Need = {
@@ -17,6 +20,8 @@ export type Need = {
   dir: string;
   /** The project has a [base] in its configuration. If the machine lacks it, it is built first. */
   base: boolean;
+  /** It builds a base there itself, and sends no run. */
+  builds?: boolean;
   /** What it is to run, for who looks. */
   command?: string;
   /** For how many ms it waits until a machine is ready for the project. Without it, for as long as that takes. */

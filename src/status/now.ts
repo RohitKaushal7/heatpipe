@@ -1,5 +1,5 @@
 import { C, faded, heat } from "./colors.ts";
-import { drawFoot, EDGE } from "./frame.ts";
+import { askingAgain, drawFoot, EDGE, isLate, isSaid } from "./frame.ts";
 import { about, gist, hoursOf } from "./past.ts";
 import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
@@ -19,9 +19,8 @@ const STEP = 5 * SECOND;
 const [OUT, FORK, SPINE, LEFT] = [16, 21, 26, 28];
 /** The widest a machine's cores get. */
 const BLOCK = 24;
+/** The lines that the finished ones should have, or the output that is open. */
 const FINISHED = 5;
-/** A daemon that is asked every second and hasn't answered for this long, or one that is asked twice a minute. */
-const isLate = (n: NowView, now: number) => n.heardAt === 0 || now - n.heardAt > (n.live ? 5 * SECOND : 35 * SECOND);
 
 type Shape = { head: 1 | 3; gap: number };
 /** What can be given up for want of room, one after the other: the space between machines, then their graphs. */
@@ -43,8 +42,13 @@ function columns(s: Sheet, head: 1 | 3): Columns {
   return { ...{ end, right, hasRam }, isWide: end - x >= 14, x: end - x >= 14 ? x : end };
 }
 
-/** Which shape leaves room for the finished ones, and how many of its commands each machine can show. */
-function arrange(n: NowView, top: number, foot: number): { shape: Shape; groups: Group[]; left: number } {
+/** Which shape leaves room for the finished ones, and how many of its commands each machine can show. Where there isn't enough,
+ * the finished ones go before a machine does, and a machine before an output that is open. */
+function arrange(
+  n: NowView,
+  o: { top: number; foot: number; isOpen: boolean },
+): { shape: Shape; groups: Group[]; left: number } {
+  const { top, foot, isOpen } = o;
   const all = n.machines.map((machine) => ({
     machine,
     runs: n.runs.filter((r) => r.machine === machine.name && (r.state === "runs" || r.state === "waits")),
@@ -54,16 +58,20 @@ function arrange(n: NowView, top: number, foot: number): { shape: Shape; groups:
   // (a blank line, a title, and the finished ones)
   const good = SHAPES.find((shape) => top + heads(shape) + some + 2 + FINISHED <= foot);
   const shape = good ?? SHAPES.at(-1)!;
-  const room = foot - top - 2 - (good ? FINISHED : 1);
-  const machines = Math.min(all.length, heads(shape) <= room ? all.length : Math.max(1, room - 1));
+  /** What the first k machines take, each with a line for its commands, and the line that says how many more there are. */
+  const base = (k: number) => heads(shape, k) + (k < all.length ? 1 : 0);
+  const least = (k: number) => base(k) + all.slice(0, k).filter((g) => g.runs.length > 0).length;
+  const rooms = [foot - top - 2 - (good || isOpen ? FINISHED : 1), ...(isOpen ? [] : [foot - top])];
+  const room = rooms.find((lines) => least(all.length) <= lines) ?? rooms.at(-1)!;
+  let machines = all.length;
+  while (machines > 1 && least(machines) > room) machines--;
   const shown = all.slice(0, machines);
-  const lines = room - heads(shape, machines) - (machines < all.length ? 1 : 0);
-  let most = Math.max(0, ...shown.map((g) => g.runs.length));
+  let most = Math.max(1, ...shown.map((g) => g.runs.length));
   const taken = () => shown.reduce((sum, g) => sum + Math.min(most, g.runs.length), 0);
-  while (most > 0 && taken() > lines) most--;
+  while (most > 1 && base(machines) + taken() > room) most--;
   const groups = shown.map(({ machine, runs }): Group => {
     // (the last line says how many there are more)
-    const fits = runs.length <= most ? runs.length : Math.max(0, most - 1);
+    const fits = runs.length <= most ? runs.length : most - 1;
     return { machine, runs: runs.slice(0, fits), more: runs.length - fits };
   });
   return { shape, groups, left: all.length - machines };
@@ -97,9 +105,9 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
   const spots: Spot[] = [];
   const foot = s.height - 3;
   const top = drawLead(s, n, isOld, now);
-  const { shape, groups, left } = arrange(n, top, foot);
-  const c = columns(s, shape.head);
   const chosen = n.runs.find((r) => r.id === v.run) ?? null;
+  const { shape, groups, left } = arrange(n, { top, foot, isOpen: v.open && chosen !== null });
+  const c = columns(s, shape.head);
   const lit = chosen?.state === "runs" ? chosen : null;
   const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0 };
   pen.biggest = Math.max(1, ...groups.map((g) => g.machine.cpus));
@@ -162,7 +170,7 @@ function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
   s.text(lead, EDGE, 3, C.ink, { bold: true });
   const starting = n.machines.filter((m) => m.state === "starting").length;
   const more = starting > 0 ? (on > 0 ? `${starting} more starting` : `${count(starting, "machine")} starting`) : "";
-  const said = isOld ? `asking the daemon${n.heardAt > 0 ? " again" : ""}` : more;
+  const said = isOld ? askingAgain(n.heardAt) : more;
   const at = EDGE + lead.length + 3;
   if (n.isOff && !isOld) {
     const what = "routing is off";
@@ -508,12 +516,12 @@ function drawBelow(
   const { chosen, y, foot } = o;
   const isOpen = o.v.open && chosen !== null;
   const over = n.runs.filter((r) => r.state === "over" || r.state === "held");
-  if (!isOpen && over.length === 0) return;
+  const room = Math.max(0, foot - y - 1);
+  if (room === 0 || (!isOpen && over.length === 0)) return;
   const wide = s.width - 2 * EDGE;
   const title = isOpen ? cut(`Output of ${clean(chosen.command)}`, wide - 4) : "Finished";
   s.text(title, EDGE, y, C.ink, { bold: true });
   s.text("─".repeat(Math.max(0, wide - widthOf(title) - 2)), EDGE + widthOf(title) + 2, y, C.hairline);
-  const room = Math.max(0, foot - y - 1);
   if (!isOpen) {
     const machine = (r: RunNow) => n.machines.find((m) => m.name === r.machine) ?? null;
     for (const [i, r] of over.slice(0, room).entries()) drawRun(pen, r, machine(r), y + 1 + i, EDGE);
@@ -548,7 +556,7 @@ function drawEnd(s: Sheet, v: View, n: NowView, now: number): void {
   );
   const m = v.over && n.machines.find((x) => x.name === v.over!.machine);
   const load = m?.load?.cores[v.over!.core];
-  if (!m || load === undefined || v.asking || v.said) return;
+  if (!m || load === undefined || v.asking || isSaid(v, now)) return;
   const its = n.runs.find((r) => r.state === "runs" && r.machine === m.name && r.load?.on.includes(v.over!.core));
   const text = `core ${v.over!.core + 1} of ${m.short}  ${Math.round(load * 100)}%  `;
   const who = its ? cut(clean(gist(its.command)), 30) : "free";

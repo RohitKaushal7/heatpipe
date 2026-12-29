@@ -102,6 +102,8 @@ test.concurrent("a y is for the question that was there: a late answer about a m
   await t.until("Delete heatpipe-kvqmna?");
   t.type("y");
   await until("down heatpipe-kvqmna false");
+  // While that goes on it is said, with the keys beside it.
+  await t.until(/heatpipe-kvqmna is being deleted … .*q quit/);
   t.type("1");
   await t.until("Finished");
   t.type("j");

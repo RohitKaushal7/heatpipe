@@ -37,7 +37,7 @@ const machine = (madeAt: number, goneAt: number | null, o: Partial<PastMachine> 
   ...{ why: goneAt === null ? null : "idle", from: "image" as const, cpus: 16, memory: 32 * 2 ** 30 },
   ...o,
 });
-const past = (o: Partial<Past> = {}): Past => ({ machines: [], runs: [], minutes: [], routing: [], ...o });
+const past = (o: Partial<Past> = {}): Past => ({ machines: [], runs: [], minutes: [], routing: [], images: [], ...o });
 
 test("days begin at midnight by the laptop's own calendar", () => {
   const starts = dayStarts(NOW, 7);
@@ -199,6 +199,15 @@ test("it says which command got slower", () => {
   expect(sentences(past({ runs: odd }), NOW, 7, 10)[0]!.lead).toBe("pnpm test core got 36% slower");
 });
 
+test("a saved image costs a little each day, from when it was made until it is gone", () => {
+  const images = [
+    { madeAt: at("2027-01-10T12:00:00"), goneAt: at("2027-01-13T00:00:00"), bytes: 10e9 },
+    { madeAt: at("2027-01-13T00:00:00"), goneAt: null, bytes: 20e9 },
+  ];
+  const got = days([], [], NOW, 7, images).map((d) => d.image / ((10 * 0.06) / 30)); // (in days of the first one)
+  for (const [i, n] of [0, 0.5, 1, 1, 2, 2, (2 * (16 + 20 / 60)) / 24].entries()) expect(got[i]!).toBeCloseTo(n, 6);
+});
+
 /** A machine a day with these runs on it, each `[start, length]` in minutes from when it was ready. */
 function daily(n: number, pattern: [number, number][], o: { up: number } & Partial<PastMachine>): Past {
   const p = past();
@@ -228,6 +237,16 @@ test("it says what idle time costs, and what going sooner would save", () => {
   );
   // Under a dollar it isn't worth a word.
   expect(say(sentences(daily(7, pattern, { up: 29, price: 0.1 }), NOW, 7, 10)).join()).not.toContain("idle");
+});
+
+test("the bill has the saved images in it, and a smaller machine makes none of them cheaper", () => {
+  const p = daily(7, [[0, 5], [13, 3], [16, 2]], { up: 29, price: 1 }); // biome-ignore format: a line
+  const images = [{ madeAt: at("2026-12-01T00:00:00"), goneAt: null, bytes: 100e9 }];
+  const [paid, saved] = [(7 * 29) / 60, ((100 * 0.06) / 30) * (6 + (16 + 20 / 60) / 24)];
+  const share = Math.round((((7 * 18) / 60) * 100) / (paid + saved));
+  const idle = sentences({ ...p, images }, NOW, 7, 10).find((x) => x.lead.includes("idle"))!;
+  expect(idle.lead).toBe(`${share}% of the bill is idle time`);
+  expect(share).toBeLessThan(50);
 });
 
 test("it says when a smaller machine would do", () => {

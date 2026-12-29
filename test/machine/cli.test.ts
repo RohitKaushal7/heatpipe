@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import type { Status } from "../../src/laptop/messages.ts";
 import { readOutput } from "../../src/laptop/output.ts";
 import { sh, tempDir, write } from "../fixtures.ts";
 import { byHand, closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
@@ -48,7 +49,18 @@ test("paths in the output are the laptop's, unless --raw", async () => {
 
 test("base build, then runs start from it", async () => {
   const dir = await repo({ "a.txt": "a\n" });
-  const built = await heatpipe(dir, ["base", "build"]);
+  let isDone = false;
+  const building = heatpipe(dir, ["base", "build"]).finally(() => {
+    isDone = true;
+  });
+  // Whoever looks meanwhile sees what it is about: nothing is on its way anywhere.
+  const seen = new Set<string>();
+  while (!isDone) {
+    const status = JSON.parse((await heatpipe(dir, ["status", "--json"])).stdout) as Status;
+    for (const w of status.waiting ?? []) seen.add(`${w.command}, ${w.machine === null ? "no machine" : w.why}`);
+  }
+  expect([...seen].filter((x) => !x.endsWith("no machine"))).toEqual(["heatpipe base build, base"]);
+  const built = await building;
   expect([built.code, built.stdout]).toEqual([0, ""]);
   expect(built.stderr).toContain("base");
   const r = await heatpipe(dir, ["run", "--", "cat", "node_modules/i"]);

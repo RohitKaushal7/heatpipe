@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Status } from "../src/laptop/messages.ts";
+import { heat } from "../src/status/colors.ts";
 import { makeDrawer, makeWarm, type Shown } from "../src/status/draw.ts";
 import { firstView } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
 import { type Box, FLEETS, pastOf, statusOf } from "./fleet.ts";
-import { testSheet } from "./sheet.ts";
+import { SIZES, testSheet } from "./sheet.ts";
 
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const shown = (boxes: Box[], o: Partial<Shown> = {}): Shown => ({
@@ -65,6 +66,27 @@ test("each screen is drawn, with its name open in the frame", () => {
   const account = { ...x.status!.accounts[0]!, idleMinutes: 8 } as Status["accounts"][number];
   const hasty = { ...x, status: { ...x.status!, accounts: [account] } };
   expect(on("history", hasty).toString()).toContain("going after 4 min instead of 8");
+});
+
+test("every screen says when the daemon doesn't answer, and nothing on it looks like now until it does", () => {
+  for (const [w, h] of SIZES)
+    for (const screen of ["now", "machines", "history"] as const) {
+      const look = (o: Partial<Shown>) => {
+        const s = testSheet(w, h);
+        makeDrawer().draw(s, { ...firstView(NOW - 60_000), screen }, shown(FLEETS.three, o), NOW);
+        return s;
+      };
+      expect(look({ heardAt: NOW - 500 }).toString()).not.toMatch(/asking the daemon|no answer/);
+      const late = look({ heardAt: NOW - 60_000 });
+      expect(late.toString()).toMatch(/asking the daemon again|no answer/);
+      if (w >= 97) expect(late.toString()).toContain("asking the daemon again");
+      expect(look({ heardAt: 0, status: null }).toString()).toMatch(/asking the daemon(?! again)|no answer/);
+      if (screen !== "machines") continue;
+      const dots = (s: ReturnType<typeof look>) =>
+        s.lines().flatMap((l, y) => [...l].flatMap((ch, x) => (ch === "●" ? [s.at(x, y).fg] : [])));
+      expect(dots(look({}))).toContain(heat(0.7));
+      expect(dots(late)).not.toContain(heat(0.7));
+    }
 });
 
 test("the output that is shown is the chosen run's", () => {

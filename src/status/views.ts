@@ -1,5 +1,5 @@
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
-import type { Status } from "../laptop/messages.ts";
+import { GOING, type Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
 import { needsOf } from "./needs.ts";
 import {
@@ -122,7 +122,8 @@ export function nowView(
       const state = {
         ...{ starting: "starting", saving: "saving", maybe: "leaving" },
         up: silentFor ? "away" : m.why === "idle" ? "idle" : m.why === "building a base" ? "building" : "up",
-      }[m.state] as MachineNow["state"] | undefined;
+        [GOING]: "leaving",
+      }[m.why === GOING ? GOING : m.state] as MachineNow["state"] | undefined;
       machines.push({
         ...{ name, short: shortName(name), kind: size, own: false, state: state ?? "up", madeAt, about: about(name) },
         ...{ goesAt, cpus: cpus ?? load?.cores.length ?? 0, memory: memory ?? load?.ramOf ?? null },
@@ -133,10 +134,11 @@ export function nowView(
     }
   }
   if (!s)
-    for (const { name, size, madeAt, readyAt, goneAt, cpus, memory } of p.machines)
+    for (const { name, size, madeAt, readyAt, goneAt, from, cpus, memory } of p.machines)
       if (goneAt === null)
         machines.push({
-          ...{ name, short: shortName(name), kind: size, own: false, state: readyAt ? "up" : "starting", madeAt },
+          ...{ name, short: shortName(name), kind: size, own: false, madeAt },
+          state: readyAt || from === null ? "up" : "starting", // (from null: made before heatpipe noted either)
           ...{ about: about(name), goesAt: null, cpus: cpus ?? 0, memory, load: null },
         });
   for (const h of s?.hands ?? []) {
@@ -209,6 +211,8 @@ export type MachineRow = Life & {
   own: boolean;
   /** Something runs on it now. */
   busy: boolean;
+  /** It is about to go, or may not even be there: that, in the daemon's words. */
+  leaving: string | null;
   /** The oldest first. */
   minutes: MinuteRow[];
 };
@@ -228,9 +232,12 @@ export type MachinesView = {
 export function machinesView(s: Status | null, p: Past, now: number): MachinesView {
   const minutes = Map.groupBy(p.minutes, (m) => m.machine);
   const running = new Set((s?.running ?? p.runs.filter((r) => r.endedAt === null)).map((r) => r.machine));
+  const said = (s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : a.machines));
+  const going = new Map(said.filter((m) => m.state === "maybe" || m.why === GOING).map((m) => [m.name, m.why]));
   const all = lives(p, now).map((l): MachineRow => {
     const { name, goneAt } = l;
-    const more = { short: shortName(name), live: goneAt === null, own: false, busy: running.has(name) };
+    const [live, leaving] = [goneAt === null, goneAt === null ? (going.get(name) ?? null) : null];
+    const more = { short: shortName(name), live, own: false, busy: running.has(name), leaving };
     return { ...l, ...more, minutes: minutes.get(name) ?? [] };
   });
   const own = (s?.hands ?? []).map((h): MachineRow => {
@@ -242,7 +249,7 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
       ...{ madeAt: Math.min(now, its[0]?.at ?? now, runs[0]?.at ?? now), readyAt: null, goneAt: null, why: null },
       ...{ from: null, cpus, memory: h.use?.load?.ramOf ?? null, runs, minutes: its },
       ...{ idleMs: 0, runningMs: 0, startingMs: null },
-      ...{ short: shortName(h.name), live: true, own: true, busy: running.has(h.name) },
+      ...{ short: shortName(h.name), live: true, own: true, busy: running.has(h.name), leaving: null },
     };
   });
   const from = dayStarts(now, 30)[0]!;
@@ -273,7 +280,7 @@ export type HistoryView = {
   /** The heaviest first; runs, typical time and failures are the chosen day's. */
   commands: Command[];
   /** Of the chosen day, or of all of them. `work` in core-ms, the rest in dollars. */
-  sum: { runs: number; work: number; starts: number; running: number; idle: number; starting: number };
+  sum: Omit<Day, "at">;
   sentences: Sentence[];
 };
 export function historyView(
@@ -285,7 +292,7 @@ export function historyView(
   const { range } = v;
   const edges = dayStarts(now, range);
   const from = edges[0]!;
-  const all = days(lives(p, now), p.runs, now, range);
+  const all = days(lives(p, now), p.runs, now, range, p.images);
   const chosen = all.findIndex((d) => d.at === v.day);
   const some = chosen < 0 ? all : [all[chosen]!];
   const add = (pick: (d: Day) => number) => some.reduce((sum, d) => sum + pick(d), 0);
@@ -308,6 +315,7 @@ export function historyView(
     sum: {
       ...{ runs: add((d) => d.runs), work: add((d) => d.work) * 1000, starts: add((d) => d.starts) },
       ...{ running: add((d) => d.running), idle: add((d) => d.idle), starting: add((d) => d.starting) },
+      image: add((d) => d.image),
     },
     sentences: sentences(p, now, range, idleMinutes),
   };

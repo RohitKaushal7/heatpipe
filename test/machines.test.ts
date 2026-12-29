@@ -11,7 +11,7 @@ import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
 type Options = { size?: readonly [number, number]; view?: Partial<View>; status?: Partial<Status>; past?: Past };
 /** A record that takes a while to make up is made up once. */
 const pasts = new Map<Box[], Past>();
@@ -91,6 +91,64 @@ test("a machine's life: blue until it was ready, then as busy as it was, then a 
   const before = draw([], { past: { ...EMPTY, machines: [{ ...m, readyAt: null, from: null }], runs } }).s;
   expect(before.lines()[y]!.slice(43)).toMatch(/^▁+▅+▁+ /);
   expect(before.lines()[y]).toContain(" – ");
+});
+
+/** The names of the columns. */
+const HEADS = /ready in +up for/;
+test("the lives have a time axis, from nought to the longest one there is, in steps there is room for", () => {
+  const upFor = (minutes: number, i: number) => {
+    const madeAt = NOW - (i + 1) * DAY;
+    return gone({
+      name: `heatpipe-upfor${i}`,
+      madeAt,
+      readyAt: madeAt + 30 * SECOND,
+      goneAt: madeAt + minutes * MINUTE,
+    });
+  };
+  for (const [width, all, axis] of [
+    [200, [58, 5, 25, 1], "0 min 5 10 15 20 25 30 35 40 45 50 55"],
+    [123, [58, 10, 20, 1], "0 min 10 20 30 40 50"],
+    [97, [58, 15, 30, 1], "0 min 15 30 45"],
+    [123, [4, 1, 2], "0 min 1 2 3"],
+    [123, [24, 5, 10], "0 min 5 10 15 20"],
+    [123, [110, 30, 60], "0 min 30 60 90"],
+    [123, [9 * 60, 120, 240], "0 h 2 4 6 8"],
+    [123, [40 * 60, 6 * 60, 12 * 60], "0 h 6 12 18 24 30 36"],
+  ] as const) {
+    const { s } = draw([], { size: [width, 38], past: { ...EMPTY, machines: all.map(upFor).toReversed() } });
+    const top = s.lines()[rowOf(s, HEADS)]!;
+    expect(top).toMatch(/ {3}ready in/);
+    const [from, to] = [top.indexOf("0"), top.indexOf("ready in")];
+    expect(top.slice(from, to).trim().replace(/ +/g, " ")).toBe(axis);
+    // A machine that was up for as long as a number says ends right there, where a thin line goes down through the rows.
+    const isHours = axis.startsWith("0 h");
+    for (const [i, minutes] of all.entries()) {
+      const label = isHours ? minutes / 60 : minutes;
+      if (i === 0 || !axis.split(" ").includes(`${label}`)) continue;
+      const x = from + top.slice(from, to).search(new RegExp(`(?<= )${label}(?!\\d)`));
+      const line = s.lines()[rowOf(s, new RegExp(`(heatpipe-)?upfor${i} `))]!;
+      expect(line[x]).toBe("▏");
+      expect(line[x - 1]).not.toBe(" ");
+    }
+  }
+});
+
+test("the axis goes by what can be seen, and what the colours mean stands above it", () => {
+  const one = (i: number, minutes: number) => {
+    const madeAt = NOW - (80 - i) * HOUR;
+    return gone({
+      name: `heatpipe-number${i}`,
+      madeAt,
+      readyAt: madeAt + 44 * SECOND,
+      goneAt: madeAt + minutes * MINUTE,
+    });
+  };
+  const machines = Array.from({ length: 60 }, (_, i) => one(i, i === 0 ? 600 : 12));
+  const at = (name: string) => draw([], { past: { ...EMPTY, machines }, view: { machine: name } }).s;
+  expect(at("heatpipe-number59").toString()).toMatch(/0 min +2 +4 +6 +8 +10 /);
+  expect(at("heatpipe-number0").toString()).toMatch(/0 h +2 +4 +6 +8 /);
+  const s = at("heatpipe-number59");
+  expect(rowOf(s, "▄ starting  ▄ running  ▁ idle")).toBe(rowOf(s, HEADS) - 1);
 });
 
 test("the details: what became of it, the most memory it used, and what ran on it, the newest first", () => {
@@ -213,7 +271,46 @@ test("a machine that is up since yesterday, one that never came up, and one that
 test("a machine that is starting is blue from end to end", () => {
   const { s } = draw(FLEETS.three);
   const y = rowOf(s, "xhdwtr");
-  expect(s.lines()[y]!.slice(43).trimEnd()).toMatch(/^▄+ +starting/);
+  expect(s.lines()[y]!.slice(43).trimEnd()).toMatch(/^▄+[ ▏]+starting/);
+});
+
+test("a machine whose start nobody noted isn't said to be starting, however long it is up", () => {
+  const old = gone({
+    name: "heatpipe-older",
+    madeAt: NOW - 5 * HOUR,
+    readyAt: null,
+    goneAt: null,
+    why: null,
+    from: null,
+  });
+  const past = { ...EMPTY, machines: [old] };
+  for (const size of SIZES) {
+    const { s } = draw([], { size, past });
+    const row = s.lines()[rowOf(s, /older +/)]!;
+    expect(row).toContain(" – ");
+    expect(row).toContain("5h 0m");
+    expect(s.toString()).toContain("heatpipe-older is up");
+    expect(s.toString()).not.toMatch(/older.*starting/);
+  }
+  const { s } = draw([], { past: { ...EMPTY, machines: [{ ...old, from: "image" }] } });
+  expect(s.toString()).toContain("heatpipe-older is starting");
+});
+
+test("one that is being deleted says so, and isn't offered to be deleted again", () => {
+  for (const [state, why, words] of [
+    ["up", "being deleted", "heatpipe-kvqmna is being deleted"],
+    ["maybe", "being deleted", "heatpipe-kvqmna is being deleted"],
+    ["maybe", "may exist: the cloud never answered", "heatpipe-kvqmna may exist: the cloud never answered"],
+  ]) {
+    const status = statusOf(FLEETS.one, NOW);
+    Object.assign((status.accounts[0]! as { machines: object[] }).machines[0]!, { state, why });
+    const { s, spots } = draw(FLEETS.one, { status, view: { machine: "heatpipe-kvqmna" } });
+    expect(s.toString()).toContain(words!);
+    expect(s.toString()).not.toContain("d delete it");
+    expect(spots.find((x) => "machine" in x.is && x.is.machine === "heatpipe-kvqmna")!.is).toEqual({
+      machine: "heatpipe-kvqmna",
+    });
+  }
 });
 
 test("a machine of heatpipe's that is up can be deleted, with what that ends in the question, and no other", () => {

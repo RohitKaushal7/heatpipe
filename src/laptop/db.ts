@@ -74,9 +74,12 @@ export type Past = {
   minutes: MinuteRow[];
   /** Each time heavy commands were switched to go to a machine by themselves, or not to, the oldest first, from the beginning. */
   routing: { at: number; isOn: boolean }[];
+  /** Saved images, from when they were made: what they cost is part of the bill. */
+  images: PastImage[];
 };
+export type PastImage = { madeAt: number; goneAt: number | null; bytes: number };
 
-const IMAGE_PRICE = 0.06; // dollars per GB and month
+export const IMAGE_PRICE = 0.06; // dollars per GB and month
 const RETRY = 3_600_000;
 const LEAST = 60_000; // the cloud bills at least a minute
 
@@ -96,6 +99,10 @@ export function openDb(stateRoot: string) {
     name text primary key, account text not null, price real not null, made_at integer not null,
     entry text not null, gone_at integer, why text)`);
   db.run("create table if not exists images (name text primary key, account text not null, entry text not null)");
+  // What is gone of them, for what it cost.
+  db.run(
+    "create table if not exists goneImages (madeAt integer not null, goneAt integer not null, bytes integer not null)",
+  );
   db.run(`create table if not exists runs (
     id text primary key, machine text not null, project text not null, command text not null,
     pid integer not null, pidStart text not null, at integer not null, endedAt integer, code integer)`);
@@ -191,7 +198,14 @@ export function openDb(stateRoot: string) {
       });
     },
     changeImage: (name: string, c: Partial<ImageEntry>): void => change<ImageEntry>("images", name, c),
-    dropImage: (name: string): void => void db.query("delete from images where name = $name").run({ name }),
+    dropImage(name: string, goneAt = Date.now()): void {
+      const i = this.images().find((x) => x.name === name);
+      const add = "insert into goneImages (madeAt, goneAt, bytes) values ($madeAt, $goneAt, $bytes)";
+      db.transaction(() => {
+        const { changes } = db.query("delete from images where name = $name").run({ name });
+        if (changes > 0 && i?.state === "ready") db.query(add).run({ madeAt: i.madeAt, goneAt, bytes: i.bytes });
+      }).immediate();
+    },
 
     /** Files that heatpipe brought back and nobody has touched since: the next command's version may replace them. */
     /** A file that comes back is written all the same if this can't be noted: the next one then lies beside it. */
@@ -313,8 +327,15 @@ export function openDb(stateRoot: string) {
       const minutes = db
         .query<MinuteRow, { since: number }>("select * from minutes where at >= $since order by at, machine")
         .all({ since });
-      const routing = this.routing();
-      return { machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })), routing };
+      const gone = db
+        .query<PastImage, { since: number }>("select madeAt, goneAt, bytes from goneImages where goneAt > $since")
+        .all({ since });
+      const there = this.images().filter((i) => i.state === "ready");
+      const images = [...gone.map((i) => ({ ...i })), ...there.map(({ madeAt, bytes }) => ({ madeAt, goneAt: null, bytes }))]; // biome-ignore format: a line
+      return {
+        ...{ machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })) },
+        ...{ routing: this.routing(), images: images.toSorted((a, b) => a.madeAt - b.madeAt) },
+      };
     },
 
     /** An account's settings as they were when they were last used. Its machines are looked after by them when the configuration

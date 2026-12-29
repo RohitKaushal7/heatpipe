@@ -333,7 +333,8 @@ export async function runDaemon(): Promise<void> {
       if (waitsSince === null) return [];
       const { command = "", account, project } = need;
       // (when the base is there, the command is on its way, but not yet running)
-      one.waitsForBase = machine !== null && (one.waitsForBase || firstBases.has(`${machine} ${project.key}`));
+      const isBase = need.builds || firstBases.has(`${machine} ${project.key}`);
+      one.waitsForBase = machine !== null && (one.waitsForBase || isBase);
       const why = one.waitsForBase ? "base" : "machine";
       return [{ command, project: project.key, account, machine, for: performance.now() - waitsSince, why }];
     });

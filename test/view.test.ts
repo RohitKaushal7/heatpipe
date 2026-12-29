@@ -93,7 +93,7 @@ const frameOf = (
   [w, h]: readonly [number, number] = [80, 24],
 ) => {
   const s = testSheet(w, h);
-  return { s, spots: drawFrame(s, { ...firstView(NOW), ...v }, list, NOW) };
+  return { s, spots: drawFrame(s, { ...firstView(NOW), ...v }, list) };
 };
 
 test("the frame names the screens, the open one in bold, and what the month has cost", () => {
@@ -182,4 +182,8 @@ test("a question takes the place of the keys, and so does an answer, for a while
     "    q quit",
   ]);
   expect(foot({ said: { ...said, text: "x".repeat(200) } })).toHaveLength(76);
+  // What takes longer stays until it is done, and leaves room for the keys.
+  const goesOn = { ...said, goesOn: true as const };
+  expect(foot({ said: goesOn }, NOW + 50_000)).toBe("    heatpipe-abcdef is being deleted   q quit");
+  expect(foot({ said: { ...goesOn, text: "x".repeat(200) } })).toHaveLength(76);
 });

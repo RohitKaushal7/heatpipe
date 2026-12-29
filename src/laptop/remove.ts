@@ -127,7 +127,7 @@ export async function removeImage(name: string, d: Tools): Promise<"gone" | "mis
     const there = (await d.cloud.images()).find((i) => (e.id ? i.id === e.id : i.name === e.name));
     if (there && there.name !== e.name) return "mismatch";
     if (there) await d.cloud.removeImage(there.id);
-    d.db.dropImage(name);
+    d.db.dropImage(name, d.clock.now());
     return "gone";
   } catch (error) {
     if (error instanceof CloudUnreachable) return "unreachable";

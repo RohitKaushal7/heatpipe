@@ -1,6 +1,6 @@
 import type { Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
-import { drawFrame } from "./frame.ts";
+import { askingAgain, drawFrame, isLate } from "./frame.ts";
 import { drawHistory } from "./history.ts";
 import { drawMachines } from "./machines.ts";
 import { drawNow } from "./now.ts";
@@ -81,10 +81,12 @@ export function makeDrawer(): Drawer {
   return {
     draw(s, v, x, now) {
       const accounts = (x.status?.accounts ?? []).filter((a) => "spent" in a);
-      const spots = drawFrame(s, v, accounts, now);
+      const isOld = isLate({ heardAt: x.heardAt, live: x.status?.live === true }, now);
+      // (Now has a line of its own for that)
+      const spots = drawFrame(s, v, accounts, isOld && v.screen !== "now" ? askingAgain(x.heardAt) : null);
       const lines = x.output?.run === v.run ? (x.output?.lines ?? null) : null;
       if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x, v), now), lines, now));
-      if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now));
+      if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now, isOld));
       if (v.screen === "history") spots.push(...drawHistory(s, v, historyOf(x, v), now));
       return spots;
     },

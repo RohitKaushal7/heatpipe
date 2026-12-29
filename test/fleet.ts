@@ -249,5 +249,9 @@ export function pastOf(boxes: Box[], now: number, n = 30): Past {
       ...{ why: null, from: "image", cpus: b.cpus, memory: b.gb * GB },
     });
   }
-  return { machines, runs: [...runs, ...statusOf(boxes, now).running], minutes, routing: [] };
+  const images = [
+    { madeAt: now - 20 * DAY, goneAt: now - 2 * DAY, bytes: 9.8e9 },
+    { madeAt: now - 2 * DAY, goneAt: null, bytes: 10.3e9 },
+  ];
+  return { machines, runs: [...runs, ...statusOf(boxes, now).running], minutes, routing: [], images };
 }

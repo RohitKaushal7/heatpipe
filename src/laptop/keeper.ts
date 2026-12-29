@@ -4,6 +4,7 @@ import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
 import type { CloudAccount } from "./config.ts";
 import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
 import { type Fresh, makeMachine, type Tools } from "./make.ts";
+import { GOING } from "./messages.ts";
 import { type Look, lookAt, removeImage, removeMachine } from "./remove.ts";
 import { type MachineEntry, verdict } from "./rules.ts";
 
@@ -568,10 +569,18 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
 
     /** Because a person said so. */
     async down(o: { name?: string; force: boolean; stray?: boolean }): Promise<Down> {
-      const all = entries().filter((e) => e.state !== "maybe");
+      // (one that the cloud refused to delete is worth another try when a person says so)
+      const all = entries().filter((e) => e.state !== "maybe" || e.refused);
       const e = o.name ? all.find((x) => x.name === o.name) : all.at(-1);
       if (!e) {
         if (!o.name) return { ok: false, message: "There is no machine to delete." };
+        const going = entries().find((x) => x.name === o.name);
+        if (going?.id) return { ok: true, message: `${going.name} is being deleted` };
+        if (going)
+          return {
+            ok: true,
+            message: `${going.name} may exist: the cloud never answered when it was asked for. heatpipe deletes it if it turns up.`,
+          };
         const m = (await d.cloud.list(d.tag)).find((x) => x.name === o.name);
         if (!m) return { ok: false, message: `There is no machine ${o.name} of this laptop's.` };
         if (!o.stray)
@@ -648,10 +657,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         const use = r?.use ?? null;
         const { name, size, madeAt, state, readyAt, cpus, memory } = e;
         let why: string = state;
-        if (state === "maybe") why = e.id ? "being deleted" : "may exist: the cloud never answered";
+        if (state === "maybe") why = e.id ? GOING : "may exist: the cloud never answered";
         let goesAt: number | null = null;
         if (state === "up" && use) {
-          if (use.inUse || d.isWaitedFor(name)) why = "in use";
+          if (sentAway.has(name)) why = GOING;
+          else if (use.inUse || d.isWaitedFor(name)) why = "in use";
           else if (use.building) why = "building a base";
           else {
             why = "idle";

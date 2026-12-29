@@ -4,7 +4,7 @@ exports[`7 days at 80 by 24 1`] = `
 "
 
 
-    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.26
+    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.39
 
                          Wed  Thu  Fri  Sat  Sun  Mon  now
     Busy hours   08:00   ▀▀▀  ▀▀▀ ▔▔▔▔▔ ▀▀▀ ▔▔▔▔▔ ▀▀▀  ▀▀▀
@@ -12,9 +12,9 @@ exports[`7 days at 80 by 24 1`] = `
                  16:00  ▔▔▔▔▔ ▀▀▀ ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ▀▀▀
                  20:00   ▀▀▀ ▔▔▔▔▔ ▀▀▀  ▀▀▀ ▔▔▔▔▔ ▀▀▀ ▔▔▔▔▔
 
-    Cost         $1.76   ▅▅▅  ▄▄▄       ▃▃▃       ▇▇▇  ▁▁▁
+    Cost         $1.78   ▅▅▅  ▄▄▄       ▃▃▃       ▆▆▆  ▁▁▁
     ■ idle      $6.49    ███  ███  ▁▁▁  ███       ███  ███
-    ■ running   $1.41    ▅▅▅  ▃▃▃  ▁▁▁  ▂▂▂       ▅▅▅  ▃▃▃
+    ■ running   $1.41    ▅▅▅  ▃▃▃  ▁▁▁  ▂▂▂  ▁▁▁  ▅▅▅  ▃▃▃
     Commands                                                typical trend
     cargo build --rel…   ▄▄▄  ▃▃▃  ▄▄▄  ▃▃▃       ▄▄▄  ▃▃▃   1m 16s
     ffmpeg -preset sl…   ▄▄▄  ▃▃▃       ▅▅▅       ▄▄▄  ▂▂▂    2m 6s
@@ -31,7 +31,7 @@ exports[`30 days at 80 by 24 1`] = `
 "
 
 
-    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $26.95
+    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $27.34
 
                         14 Dec 21     28     4 Jan
     Busy hours   08:00  ▀▀▔▀▀▔▔▀▔▔▀▀▔▀▔▀▀▀▀▔▔▀▔▀▀▔▀▔▀▀
@@ -41,7 +41,7 @@ exports[`30 days at 80 by 24 1`] = `
 
     Cost         $1.92  ▆▇     ▂  ▅   ▂      ▄ ▄▂ ▁ ▅
     ■ idle     $21.46   ██  ▁ ▂█  █  ▁█▅ ▁▁  █ ██ █ ██
-    ■ running   $4.37   ▅▃▁▁▁▄▁▃▁▁▃▂▄▁▄▂▃▂▁ ▁▄ ▄▃▁▂ ▄▃
+    ■ running   $4.37   ▅▃▁▁▁▄▁▃▁▁▃▂▄▁▄▂▃▂▁▁▁▄▁▄▃▁▂▁▄▃
     Commands                                           typical trend
     cargo build --rel…  ▄▄▄▄▄▃ ▃▅▄▄▃ ▄▄▄ ▃▄ ▃▄ ▄▃▄▃ ▄▃  1m 17s
     ffmpeg -preset sl…  ▄▄▃ ▅  ▃ ▅▃▃ ▄▄▃ ▃  ▄▄ ▅▃ ▆ ▅▃  1m 55s   +9%
@@ -58,7 +58,7 @@ exports[`7 days at 97 by 29 1`] = `
 "
 
 
-    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.26
+    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.39
 
                          Wed  6 Thu  7 Fri  8 Sat  9 Sun 10 Mon 11 Today
     Busy hours   08:00   ▀▀▀▀▀  ▀▀▀▀▀ ▔▔▔▔▔▔▔ ▀▀▀▀▀ ▔▔▔▔▔▔▔ ▀▀▀▀▀  ▀▀▀▀▀
@@ -66,10 +66,10 @@ exports[`7 days at 97 by 29 1`] = `
                  16:00  ▔▔▔▔▔▔▔ ▀▀▀▀▀ ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ▀▀▀▀▀
                  20:00   ▀▀▀▀▀ ▔▔▔▔▔▔▔ ▀▀▀▀▀  ▀▀▀▀▀ ▔▔▔▔▔▔▔ ▀▀▀▀▀ ▔▔▔▔▔▔▔
 
-    Cost         $1.76   ▄▄▄▄▄  ▂▂▂▂▂         ▁▁▁▁▁         ▆▆▆▆▆
+    Cost         $1.78   ▄▄▄▄▄  ▂▂▂▂▂         ▁▁▁▁▁         ▆▆▆▆▆
     ■ starting  $0.36    █████  █████         █████         █████  ▇▇▇▇▇
     ■ idle      $6.49    █████  █████  ▃▃▃▃▃  █████         █████  █████
-    ■ running   $1.41    ▇▇▇▇▇  ▅▅▅▅▅  ▂▂▂▂▂  ▃▃▃▃▃         ▆▆▆▆▆  ▄▄▄▄▄
+    ■ running   $1.41    ▆▆▆▆▆  ▅▅▅▅▅  ▂▂▂▂▂  ▃▃▃▃▃  ▁▁▁▁▁  ▆▆▆▆▆  ▄▄▄▄▄
     Commands                                                              typical trend
     cargo build --rel…   ▄▄▄▄▄  ▃▃▃▃▃  ▄▄▄▄▄  ▃▃▃▃▃         ▄▄▄▄▄  ▃▃▃▃▃   1m 16s
     ffmpeg -preset sl…   ▄▄▄▄▄  ▃▃▃▃▃         ▅▅▅▅▅         ▄▄▄▄▄  ▂▂▂▂▂    2m 6s
@@ -78,7 +78,7 @@ exports[`7 days at 97 by 29 1`] = `
     pnpm test package…   ▅▅▅▅▅  ▄▄▄▄▄  ▄▄▄▄▄  ▃▃▃▃▃         ▃▃▃▃▃  ▄▄▄▄▄      14s
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 79% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more…
+    ● 77% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more…
     ● More than 8 cores were busy 19% of the time  a machine half the size would have cost $…
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min inst…
 
@@ -90,7 +90,7 @@ exports[`30 days at 97 by 29 1`] = `
 "
 
 
-    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $26.95
+    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $27.34
 
                         14 Dec 21     28     4 Jan
     Busy hours   08:00  ▀▀▔▀▀▔▔▀▔▔▀▀▔▀▔▀▀▀▀▔▔▀▔▀▀▔▀▔▀▀
@@ -99,10 +99,10 @@ exports[`30 days at 97 by 29 1`] = `
                  20:00  ▀▀▀▔▔▀▀▀▀▔▀▔▔▔▀▀▔▔▀▔▀▀▔▀▔▀▀▔▀▔
 
     Cost         $1.92  ▅▆        ▂          ▁ ▁    ▃
-    ■ starting  $1.12   ██     ▅  █   ▆      █ █▆ ▅ █▂
-    ■ idle     $21.46   ██    ▁█  █   █▆     █ ██ █ ██
-    ■ running   $4.37   ██▁▃▆ ██ ▁█▅ ▇██ ▆▇ ▂█ ██▅█ ██
-                        █▅▁▂▂▆▁▅▁▂▅▃▇▂▇▄▆▃▂ ▁▆ ▇▅▂▃ ▇▄
+    ■ image     $0.39   ██     ▅  █   ▆      █ █▆ ▅ █▂
+    ■ starting  $1.12   ██    ▁█  █   █▆  ▁  █ ██ █ ██
+    ■ idle     $21.46   ██▁▃▆ ██ ▁█▅ ▇██ ▆▇ ▂█ ██▅█ ██
+    ■ running   $4.37   █▅▁▂▂▆▁▅▁▂▅▃▇▂▇▄▆▃▂▁▁▆▁▇▅▂▃▁▇▄
     Commands                                           typical trend
     cargo build --rel…  ▄▄▄▄▄▃ ▃▅▄▄▃ ▄▄▄ ▃▄ ▃▄ ▄▃▄▃ ▄▃  1m 17s
     ffmpeg -preset sl…  ▄▄▃ ▅  ▃ ▅▃▃ ▄▄▃ ▃  ▄▄ ▅▃ ▆ ▅▃  1m 55s   +9%
@@ -111,7 +111,7 @@ exports[`30 days at 97 by 29 1`] = `
     tsc --noEmit        ▄▄▄▃▄▅▃▄ ▅▃▄▃▄▄▄▄▄▄ ▄▄ ▃▃▄▄ ▄▄     22s
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 80% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more…
+    ● 78% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more…
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 mi…
 
     ←→ one day   ↑↓ one command   r 7 days   tab next screen   q quit
@@ -122,7 +122,7 @@ exports[`7 days at 123 by 38 1`] = `
 "
 
 
-    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.26
+    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.39
 
                                Wed  6  Thu  7  Fri  8  Sat  9  Sun 10  Mon 11  Today
     Busy hours         08:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
@@ -134,15 +134,15 @@ exports[`7 days at 123 by 38 1`] = `
                        20:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ▀▀▀▀▀▀ ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                ▀▀▀▀▀▀          ▀▀▀▀▀▀  ▀▀▀▀▀▀          ▀▀▀▀▀▀
 
-    Cost               $1.76   ▂▂▂▂▂▂                                  ▄▄▄▄▄▄
-    ■ starting  $0.36          ██████  ▃▃▃▃▃▃          ▂▂▂▂▂▂          ██████
-    ■ idle      $6.49          ██████  ██████          ██████          ██████  ▃▃▃▃▃▃
+    Cost               $1.78   ▁▁▁▁▁▁                                  ▃▃▃▃▃▃
+    ■ image     $0.13          ▇▇▇▇▇▇  ▃▃▃▃▃▃          ▂▂▂▂▂▂          ██████
+    ■ starting  $0.36          ██████  ██████          ██████          ██████  ▃▃▃▃▃▃
+    ■ idle      $6.49          ██████  ██████          ██████          ██████  ██████
     ■ running   $1.41          ██████  ██████          ██████          ██████  ██████
-                               ██████  ██████          ██████          ██████  ██████
                                ██████  ██████  ▁▁▁▁▁▁  ██████          ██████  ██████
                                ██████  ██████  ██████  ██████          ██████  ██████
                                ▇▇▇▇▇▇  ▂▂▂▂▂▂  ██████  ██████          ▆▆▆▆▆▆  ▁▁▁▁▁▁
-                               ██████  ██████  ▄▄▄▄▄▄  ▆▆▆▆▆▆          ██████  ██████
+                               ██████  ██████  ▄▄▄▄▄▄  ▆▆▆▆▆▆  ▁▁▁▁▁▁  ██████  ██████
     Commands                                                                            runs  typical trend failed
     cargo build --release      ▄▄▄▄▄▄  ▃▃▃▃▃▃  ▄▄▄▄▄▄  ▃▃▃▃▃▃          ▄▄▄▄▄▄  ▃▃▃▃▃▃     40   1m 16s           0%
     ffmpeg -preset slow        ▄▄▄▄▄▄  ▃▃▃▃▃▃          ▅▅▅▅▅▅          ▄▄▄▄▄▄  ▂▂▂▂▂▂     15    2m 6s           0%
@@ -151,7 +151,7 @@ exports[`7 days at 123 by 38 1`] = `
     pnpm test packages/web     ▅▅▅▅▅▅  ▄▄▄▄▄▄  ▄▄▄▄▄▄  ▃▃▃▃▃▃          ▃▃▃▃▃▃  ▄▄▄▄▄▄     56      14s          11%
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 79% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more cold starts
+    ● 77% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more cold starts
     ● More than 8 cores were busy 19% of the time  a machine half the size would have cost $4.13 less, with those runs…
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
@@ -163,7 +163,7 @@ exports[`30 days at 123 by 38 1`] = `
 "
 
 
-    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $26.95
+    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $27.34
 
                               14 Dec        21            28            4 Jan         11
     Busy hours         08:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
@@ -175,15 +175,15 @@ exports[`30 days at 123 by 38 1`] = `
                        20:00  ▔▔▀▀▀▀▔▔▔▔▀▀▀▀▔▔▀▀▔▔▀▀▔▔▔▔▔▔▀▀▀▀▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▀▀▔▔▔▔▔▔
                               ▀▀▀▀▀▀    ▀▀▀▀▀▀▀▀  ▀▀      ▀▀▀▀    ▀▀  ▀▀▀▀  ▀▀  ▀▀▀▀  ▀▀
 
-    Cost               $1.92  ▂▂▅▅                                                    ▂▂
-    ■ starting  $1.12         ████                ▆▆      ▁▁            ▃▃  ▃▃▁▁      ▆▆
-    ■ idle     $21.46         ████          ▅▅    ██      ▆▆            ██  ██▆▆  ▄▄  ██▁▁
-    ■ running   $4.37         ████          ██    ██      ██▁▁          ██  ████  ██  ██▇▇
-                              ████          ██    ██      ██▇▇          ██  ████  ██  ████
-                              ████    ▁▁  ▅▅██    ██    ▄▄████  ▂▂▃▃    ██  ████  ██  ████
+    Cost               $1.92  ▂▂▅▅                ▁▁                                  ▂▂
+    ■ image     $0.39         ████                ▆▆      ▁▁            ▃▃  ▃▃▁▁      ▆▆
+    ■ starting  $1.12         ████          ▅▅    ██      ▆▆            ██  ██▆▆  ▄▄  ██▁▁
+    ■ idle     $21.46         ████          ██    ██      ██▁▁          ██  ████  ██  ██▇▇
+    ■ running   $4.37         ████          ██    ██      ██▇▇          ██  ████  ██  ████
+                              ████    ▁▁  ▅▅██    ██    ▄▄████  ▂▂▃▃    ██  ████▁▁██  ████
                               ████  ▃▃██  ████  ▁▁██▇▇  ██████  ████  ▃▃██  ████▇▇██  ████
                               ▆▆▂▂██████▃▃██▂▂▁▁██████▅▅██▅▅██▂▂████  ██▃▃  ▅▅▂▂████  ▅▅██
-                              ████▂▂▄▄▄▄▁▁▂▂██▂▂▄▄██▅▅▁▁▄▄██▆▆▁▁▅▅▃▃  ▂▂██  ████▄▄▆▆  ████
+                              ████▂▂▄▄▄▄▁▁▂▂██▂▂▄▄██▅▅▁▁▄▄██▆▆▁▁▅▅▃▃▁▁▂▂██▁▁████▄▄▆▆▁▁████
     Commands                                                                                runs  typical trend failed
     cargo build --release     ▄▄▄▄▄▄▄▄▄▄▃▃  ▃▃▅▅▄▄▄▄▃▃  ▄▄▄▄▄▄  ▃▃▄▄  ▃▃▄▄  ▄▄▃▃▄▄▃▃  ▄▄▃▃   114   1m 17s           4%
     ffmpeg -preset slow       ▄▄▄▄▃▃  ▅▅    ▃▃  ▅▅▃▃▃▃  ▄▄▄▄▃▃  ▃▃    ▄▄▄▄  ▅▅▃▃  ▆▆  ▅▅▃▃    51   1m 55s   +9%     0%
@@ -192,7 +192,7 @@ exports[`30 days at 123 by 38 1`] = `
     tsc --noEmit              ▄▄▄▄▄▄▃▃▄▄▅▅▃▃▄▄  ▅▅▃▃▄▄▃▃▄▄▄▄▄▄▄▄▄▄▄▄  ▄▄▄▄  ▃▃▃▃▄▄▄▄  ▄▄▄▄   267      22s          18%
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 80% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more cold starts
+    ● 78% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more cold starts
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 
@@ -204,7 +204,7 @@ exports[`7 days at 180 by 50 1`] = `
 "
 
 
-    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.26
+    7 days   30 days     336 runs, 16 h of work, 44 cold starts, $8.39
 
                                Wed  6           Thu  7           Fri  8           Sat  9           Sun 10           Mon 11           Today
     Busy hours         08:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
@@ -216,15 +216,15 @@ exports[`7 days at 180 by 50 1`] = `
                        20:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
                                ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-    Cost               $1.76   ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                                      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-    ■ starting  $0.36          ███████████████  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                   ███████████████
-    ■ idle      $6.49          ███████████████  ███████████████                   ███████████████                   ███████████████  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃
+    Cost               $1.78   ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                                                                      ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃
+    ■ image     $0.13          ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                   ███████████████
+    ■ starting  $0.36          ███████████████  ███████████████                   ███████████████                   ███████████████  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃
+    ■ idle      $6.49          ███████████████  ███████████████                   ███████████████                   ███████████████  ███████████████
     ■ running   $1.41          ███████████████  ███████████████                   ███████████████                   ███████████████  ███████████████
-                               ███████████████  ███████████████                   ███████████████                   ███████████████  ███████████████
                                ███████████████  ███████████████  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  ███████████████                   ███████████████  ███████████████
                                ███████████████  ███████████████  ███████████████  ███████████████                   ███████████████  ███████████████
                                ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂  ███████████████  ███████████████                   ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
-                               ███████████████  ███████████████  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆                   ███████████████  ███████████████
+                               ███████████████  ███████████████  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  ███████████████  ███████████████
     Commands                                                                                                                                           runs  typical trend failed
     cargo build --release      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃     40   1m 16s           0%
     ffmpeg -preset slow        ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅                   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂     15    2m 6s           0%
@@ -233,7 +233,7 @@ exports[`7 days at 180 by 50 1`] = `
     pnpm test packages/web     ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄     56      14s          11%
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 79% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more cold starts
+    ● 77% of the bill is idle time  going after 5 min instead of 10 saves $2.21, for 29 more cold starts
     ● More than 8 cores were busy 19% of the time  a machine half the size would have cost $4.13 less, with those runs slower
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
@@ -257,7 +257,7 @@ exports[`30 days at 180 by 50 1`] = `
 "
 
 
-    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $26.95
+    7 days   30 days     1078 runs, 50 h of work, 151 cold starts, $27.34
 
                               14 Dec               21                   28                   4 Jan                11
     Busy hours         08:00  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
@@ -269,15 +269,15 @@ exports[`30 days at 180 by 50 1`] = `
                        20:00  ▔▔▔▀▀▀▀▀▀▔▔▔▔▔▔▀▀▀▀▀▀▔▔▔▀▀▀▔▔▔▀▀▀▔▔▔▔▔▔▔▔▔▀▀▀▀▀▀▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▀▀▀▔▔▔▔▔▔▔▔▔
                               ▀▀▀▀▀▀▀▀▀      ▀▀▀▀▀▀▀▀▀▀▀▀   ▀▀▀         ▀▀▀▀▀▀      ▀▀▀   ▀▀▀▀▀▀   ▀▀▀   ▀▀▀▀▀▀   ▀▀▀
 
-    Cost               $1.92  ▂▂▂▅▅▅                                                                              ▂▂▂
-    ■ starting  $1.12         ██████                        ▆▆▆         ▁▁▁                  ▃▃▃   ▃▃▃▁▁▁         ▆▆▆
-    ■ idle     $21.46         ██████               ▅▅▅      ███         ▆▆▆                  ███   ███▆▆▆   ▄▄▄   ███▁▁▁
-    ■ running   $4.37         ██████               ███      ███         ███▁▁▁               ███   ██████   ███   ███▇▇▇
-                              ██████               ███      ███         ███▇▇▇               ███   ██████   ███   ██████
-                              ██████      ▁▁▁   ▅▅▅███      ███      ▄▄▄██████   ▂▂▂▃▃▃      ███   ██████   ███   ██████
+    Cost               $1.92  ▂▂▂▅▅▅                        ▁▁▁                                                   ▂▂▂
+    ■ image     $0.39         ██████                        ▆▆▆         ▁▁▁                  ▃▃▃   ▃▃▃▁▁▁         ▆▆▆
+    ■ starting  $1.12         ██████               ▅▅▅      ███         ▆▆▆                  ███   ███▆▆▆   ▄▄▄   ███▁▁▁
+    ■ idle     $21.46         ██████               ███      ███         ███▁▁▁               ███   ██████   ███   ███▇▇▇
+    ■ running   $4.37         ██████               ███      ███         ███▇▇▇               ███   ██████   ███   ██████
+                              ██████      ▁▁▁   ▅▅▅███      ███      ▄▄▄██████   ▂▂▂▃▃▃      ███   ██████▁▁▁███   ██████
                               ██████   ▃▃▃███   ██████   ▁▁▁███▇▇▇   █████████   ██████   ▃▃▃███   ██████▇▇▇███   ██████
                               ▆▆▆▂▂▂█████████▃▃▃███▂▂▂▁▁▁█████████▅▅▅███▅▅▅███▂▂▂██████   ███▃▃▃   ▅▅▅▂▂▂██████   ▅▅▅███
-                              ██████▂▂▂▄▄▄▄▄▄▁▁▁▂▂▂███▂▂▂▄▄▄███▅▅▅▁▁▁▄▄▄███▆▆▆▁▁▁▅▅▅▃▃▃   ▂▂▂███   ██████▄▄▄▆▆▆   ██████
+                              ██████▂▂▂▄▄▄▄▄▄▁▁▁▂▂▂███▂▂▂▄▄▄███▅▅▅▁▁▁▄▄▄███▆▆▆▁▁▁▅▅▅▃▃▃▁▁▁▂▂▂███▁▁▁██████▄▄▄▆▆▆▁▁▁██████
     Commands                                                                                                              runs  typical trend failed
     cargo build --release     ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▃▃▃   ▃▃▃▅▅▅▄▄▄▄▄▄▃▃▃   ▄▄▄▄▄▄▄▄▄   ▃▃▃▄▄▄   ▃▃▃▄▄▄   ▄▄▄▃▃▃▄▄▄▃▃▃   ▄▄▄▃▃▃   114   1m 17s           4%
     ffmpeg -preset slow       ▄▄▄▄▄▄▃▃▃   ▅▅▅      ▃▃▃   ▅▅▅▃▃▃▃▃▃   ▄▄▄▄▄▄▃▃▃   ▃▃▃      ▄▄▄▄▄▄   ▅▅▅▃▃▃   ▆▆▆   ▅▅▅▃▃▃    51   1m 55s   +9%     0%
@@ -286,7 +286,7 @@ exports[`30 days at 180 by 50 1`] = `
     tsc --noEmit              ▄▄▄▄▄▄▄▄▄▃▃▃▄▄▄▅▅▅▃▃▃▄▄▄   ▅▅▅▃▃▃▄▄▄▃▃▃▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄   ▃▃▃▃▃▃▄▄▄▄▄▄   ▄▄▄▄▄▄   267      22s          18%
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 80% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more cold starts
+    ● 78% of the bill is idle time  going after 5 min instead of 10 saves $7.53, for 84 more cold starts
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 

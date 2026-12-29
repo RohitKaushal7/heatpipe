@@ -17,6 +17,7 @@ export async function buildBase(args: string[]): Promise<number> {
     project: { key: p.key, name: p.project.name },
     dir: process.cwd(),
     base: false,
+    builds: true,
     maxMs: 0,
     command: "heatpipe base build",
     say: (line) => say(`heatpipe: ${line}`),

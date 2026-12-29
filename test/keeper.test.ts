@@ -515,6 +515,51 @@ test("down: refuses while something runs, and does it when forced", async () => 
   expect(await s.keeper.down({ force: true })).toMatchObject({ ok: false });
 });
 
+test("while a delete takes its time the status says so, and down says it too instead of speaking of a stray", async () => {
+  const s = await start();
+  const m = await s.need();
+  const why = async () => (await s.keeper.status()).machines.map((x) => x.why);
+  const planted = [...s.fake.machines.values()][0]!;
+  let during: Promise<string[]> | undefined;
+  s.fake.hooks.before = (call) => {
+    if (call.startsWith("DELETE")) during ??= why();
+    if (call.startsWith("GET")) s.fake.machines.set(`${planted.id}`, planted); // (still shown for a while)
+  };
+  expect(await s.keeper.down({ name: m.name, force: false })).toMatchObject({ ok: true });
+  expect(await during).toEqual(["being deleted"]);
+  expect(await why()).toEqual(["being deleted"]);
+  const deletes = s.deletes();
+  const again = await s.keeper.down({ name: m.name, force: false });
+  expect(again).toEqual({ ok: true, message: `${m.name} is being deleted` });
+  expect(s.deletes()).toBe(deletes);
+  // One that the cloud refused to delete is tried again when a person says so.
+  s.fake.hooks.before = undefined;
+  s.db.changeMachine(m.name, { refused: "not today" });
+  expect(await s.keeper.down({ name: m.name, force: true })).toMatchObject({ ok: true });
+  expect(s.names()).toEqual([]);
+});
+
+test("a delete that came to nothing: the machine is there as before", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.fake.next.refuse = { path: "", status: 401, message: "Unable to authenticate you", id: "Unauthorized" };
+  expect(await s.keeper.down({ name: m.name, force: true })).toMatchObject({ ok: false });
+  s.fake.next.refuse = undefined;
+  expect((await s.keeper.status()).machines.map((x) => x.why)).toEqual(["idle"]);
+});
+
+test("down for a machine that may exist, as the cloud never answered: it says that, and deletes nothing unseen", async () => {
+  const s = await start();
+  s.db.addMachine({
+    ...{ name: "heatpipe-maybee", account: "work", tag: TAG, id: null, address: null, hostKey: "", size: "c-16" },
+    ...{ price: 0.5, region: "blr1", madeAt: s.clock.now(), state: "maybe", heard: null, savingAt: null, image: null },
+    ...{ matchedAt: null, refused: null },
+  } as Parameters<typeof s.db.addMachine>[0]);
+  const got = await s.keeper.down({ name: "heatpipe-maybee", force: true });
+  expect(got).toMatchObject({ ok: true, message: expect.stringContaining("never answered") });
+  expect(s.deletes()).toBe(0);
+});
+
 test("leaving: a machine nobody uses gets its delete at once, one in use gets none", async () => {
   const s = await start();
   const m = await s.need();

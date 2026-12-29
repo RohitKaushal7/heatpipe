@@ -23,7 +23,8 @@ export type View = {
   asking: Asking | null;
   /** The core the mouse is on. */
   over: { x: number; y: number; machine: string; core: number } | null;
-  said: { text: string; at: number } | null;
+  /** What came of something, or with `goesOn` what is being done until there is an answer. */
+  said: { text: string; at: number; goesOn?: true } | null;
   /** When this screen was. */
   openedAt: number;
 };

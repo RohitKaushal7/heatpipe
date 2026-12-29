@@ -33,7 +33,7 @@ function makeEnd() {
       if (!held) return Buffer.alloc(0);
       const all = isFull ? Buffer.concat([held.subarray(at), held.subarray(0, at)]) : held.subarray(0, at);
       let from = all.length - 1; // (the end of the last line isn't the beginning of another)
-      for (let n = 0; n < LINES && from > 0; n++) from = all.lastIndexOf(NEWLINE, from - 1);
+      for (let n = 0; n < LINES && from >= 0; n++) from = from === 0 ? -1 : all.lastIndexOf(NEWLINE, from - 1);
       from++;
       if (from === 0 && isFull) while ((all[from]! & 0xc0) === 0x80) from++;
       return Buffer.from(all.subarray(from));

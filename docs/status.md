@@ -25,11 +25,12 @@ A command is named by what it is about: `bash -c export A=1; time pnpm test` is 
 typed, it is above its output, as far as the window is wide.
 
 What only a person can put right is at the top in red: a machine that can't be deleted, a token that no longer works, a base that can't
-be built. If the daemon hasn't answered for five seconds the page says so, and nothing on it looks like now any more.
+be built. If the daemon hasn't answered for five seconds every screen says so, and nothing looks like now any more.
 
 ## Machines
 
-What is up, then what is gone, by day. Each one's life is a line, all on one scale: starting, how busy its cores were, idle. Below, the
+What is up, then what is gone, by day. Each one's life is a line from when it was made, all on one scale: starting, how busy its cores were,
+idle. The axis goes to the longest one that is seen, in minutes or hours; of a machine of your own the line is the last part. Below, the
 chosen one's runs and what became of it, and how long 30 days of cold starts took, from the saved image and from plain Ubuntu.
 
 A `–` stands for what wasn't noted: heatpipe has kept ready times, cores and memory since 29 December 2026.
@@ -41,7 +42,9 @@ One column for each day, from its date down through its busy hours and its cost 
 - **Heaviest** is by processor time. Commands are the same if their text is, or if routing takes them for the same.
 - **typical** is the median of those that went well. **trend** compares the last three days with those before, with at least five runs on both
   sides.
-- **Cost** is what the machines' time came to. Saved images cost $0.06 for each GB and month more, which only the sum at the top right has.
+- **Cost** is what the machines' time came to, and the saved images: $0.06 for each GB a month, spread over its days. The sum at the top right
+  counts an image with its whole month from the first day on, so it is a little more. What images from before 29 December 2026 cost isn't
+  known once they are gone.
 - What ran on the laptop is in none of these numbers, and a `heatpipe shell` isn't among the commands.
 
 The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. "Going after 5 min instead of 10

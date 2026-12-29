@@ -11,7 +11,7 @@ import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
 const PAST = pastOf([], NOW);
 type Options = { size?: readonly [number, number]; view?: Partial<View>; past?: Past };
 function draw(o: Options = {}): { s: TestSheet; spots: Spot[]; v: View } {
@@ -133,6 +133,21 @@ test("a chosen command dims the others and filters the hours", () => {
   expect(blocks(s)).toBeGreaterThan(0);
 });
 
+test("the cost has the saved images in it, by themselves and in the sum", () => {
+  const sums = (images: Past["images"]) => {
+    const { s } = draw({ past: { ...PAST, images } });
+    const part = (name: string) => Number(new RegExp(`■ ${name} +\\$([\\d.]+)`).exec(s.toString())?.[1]);
+    const all = Number(/cold starts?, \$([\d.]+)/.exec(s.toString())![1]);
+    return { all, image: part("image"), parts: ["image", "starting", "idle", "running"].map(part) };
+  };
+  const without = sums([]);
+  const got = sums([{ madeAt: NOW - 30 * DAY, goneAt: null, bytes: 100e9 }]);
+  expect(without.image).toBe(0);
+  expect(got.image).toBeCloseTo((100 * 0.06 * (6 + (16 + 20 / 60) / 24)) / 30, 2);
+  expect(got.all).toBeCloseTo(without.all + got.image, 1);
+  expect(got.parts.reduce((a, b) => a + b, 0)).toBeCloseTo(got.all, 1);
+});
+
 test("the hours begin where work begins", () => {
   const at = (time: string) => {
     const start = new Date(`2027-01-11T${time}:00`).getTime();
@@ -144,7 +159,7 @@ test("the hours begin where work begins", () => {
 
 test("a record that begins in the middle: the days before are empty, and don't say nought dollars", () => {
   const since = dayStarts(NOW, 7)[4]!;
-  const past = { machines: PAST.machines.filter((m) => m.madeAt >= since), runs: PAST.runs.filter((r) => r.at >= since), minutes: [], routing: [] }; // biome-ignore format: a line
+  const past = { machines: PAST.machines.filter((m) => m.madeAt >= since), runs: PAST.runs.filter((r) => r.at >= since), minutes: [], routing: [], images: [] }; // biome-ignore format: a line
   const { s } = draw({ past, view: { day: dayStarts(NOW, 7)[1]! } });
   expect(s.lines()[3]).toContain("nothing is recorded");
   expect(s.toString()).not.toContain("$0.00");

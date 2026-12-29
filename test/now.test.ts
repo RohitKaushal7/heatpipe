@@ -12,7 +12,7 @@ import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
 /** A Tuesday afternoon. */
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
-const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [] };
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
 
 type Options = {
   size?: readonly [number, number];
@@ -297,6 +297,21 @@ test("before the daemon has said anything, the record says what is there", () =>
   expect(s.toString()).not.toMatch(/NaN|°/);
 });
 
+test("before the daemon has said anything, a machine whose start nobody noted is up, not starting", () => {
+  const past = structuredClone(pastOf(FLEETS.one, NOW));
+  Object.assign(past.machines.at(-1)!, { readyAt: null, from: null });
+  expect(nowView(null, past, 0, null).machines.map((m) => m.state)).toEqual(["up"]);
+  Object.assign(past.machines.at(-1)!, { from: "image" });
+  expect(nowView(null, past, 0, null).machines.map((m) => m.state)).toEqual(["starting"]);
+});
+
+test("a machine that a person has deleted says so until it is gone, also if it no longer answers", () => {
+  const status = statusOf(FLEETS.one, NOW);
+  const account = status.accounts[0]! as { machines: { why: string; silentFor?: number }[] };
+  Object.assign(account.machines[0]!, { why: "being deleted", silentFor: 30_000 });
+  expect(draw(FLEETS.one, { status }).s.toString()).toContain("being deleted");
+});
+
 test("a machine that doesn't answer, one that is saved and one that goes say so", () => {
   const says = (o: Partial<Box>) => draw([{ ...FLEETS.one[0]!, runs: [], ...o }]).s.toString();
   expect(says({ silentFor: 7000 })).toContain("doesn't answer");
@@ -319,6 +334,36 @@ test("every run can be chosen, in the order it is seen, and every core pointed a
   const { s, spots } = draw(FLEETS.one, { view: { over: { x: 0, y: 0, machine: "heatpipe-kvqmna", core: 4 } } });
   expect(s.toString()).toMatch(/core 5 of kvqmna {2}9\d% {2}cargo build --release/);
   expect(spots.filter((x) => "core" in x.is).length).toBe(16);
+  // What came of something is at the foot for a while, and the core under the mouse again after that.
+  const after = (ago: number) => {
+    const over = { x: 0, y: 0, machine: "heatpipe-kvqmna", core: 4 };
+    return draw(FLEETS.one, { view: { over, said: { text: "It is over already.", at: NOW - ago } } }).s.toString();
+  };
+  expect(after(1000)).not.toContain("core 5 of kvqmna");
+  expect(after(10_000)).toContain("core 5 of kvqmna");
+});
+
+test("whatever there is to show, nothing lies over the keys, and an output that is open can be read", () => {
+  for (const boxes of Object.values(FLEETS))
+    for (const [
+      cols,
+      rows,
+    ] of [[80, 24], [80, 25], [80, 27], [97, 24], [97, 29], [123, 24], [123, 33], [123, 38]] as const) // biome-ignore format: a line
+      for (const n of [0, 2, 6]) {
+        const status = statusOf(boxes, NOW);
+        Object.assign(status.accounts[0]!, { needsYou: Array.from({ length: n }, (_, i) => `trouble ${i}`) });
+        const show = (view: Partial<View>) =>
+          draw(boxes, { size: [cols, rows], status, view, output: ["one", "two", "three"] }).s; // (it is strict: letters over letters throw)
+        const shut = show({});
+        expect(shut.lines()[rows - 2]!.trim()).toMatch(/^↑↓ choose a run .*q quit$/);
+        const at = shut.find("Finished");
+        if (at) expect(shut.lines()[at.y + 1]!.trim()).not.toBe("");
+        const id = boxes[0]?.runs?.[0]?.id ?? pastOf(boxes, NOW).runs.at(-1)!.id;
+        const open = show({ run: id, open: true });
+        const title = rowOf(open, "Output of ");
+        expect(open.lines().slice(title + 1, title + 4).map((l) => l.trim())).toEqual(["one", "two", "three"]); // biome-ignore format: a line
+        expect(open.lines()[rows - 2]!.trim()).toMatch(/q quit$/);
+      }
 });
 
 test("commands of any length and with anything in them take one line, with the columns after them in place", () => {

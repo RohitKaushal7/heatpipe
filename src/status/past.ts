@@ -1,4 +1,4 @@
-import { HERE, type Past, type PastMachine, type RunRow } from "../laptop/db.ts";
+import { HERE, IMAGE_PRICE, type Past, type PastImage, type PastMachine, type RunRow } from "../laptop/db.ts";
 import { clean } from "./sheet.ts";
 
 // Everything the page says about the past, worked out from the record: no drawing, no clock and no database in here.
@@ -12,6 +12,8 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 /** The cloud bills at least this much of a machine. */
 const LEAST = MINUTE;
+/** What a saved image costs, spread evenly over a month. */
+const MONTH = 30 * 24 * HOUR;
 
 /** The starts of the last n days and of tomorrow, by the laptop's own calendar, the oldest first: n + 1 numbers. */
 export function dayStarts(now: number, n: number): number[] {
@@ -109,21 +111,23 @@ function shareWork(r: RunRow, edges: number[], add: (i: number, coreMs: number) 
   if (all > 0 && took > 0) share([r.at, r.endedAt!], edges, (i, ms) => add(i, (all * ms) / took));
 }
 
-/** `running`, `idle` and `starting` in dollars, `work` in core-seconds, `starts`: machines that were made. */
+/** `running`, `idle` and `starting` of machines and `image` of what is saved in dollars, `work` in core-seconds, `starts`: machines
+ * that were made. */
 export type Day = {
   at: number;
   running: number;
   idle: number;
   starting: number;
+  image: number;
   runs: number;
   work: number;
   starts: number;
 };
-export function days(l: Life[], runs: RunRow[], now: number, n: Range): Day[] {
+export function days(l: Life[], runs: RunRow[], now: number, n: Range, images: PastImage[] = []): Day[] {
   const edges = dayStarts(now, n);
   const all = edges
     .slice(0, n)
-    .map((at): Day => ({ at, running: 0, idle: 0, starting: 0, runs: 0, work: 0, starts: 0 }));
+    .map((at): Day => ({ at, running: 0, idle: 0, starting: 0, image: 0, runs: 0, work: 0, starts: 0 }));
   const count = (at: number, what: "runs" | "starts") => share([at, at + 1], edges, (i) => void all[i]![what]++);
   for (const m of l) {
     const { up, ready, busy } = spansOf(m, m.runs, now);
@@ -145,6 +149,10 @@ export function days(l: Life[], runs: RunRow[], now: number, n: Range): Day[] {
       all[i]!.work += coreMs / SECOND;
     });
   }
+  for (const i of images)
+    share([i.madeAt, i.goneAt ?? now], edges, (k, ms) => {
+      all[k]!.image += (ms / MONTH) * (i.bytes / 1e9) * IMAGE_PRICE;
+    });
   // (what is taken away again leaves the last digits of a number that should be nought)
   for (const d of all) d.idle = d.idle < 1e-9 ? 0 : d.idle;
   return all;
@@ -352,13 +360,14 @@ export function sentences(p: Past, now: number, n: Range, idleMinutes: number): 
   const left = stayed(p, now, n);
   const all = lives(p, now);
   const mine = all.filter((l) => l.madeAt >= from);
-  const cost = days(all, [], now, n);
+  const cost = days(all, [], now, n, p.images);
   const idle = cost.reduce((sum, d) => sum + d.idle, 0);
   const paid = idle + cost.reduce((sum, d) => sum + d.running + d.starting, 0);
+  const bill = paid + cost.reduce((sum, d) => sum + d.image, 0);
   const found = [
     left && whatLeft(left),
     slower(commands(p.runs, now, n)),
-    paid >= 1 && idle / paid >= 0.25 ? idleTime(all, typicalStart(p), { from, now, paid, idle, idleMinutes }) : null,
+    paid >= 1 && idle / bill >= 0.25 ? idleTime(all, typicalStart(p), { from, now, bill, idle, idleMinutes }) : null,
     tooLarge(p, mine, from, paid),
     coldStarts(p, mine),
   ];
@@ -394,7 +403,7 @@ function slower(groups: Group[]): Sentence | null {
 function idleTime(
   all: Life[],
   start: { image: number | null; plain: number | null },
-  o: { from: number; now: number; paid: number; idle: number; idleMinutes: number },
+  o: { from: number; now: number; bill: number; idle: number; idleMinutes: number },
 ): Sentence {
   const half = (o.idleMinutes * MINUTE) / 2;
   let [saved, more] = [0, 0];
@@ -414,12 +423,12 @@ function idleTime(
   }
   const starts = more === 0 ? "" : `, for ${count(more, "more cold start")}`;
   return {
-    lead: `${percent(o.idle / o.paid)} of the bill is idle time`,
+    lead: `${percent(o.idle / o.bill)} of the bill is idle time`,
     rest:
       saved < 0.01
         ? ""
         : `going after ${o.idleMinutes / 2} min instead of ${o.idleMinutes} saves ${dollars(saved)}${starts}`,
-    weight: 0.3 + 0.5 * (o.idle / o.paid),
+    weight: 0.3 + 0.5 * (o.idle / o.bill),
   };
 }
 

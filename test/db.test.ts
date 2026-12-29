@@ -229,6 +229,26 @@ test("a machine that was started again counts its minutes from nought, and keeps
   expect(db.past(now - HOUR).minutes.map((m) => m.cores)).toEqual([1, 2]);
 });
 
+test("what a saved image cost is known after it is gone", async () => {
+  const root = await tempDir();
+  const db = openDb(root);
+  const since = at("2027-01-15T00:00:00");
+  const add = (name: string, state: "ready" | "saving", madeAt: number, goneAt: number | null) => {
+    db.addImage(image({ name, state, madeAt, bytes: 5e9 }));
+    if (goneAt !== null) db.dropImage(name, goneAt);
+  };
+  add("heatpipe-long-ago", "ready", since - 9 * HOUR, since - HOUR);
+  add("heatpipe-before", "ready", since - 5 * HOUR, since + HOUR);
+  add("heatpipe-never-was", "saving", since + HOUR, since + 2 * HOUR);
+  add("heatpipe-now", "ready", since + HOUR, null);
+  add("heatpipe-coming", "saving", since + 3 * HOUR, null);
+  expect(openDb(root).past(since).images).toEqual([
+    { madeAt: since - 5 * HOUR, goneAt: since + HOUR, bytes: 5e9 },
+    { madeAt: since + HOUR, goneAt: null, bytes: 5e9 },
+  ]);
+  expect(db.images().map((i) => i.name)).toEqual(["heatpipe-coming", "heatpipe-now"]);
+});
+
 test("past has what touches the time asked for", async () => {
   const db = openDb(await tempDir());
   const since = at("2027-01-15T00:00:00");
@@ -261,7 +281,7 @@ test("past has what touches the time asked for", async () => {
     },
   ]);
   expect(past.runs.map((r) => r.id)).toEqual(["across", "going", "after"]);
-  expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [], routing: [] });
+  expect(openDb(await tempDir()).past(0)).toEqual({ machines: [], runs: [], minutes: [], routing: [], images: [] });
   // Whether routing is on now may have been said long before that time.
   db.routingIs(false, since - 90 * HOUR);
   expect(db.past(since).routing).toEqual([{ at: since - 90 * HOUR, isOn: false }]);
