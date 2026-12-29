@@ -1,0 +1,52 @@
+import { C, heat } from "./colors.ts";
+import { type Sheet, widthOf } from "./sheet.ts";
+import { SCREENS, type Spot, type View } from "./view.ts";
+
+/** How far everything stays from the left and right edge. */
+export const EDGE = 4;
+
+export type Month = { spent: number; limit: number; account?: string };
+const whole = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+
+/** The screens' names, and what this month has cost: of several accounts the one nearest its limit. */
+export function drawFrame(s: Sheet, v: View, month: Month[], _now: number): Spot[] {
+  let x = EDGE;
+  const spots = SCREENS.map(([screen, name]): Spot => {
+    const isOpen = screen === v.screen;
+    const at = x;
+    x += name.length + 3;
+    s.text(name, at, 1, isOpen ? C.ink : C.dim, { bold: isOpen });
+    if (isOpen) s.text("▔".repeat(name.length), at, 2, heat(0.68));
+    return { x: at, y: 1, w: name.length, h: 2, is: { tab: screen } };
+  });
+  const share = (m: Month) => (m.limit > 0 ? m.spent / m.limit : 0);
+  const nearest = month.toSorted((a, b) => share(b) - share(a))[0];
+  if (!nearest) return spots;
+  const whose = month.length > 1 && nearest.account ? ` (${nearest.account})` : "";
+  const money = `$${nearest.spent.toFixed(2)} of ${whole(nearest.limit)} this month${whose}`;
+  const end = s.width - EDGE;
+  const wide = widthOf(money);
+  const used = Math.round(Math.min(1, share(nearest)) * wide);
+  s.right(money, end, 1, C.soft);
+  s.text("▔".repeat(used), end - wide, 2, heat(0.62));
+  s.text("▔".repeat(wide - used), end - wide + used, 2, C.hairline);
+  return spots;
+}
+
+/** What can be pressed, at the foot. The last of them is the way out: it is always there. */
+export function drawKeys(s: Sheet, keys: [key: string, what: string][]): void {
+  const wide = ([key, what]: [string, string]) => widthOf(key) + 1 + widthOf(what);
+  const last = keys.at(-1);
+  if (!last) return;
+  let x = EDGE;
+  const put = (k: [string, string]) => {
+    s.text(k[0], x, s.height - 2, C.ink);
+    s.text(k[1], x + widthOf(k[0]) + 1, s.height - 2, C.dim);
+    x += wide(k) + 3;
+  };
+  for (const k of keys.slice(0, -1)) {
+    if (x + wide(k) + 3 + wide(last) > s.width - EDGE) break;
+    put(k);
+  }
+  put(last);
+}

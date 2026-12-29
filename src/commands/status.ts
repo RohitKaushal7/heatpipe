@@ -1,4 +1,5 @@
 import type { RunRow } from "../laptop/db.ts";
+import type { Status } from "../laptop/messages.ts";
 import { UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 
@@ -9,16 +10,30 @@ const span = (ms: number) => {
 };
 const project = (r: RunRow) => r.project.replace(/-[0-9a-f]{8}$/, "");
 
+/** Whether a page can be shown here, and somebody is there to see it. */
+function hasRoom(): boolean {
+  const { stdin, stdout, env } = process;
+  const isPlain = Boolean(env.NO_COLOR) || env.TERM === "dumb" || !env.TERM;
+  return stdin.isTTY && stdout.isTTY && !isPlain && stdout.columns >= 80 && stdout.rows >= 24;
+}
+
 export async function statusCommand(args: string[]): Promise<number> {
   if (args.some((a) => a !== "--json")) throw new UsageError("heatpipe status [--json]");
+  if (args.length === 0 && hasRoom()) {
+    // Loaded by this alone: every other command would start later for it.
+    const { openPage } = await import("../status/page.ts");
+    return openPage();
+  }
   const got = await askOnce({ t: "status" });
   if (got.t !== "status") throw new Error("heatpipe's daemon gave no answer that makes sense");
-  const s = got.status;
-  if (args.length > 0) {
-    process.stdout.write(`${JSON.stringify(s, null, 2)}\n`);
-    return 0;
-  }
-  const now = Date.now();
+  process.stdout.write(
+    args.length > 0 ? `${JSON.stringify(got.status, null, 2)}\n` : statusText(got.status, Date.now()),
+  );
+  return 0;
+}
+
+/** The same for a pipe, an agent, or a terminal without room for a page. */
+export function statusText(s: Status, now: number): string {
   const lines: string[] = [];
   for (const a of s.accounts) {
     if ("error" in a) {
@@ -60,6 +75,5 @@ export async function statusCommand(args: string[]): Promise<number> {
     lines.push(
       `  ${r.id}  ${r.command}  (${project(r)}, ${span(r.endedAt! - r.at)}, ${r.code === null ? "stopped" : `exit ${r.code}`})`,
     );
-  process.stdout.write(`${lines.join("\n")}\n`);
-  return 0;
+  return `${lines.join("\n")}\n`;
 }

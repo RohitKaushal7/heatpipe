@@ -3,6 +3,8 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { fakeCloud } from "./cloud/fake.ts";
 import { tempDir, tempRepo } from "./fixtures.ts";
+import { closeLaptops, laptop } from "./machine/laptop.ts";
+import { inWindow } from "./window.ts";
 
 const REPO = path.resolve(import.meta.dir, "..");
 const PROGRAM = path.join(REPO, `dist/test-${process.pid}/heatpipe`); // (large, and /tmp may be memory)
@@ -11,7 +13,10 @@ beforeAll(async () => {
   const r = Bun.spawnSync(["scripts/build.sh", PROGRAM], { cwd: REPO });
   if (r.exitCode !== 0) throw new Error(r.stderr.toString());
 }, 60_000);
-afterAll(() => rm(path.dirname(PROGRAM), { recursive: true, force: true }));
+afterAll(async () => {
+  await closeLaptops();
+  await rm(path.dirname(PROGRAM), { recursive: true, force: true });
+});
 
 test("the program takes nothing from the folder it is called in: no code, and no settings of its own", async () => {
   const evil = fakeCloud();
@@ -38,3 +43,47 @@ test("the program takes nothing from the folder it is called in: no code, and no
   expect(evil.calls).toEqual([]);
   evil.stop();
 });
+
+test("the built program opens the status page, from any folder", async () => {
+  const l = await laptop({ config: "" });
+  const t = inWindow([PROGRAM, "status"], { cols: 100, rows: 30, env: l.env, cwd: await tempDir() });
+  try {
+    await t.until("Machines");
+    t.type("q");
+    expect(await t.ends()).toBe(0);
+  } finally {
+    t.proc.kill("SIGKILL");
+  }
+}, 20_000);
+
+test("it is at most 25 MB larger than Bun alone", () => {
+  const megabytes = (file: string) => Bun.file(file).size / 1e6;
+  expect(megabytes(PROGRAM) - megabytes(process.execPath)).toBeLessThan(25);
+});
+
+test("only status loads the page: everything else starts as fast as without it", async () => {
+  const bare = path.join(path.dirname(PROGRAM), "bare");
+  const stub = path.join(path.dirname(PROGRAM), "stub.ts");
+  await Bun.write(stub, "export const openPage = async () => 0;");
+  // The same program with an empty page in its place.
+  const made = await Bun.build({
+    entrypoints: [path.join(REPO, "src/cli.ts")],
+    compile: { outfile: bare, autoloadDotenv: false, autoloadBunfig: false },
+    minify: true,
+    plugins: [
+      { name: "no page", setup: (b) => void b.onResolve({ filter: /status\/page\.ts$/ }, () => ({ path: stub })) },
+    ],
+  });
+  expect(made.success).toBe(true);
+  const once = (program: string) => {
+    const start = performance.now();
+    Bun.spawnSync([program, "--help"]);
+    return performance.now() - start;
+  };
+  const times: Record<string, number[]> = { [PROGRAM]: [], [bare]: [] };
+  for (let i = 0; i < 22; i++) for (const program of [PROGRAM, bare]) times[program]!.push(once(program));
+  const median = (list: number[]) => list.slice(2).toSorted((a, b) => a - b)[10]!;
+  const more = median(times[PROGRAM]!) - median(times[bare]!);
+  console.log(`(--help: ${median(times[PROGRAM]!).toFixed(1)} ms, ${more.toFixed(1)} more than without the page)`);
+  expect(more).toBeLessThan(3);
+}, 60_000);
