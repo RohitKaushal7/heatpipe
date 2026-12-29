@@ -63,12 +63,6 @@ function once<T>(from: (x: Shown, v: View) => unknown[], make: (x: Shown, v: Vie
     return last.made;
   };
 }
-/** Of several accounts the least patient: what it says is saved then is true for all. */
-function idleMinutes(s: Status | null): number {
-  const all = (s?.accounts ?? []).flatMap((a) => ("error" in a || !a.idleMinutes ? [] : [a.idleMinutes]));
-  return all.length > 0 ? Math.min(...all) : 10;
-}
-
 /** What is set, as one text: each answer of the daemon is a new object, and hardly ever says anything else. */
 const settingsOf = (s: Status | null): string =>
   JSON.stringify(
@@ -87,15 +81,15 @@ export function makeDrawer(): Drawer {
     (x) => nowView(x.status, x.past, x.heardAt, x.degrees, x.trouble),
   );
   const machinesOf = once(answer, (x) => machinesView(x.status, x.past, x.heardAt || Date.now()));
-  // (a month of runs is a lot to go through, and hardly changes from one second to the next)
-  const historyOf = once(
-    (x, v) => [x.past, idleMinutes(x.status), v.range, v.day, v.command],
-    (x, v) => historyView(x.past, v, idleMinutes(x.status), x.heardAt || Date.now()),
-  );
   // (a month is gone through a dozen times)
   const learnedOf = once(
     (x) => [x.past, x.waitingCosts, settingsOf(x.status)],
     (x) => settingsView(x.status, x.past, x.waitingCosts, x.heardAt || Date.now()),
+  );
+  // (a month of runs is a lot to go through, and hardly changes from one second to the next)
+  const historyOf = once(
+    (x, v) => [x.past, learnedOf(x, v), v.range, v.day, v.command],
+    (x, v) => historyView(x.past, v, learnedOf(x, v).idle, x.heardAt || Date.now()),
   );
   return {
     draw(s, v, x, now) {

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Status } from "../src/laptop/messages.ts";
 import { heat } from "../src/status/colors.ts";
 import { makeDrawer, makeWarm, type Shown } from "../src/status/draw.ts";
-import { firstView } from "../src/status/view.ts";
+import { firstView, type Screen } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
 import { type Box, FLEETS, pastOf, statusOf } from "./fleet.ts";
 import { SIZES, testSheet } from "./sheet.ts";
@@ -50,7 +50,7 @@ test("a screen is drawn often only while something moves on it", () => {
 
 test("each screen is drawn, with its name open in the frame", () => {
   const d = makeDrawer();
-  const on = (screen: "now" | "machines" | "history", x = shown(FLEETS.three), more = {}) => {
+  const on = (screen: Screen, x = shown(FLEETS.three), more = {}) => {
     const s = testSheet(123, 38);
     d.draw(s, { ...firstView(NOW - 60_000), screen, ...more }, x, NOW);
     return s;
@@ -63,10 +63,13 @@ test("each screen is drawn, with its name open in the frame", () => {
   expect(on("history", x).toString()).toContain("Busy hours");
   // What is chosen counts, though the record is the same.
   expect(on("history", x, { range: 30 }).toString()).not.toBe(on("history", x).toString());
-  // How long an account lets a machine idle is in the advice.
-  const account = { ...x.status!.accounts[0]!, idleMinutes: 8 } as Status["accounts"][number];
-  const hasty = { ...x, status: { ...x.status!, accounts: [account] } };
-  expect(on("history", hasty).toString()).toContain("going after 4 min instead of 8");
+  // It says of the idle time what Settings says, and both go by what is set.
+  expect(on("settings", x).toString()).toMatch(/10 min +→ +20 min/);
+  expect(on("history", x).toString()).toContain("20 min instead of 10 would suit you better, see Settings");
+  const account = { ...x.status!.accounts[0]!, idleMinutes: 20 } as Status["accounts"][number];
+  const patient = { ...x, status: { ...x.status!, accounts: [account] } };
+  expect(on("settings", patient).toString()).toMatch(/20 min +fits you/);
+  expect(on("history", patient).toString()).toContain("the 20 min a machine waits suit you");
 });
 
 test("every screen says when the daemon doesn't answer, and nothing on it looks like now until it does", () => {

@@ -287,7 +287,7 @@ export type HistoryView = {
 export function historyView(
   p: Past,
   v: Pick<View, "range" | "day" | "command">,
-  idleMinutes: number,
+  idle: Learned<number> | null,
   now: number,
 ): HistoryView {
   const { range } = v;
@@ -318,7 +318,7 @@ export function historyView(
       ...{ running: add((d) => d.running), idle: add((d) => d.idle), starting: add((d) => d.starting) },
       image: add((d) => d.image),
     },
-    sentences: sentences(p, now, range, idleMinutes),
+    sentences: sentences(p, now, range, idle),
   };
 }
 

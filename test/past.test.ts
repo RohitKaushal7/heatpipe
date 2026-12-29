@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
-import type { MinuteRow, Past, PastMachine, RunRow } from "../src/laptop/db.ts";
+import type { Past, PastMachine, RunRow } from "../src/laptop/db.ts";
+import type { Advice, Learned } from "../src/status/learn.ts";
 import {
   busyHours,
   dayStarts,
@@ -183,20 +184,20 @@ test("it says which command got slower", () => {
     ...steady({ command: "pnpm test core" }, 27.2 * S, 3, 2, 0),
     ...steady({ command: "tsc" }, 10 * S, 3, 6, 0),
   ];
-  expect(say(sentences(past({ runs }), NOW, 7, 10))).toEqual([
+  expect(say(sentences(past({ runs }), NOW, 7, null))).toEqual([
     "pnpm test core got 36% slower: typically 27 s now, 20 s before",
   ]);
   const hardly = [...steady({}, 20 * S, 3, 6, 3), ...steady({}, 21.8 * S, 3, 2, 0)];
-  expect(sentences(past({ runs: hardly }), NOW, 7, 10)).toEqual([]);
+  expect(sentences(past({ runs: hardly }), NOW, 7, null)).toEqual([]);
   // One that has several lines, and is long.
   const long = runs.map((r) =>
     r.command === "tsc" ? r : { ...r, command: `bash -c \nexport A=1;\t${"x ".repeat(90)}` },
   );
-  const [first] = sentences(past({ runs: long }), NOW, 7, 10);
+  const [first] = sentences(past({ runs: long }), NOW, 7, null);
   expect(first!.lead).toMatch(/^x x[x ]*… got 36% slower$/);
   expect(first!.lead.length).toBeLessThan(65);
   const odd = runs.map((r) => (r.command === "tsc" ? r : { ...r, command: "pnpm \x1b[2Jtest\x07 \x1b]0;x\x07core" }));
-  expect(sentences(past({ runs: odd }), NOW, 7, 10)[0]!.lead).toBe("pnpm test core got 36% slower");
+  expect(sentences(past({ runs: odd }), NOW, 7, null)[0]!.lead).toBe("pnpm test core got 36% slower");
 });
 
 test("a saved image costs a little each day, from when it was made until it is gone", () => {
@@ -220,7 +221,7 @@ function daily(n: number, pattern: [number, number][], o: { up: number } & Parti
   return p;
 }
 
-test("it says what idle time costs, and what going sooner would save", () => {
+test("it says what idle time costs, and leaves what would suit better to Settings", () => {
   // Each day a minute to start, 10 min of runs, a pause of 8 and the last 10 min: 29 min, 18 of them idle.
   const pattern: [number, number][] = [
     [0, 5],
@@ -228,44 +229,41 @@ test("it says what idle time costs, and what going sooner would save", () => {
     [16, 2],
   ];
   const p = daily(7, pattern, { up: 29, price: 1 });
-  const paid = (7 * 29) / 60;
-  expect(paid).toBeGreaterThan(1);
-  // Over 5 min: 3 of the pause and 5 of the end, each day, less what 7 more starts of a minute cost.
-  const saves = (7 * (3 + 5 - 1)) / 60;
-  expect(say(sentences(p, NOW, 7, 10))).toContain(
-    `62% of the bill is idle time: going after 5 min instead of 10 saves $${saves.toFixed(2)}, for 7 more cold starts`,
-  );
+  const lead = "62% of the bill is idle time";
+  const learned = (advice: Advice<number>): Learned<number> => ({ now: 10, options: [], days: 7, advice });
+  for (const [advice, rest] of [
+    [{ is: "better", value: 20, sure: "likely" }, "20 min instead of 10 would suit you better, see Settings"],
+    [{ is: "fits", from: 7, to: 15 }, "the 10 min a machine waits suit you"],
+    [{ is: "learning", days: 3 }, ""],
+  ] as [Advice<number>, string][])
+    expect(sentences(p, NOW, 7, learned(advice)).find((x) => x.lead === lead)!.rest).toBe(rest);
+  expect(sentences(p, NOW, 7, null).find((x) => x.lead === lead)!.rest).toBe("");
   // Under a dollar it isn't worth a word.
-  expect(say(sentences(daily(7, pattern, { up: 29, price: 0.1 }), NOW, 7, 10)).join()).not.toContain("idle");
+  expect(say(sentences(daily(7, pattern, { up: 29, price: 0.1 }), NOW, 7, null)).join()).not.toContain("idle");
 });
 
-test("the bill has the saved images in it, and a smaller machine makes none of them cheaper", () => {
+test("the bill has the saved images in it", () => {
   const p = daily(7, [[0, 5], [13, 3], [16, 2]], { up: 29, price: 1 }); // biome-ignore format: a line
   const images = [{ madeAt: at("2026-12-01T00:00:00"), goneAt: null, bytes: 100e9 }];
   const [paid, saved] = [(7 * 29) / 60, ((100 * 0.06) / 30) * (6 + (16 + 20 / 60) / 24)];
   const share = Math.round((((7 * 18) / 60) * 100) / (paid + saved));
-  const idle = sentences({ ...p, images }, NOW, 7, 10).find((x) => x.lead.includes("idle"))!;
+  const idle = sentences({ ...p, images }, NOW, 7, null).find((x) => x.lead.includes("idle"))!;
   expect(idle.lead).toBe(`${share}% of the bill is idle time`);
   expect(share).toBeLessThan(50);
 });
 
-test("it says when a smaller machine would do", () => {
+test("whether a smaller machine would do is for Settings to say", () => {
   const p = daily(7, [[0, 9], [9, 10], [19, 9]], { up: 30, price: 1 }); // biome-ignore format: a line of runs
-  const minute = (m: PastMachine, i: number, most: number): MinuteRow => ({
-    ...{ machine: m.name, at: m.madeAt + (1 + i) * MIN, cores: 4, most, ram: 1 },
-  });
-  // 28 busy minutes a day, 2 of them with more than 8 cores, and a quiet one.
-  p.minutes = p.machines.flatMap((m) => [
-    ...Array.from({ length: 28 }, (_, i) => minute(m, i, i < 2 ? 15 : 7.9)),
-    { ...minute(m, 28, 0.1), cores: 0.05 },
-  ]);
-  expect(say(sentences(p, NOW, 7, 10))).toContain(
-    "More than 8 cores were busy 7% of the time: a machine half the size would have cost $1.75 less, with those runs slower",
+  p.minutes = p.machines.flatMap((m) =>
+    Array.from({ length: 28 }, (_, i) => ({
+      machine: m.name,
+      at: m.madeAt + (1 + i) * MIN,
+      cores: 2,
+      most: 3,
+      ram: 1,
+    })),
   );
-  const often = { ...p, minutes: p.minutes.map((m, i) => ({ ...m, most: i % 3 ? m.most : 12 })) };
-  expect(say(sentences(often, NOW, 7, 10)).join()).not.toContain("half the size");
-  const mixed = { ...p, machines: p.machines.map((m, i) => (i ? m : { ...m, size: "c-8", cpus: 8 })) };
-  expect(say(sentences(mixed, NOW, 7, 10)).join()).not.toContain("half the size");
+  expect(say(sentences(p, NOW, 7, null)).join()).not.toMatch(/half the size|cores were busy/);
 });
 
 test("it says what cold starts took", () => {
@@ -275,14 +273,14 @@ test("it says what cold starts took", () => {
     if (i === 3) Object.assign(m, { from: "plain", readyAt: m.madeAt + 185 * S });
   }
   const waited = Math.round((29 * 44 + 185) / 60);
-  expect(say(sentences(p, NOW, 30, 10))).toEqual([
+  expect(say(sentences(p, NOW, 30, null))).toEqual([
     `30 cold starts, ${waited} min of waiting: 1 of them from plain Ubuntu, which takes 3 min instead of 44 s`,
   ]);
   for (const m of p.machines) Object.assign(m, { from: "image", readyAt: m.madeAt + 44 * S });
-  expect(say(sentences(p, NOW, 30, 10))).toEqual(["30 cold starts, 22 min of waiting: typically 44 s"]);
+  expect(say(sentences(p, NOW, 30, null))).toEqual(["30 cold starts, 22 min of waiting: typically 44 s"]);
   expect(typicalStart(p)).toEqual({ image: 44 * S, plain: null });
   // Fewer than 20 runs say nothing worth a sentence.
-  expect(sentences(p, NOW, 7, 10)).toEqual([]);
+  expect(sentences(p, NOW, 7, null)).toEqual([]);
 });
 
 /** Every number in it, wherever it is. */
@@ -298,11 +296,11 @@ test("an empty record, and one from before, give no errors and nothing that isn'
     for (const n of [7, 30] as const) {
       const l = lives(p, NOW);
       const got = [l, days(l, p.runs, NOW, n), busyHours(p.runs, NOW, n), heaviest(p.runs, NOW, n)];
-      const all = [...got, sentences(p, NOW, n, 10), typicalStart(p)];
+      const all = [...got, sentences(p, NOW, n, null), typicalStart(p)];
       expect(numbers(all).filter((x) => !Number.isFinite(x))).toEqual([]);
-      expect(JSON.stringify(sentences(p, NOW, n, 10))).not.toMatch(/NaN|Infinity|null|undefined/);
+      expect(JSON.stringify(sentences(p, NOW, n, null))).not.toMatch(/NaN|Infinity|null|undefined/);
     }
-  expect(sentences(past(), NOW, 7, 10)).toEqual([]);
+  expect(sentences(past(), NOW, 7, null)).toEqual([]);
   expect(days([], [], NOW, 7).length).toBe(7);
 });
 
@@ -318,7 +316,7 @@ test("a month of 20,000 runs is worked out in a moment", () => {
     const start = performance.now();
     heaviest(p.runs, NOW, 30);
     busyHours(p.runs, NOW, 30);
-    sentences(p, NOW, 30, 10);
+    sentences(p, NOW, 30, null);
     return performance.now() - start;
   });
   expect(Math.min(...times)).toBeLessThan(process.env.CI ? 300 : 60);
@@ -376,15 +374,15 @@ test("the first sentence says how much left the laptop, and why the rest stayed"
     routed(at("2027-01-14T10:00:00") + i * MIN, 27 * S, i < 9 ? "short" : i < 12 ? "file" : "late"),
   );
   p.runs.push(...here);
-  expect(say(sentences(p, NOW, 7, 10))[0]).toBe(
+  expect(say(sentences(p, NOW, 7, null))[0]).toBe(
     "91% of the heavy work left the laptop: 14 stayed: 9 were short, 3 needed an ignored file, 2 had no machine ready",
   );
   p.routing = [{ at: at("2027-01-10T00:00:00"), isOn: false }, { at: at("2027-01-12T00:00:00"), isOn: true }]; // biome-ignore format: a line
-  expect(say(sentences(p, NOW, 7, 10))[0]).toContain("routing was off on 2 days, which aren't counted");
+  expect(say(sentences(p, NOW, 7, null))[0]).toContain("routing was off on 2 days, which aren't counted");
   p.runs = p.runs.filter((r) => r.machine !== "here");
   p.routing = [];
-  expect(say(sentences(p, NOW, 7, 10))[0]).toBe("100% of the heavy work left the laptop");
-  expect(sentences(p, NOW, 7, 10).length).toBeLessThanOrEqual(4);
+  expect(say(sentences(p, NOW, 7, null))[0]).toBe("100% of the heavy work left the laptop");
+  expect(sentences(p, NOW, 7, null).length).toBeLessThanOrEqual(4);
 });
 
 test("what ran on the laptop is no machine, costs nothing, and doesn't make a command look faster or slower", () => {

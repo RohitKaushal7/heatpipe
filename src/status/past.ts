@@ -1,4 +1,5 @@
 import { HERE, IMAGE_PRICE, type Past, type PastImage, type PastMachine, type RunRow } from "../laptop/db.ts";
+import type { Learned } from "./learn.ts";
 import { clean } from "./sheet.ts";
 
 // Everything the page says about the past, worked out from the record: no drawing, no clock and no database in here.
@@ -293,7 +294,6 @@ function brief(text: string, most = 40): string {
         .join("")
         .trimEnd()}…`;
 }
-const dollars = (n: number) => `$${n.toFixed(2)}`;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const percent = (part: number) => `${Math.round(part * 100)}%`;
 
@@ -355,7 +355,7 @@ function offTime(routing: Past["routing"], from: number, to: number): number {
 /** What a person would want to be told. `weight`: how much, from 0 to 1. */
 export type Sentence = { lead: string; rest: string; weight: number };
 /** Up to four, the weightiest first. None with too few runs to say anything. */
-export function sentences(p: Past, now: number, n: Range, idleMinutes: number): Sentence[] {
+export function sentences(p: Past, now: number, n: Range, learned: Learned<number> | null): Sentence[] {
   const edges = dayStarts(now, n);
   const from = edges[0]!;
   if (p.runs.filter((r) => r.at >= from).length < 20) return [];
@@ -369,8 +369,7 @@ export function sentences(p: Past, now: number, n: Range, idleMinutes: number): 
   const found = [
     left && whatLeft(left),
     slower(commands(p.runs, now, n)),
-    paid >= 1 && idle / bill >= 0.25 ? idleTime(all, typicalStart(p), { from, now, bill, idle, idleMinutes }) : null,
-    tooLarge(p, mine, from, paid),
+    paid >= 1 && idle / bill >= 0.25 ? idleTime(idle / bill, learned) : null,
     coldStarts(p, mine),
   ];
   return found
@@ -402,51 +401,16 @@ function slower(groups: Group[]): Sentence | null {
   };
 }
 
-function idleTime(
-  all: Life[],
-  start: { image: number | null; plain: number | null },
-  o: { from: number; now: number; bill: number; idle: number; idleMinutes: number },
-): Sentence {
-  const half = (o.idleMinutes * MINUTE) / 2;
-  let [saved, more] = [0, 0];
-  for (const l of all) {
-    const { up, ready, busy } = spansOf(l, l.runs, o.now);
-    let since = Math.max(ready, o.from);
-    for (const [begin, end] of [...busy, [up[1], up[1]] as Span]) {
-      const over = begin - since - half;
-      if (over > 0) saved += (over / HOUR) * l.price;
-      // Before another run it would have been needed again, and paid while it started.
-      if (over > 0 && begin < up[1]) {
-        more++;
-        saved -= ((start.image ?? start.plain ?? 0) / HOUR) * l.price;
-      }
-      since = Math.max(since, end);
-    }
-  }
-  const starts = more === 0 ? "" : `, for ${count(more, "more cold start")}`;
-  return {
-    lead: `${percent(o.idle / o.bill)} of the bill is idle time`,
-    rest:
-      saved < 0.01
-        ? ""
-        : `going after ${o.idleMinutes / 2} min instead of ${o.idleMinutes} saves ${dollars(saved)}${starts}`,
-    weight: 0.3 + 0.5 * (o.idle / o.bill),
-  };
-}
-
-function tooLarge(p: Past, mine: Life[], from: number, paid: number): Sentence | null {
-  const { size, cpus } = mine[0] ?? {};
-  if (!cpus || cpus < 4 || mine.some((l) => l.size !== size)) return null;
-  const names = new Set(mine.map((l) => l.name));
-  // A minute counts as over half as soon as it was at any moment: a smaller machine would have been slower then.
-  const busy = p.minutes.filter((m) => m.at >= from && names.has(m.machine) && m.most >= 0.5);
-  const over = busy.filter((m) => m.most > cpus / 2).length / busy.length;
-  if (busy.length < 60 || over > 0.2) return null;
-  return {
-    lead: `More than ${cpus / 2} cores were busy ${percent(over)} of the time`,
-    rest: `a machine half the size would have cost ${dollars(paid / 2)} less, with those runs slower`,
-    weight: 0.5,
-  };
+/** Whether another idle time would suit better is worked out in one place, for Settings, and only said here. */
+function idleTime(share: number, idle: Learned<number> | null): Sentence {
+  const { advice, now } = idle ?? {};
+  const rest =
+    advice?.is === "better"
+      ? `${advice.value} min instead of ${now} would suit you better, see Settings`
+      : advice?.is === "fits"
+        ? `the ${now} min a machine waits suit you`
+        : "";
+  return { lead: `${percent(share)} of the bill is idle time`, rest, weight: 0.3 + 0.5 * share };
 }
 
 function coldStarts(p: Past, mine: Life[]): Sentence | null {
