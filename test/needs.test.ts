@@ -125,12 +125,14 @@ async function place() {
     tempDir({ "v.mp4": "", "f.ttf": "" }),
   ]);
   await write(repo, { "out/clip.mp4": "", ".env": "", "node_modules/x/bin/x.js": "", "out/seq/0001.png": "" });
+  const ours = new Set<string>(); // (what heatpipe wrote, as a machine had sent it)
   const go = (argv: string[], o: { cwd?: string; ffmpeg?: boolean } = {}) =>
     whatItNames(argv, {
       ...{ cwd: path.join(repo, o.cwd ?? ""), root: repo, accountFolders: [scratch], packages: ["**/vendor"] },
       isFfmpeg: o.ffmpeg ?? false,
+      isOurs: async (file) => ours.has(file),
     });
-  return { repo, scratch, home, go, ffmpeg: (...a: string[]) => go(["ffmpeg", ...a], { ffmpeg: true }) };
+  return { ours, repo, scratch, home, go, ffmpeg: (...a: string[]) => go(["ffmpeg", ...a], { ffmpeg: true }) };
 }
 const nothing = { inside: [], folders: [], outs: [], refused: null };
 
@@ -215,6 +217,25 @@ test("a link that git ignores goes along itself as well, since the command goes 
   });
 });
 
+test("over a link or a list that came from a machine nothing goes along: it could lead to anything of yours", async () => {
+  const { go, ffmpeg, ours, repo, scratch } = await place();
+  await write(repo, { "list.txt": "file 'out/clip.mp4'\n" });
+  await symlink("../out", path.join(repo, "src/planted"));
+  await symlink(path.join(repo, "out/clip.mp4"), path.join(scratch, "planted.mp4"));
+  const all = async () => [
+    await go(["node", "src/planted"]),
+    await go(["node", "src/planted/clip.mp4"]),
+    await go(["node", "src/planted/new.json"]),
+    await go(["node", `${scratch}/planted.mp4`]),
+    await ffmpeg("-f", "concat", "-i", "list.txt", "new.mp4"),
+  ];
+  for (const named of await all()) expect(named.refused).toBeNull(); // (a person's own)
+  for (const f of ["src/planted", "list.txt"]) ours.add(path.join(repo, f));
+  ours.add(path.join(scratch, "planted.mp4"));
+  for (const named of await all())
+    expect(named.refused).toMatch(/(planted|planted\.mp4|list\.txt) came from a machine/);
+});
+
 test("a secret keeps the command here, unless git has it anyway", async () => {
   const { go } = await place();
   expect((await go(["node", "--env-file=.env"])).refused).toContain(".env");
@@ -254,6 +275,7 @@ test("ffmpeg: its inputs, its last word, and what its lists, sequences and filte
   expect(await ffmpeg("-f", "concat", "-safe", "0", "-i", "out/list.txt", "a.mp4")).toEqual({
     ...{
       inside: ["out/list.txt", "out/clip.mp4"],
+      overLink: ["out/clip.mp4"], // (nobody typed it)
       folders: [`${scratch}/in`],
       outs: [path.join(repo, "a.mp4")],
       refused: null,

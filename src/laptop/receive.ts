@@ -51,16 +51,19 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
   const failed: string[] = [];
   const parts = new Map<string, { file: string; to: FileHandle }>();
   const skipped = new Set<string>();
+  const came: string[] = [];
   const trees = new Map<string, Promise<Map<string, string>>>();
   const rules = new Map<string, ReturnType<typeof ignores>>();
 
   /** The git id of what was sent of it. */
   const sentAs = async (file: string): Promise<string | undefined> => {
     const from = sent.find((s) => file.startsWith(`${s.root}/`));
-    if (!from) return undefined;
+    return from && (await treeOf(from)).get(file.slice(from.root.length + 1));
+  };
+  const treeOf = (from: Snapshot): Promise<Map<string, string>> => {
     const known = trees.get(from.root) ?? blobs(from);
     trees.set(from.root, known);
-    return (await known).get(file.slice(from.root.length + 1));
+    return known;
   };
   const isIgnored = async (file: string): Promise<boolean> => {
     const from = sent.find((s) => file.startsWith(`${s.root}/`));
@@ -108,6 +111,15 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     const root = within[0];
     return root !== undefined && isIn(file, root) && brings.some((b) => isIn(file.slice(root.length + 1), b));
   };
+  /** Whether something of a folder was sent, or came in this run. Of one that git knows nothing of, all would go along with the next
+   * command that names it. */
+  const isKnown = async (dir: string, root: string): Promise<boolean> => {
+    if (dir === root || came.some((f) => f.startsWith(`${dir}/`))) return true;
+    const own = `${dir.slice(root.length + 1)}/`;
+    const from = sent.find((s) => s.root === root);
+    const tree = from && (await treeOf(from));
+    return tree?.keys().some((f) => f.startsWith(own)) ?? false;
+  };
   /** What is wrong with where a link leads. The machine may not write there itself either: a command that names the link names
    * what it leads to, and what is named goes along and comes back. */
   const wrongLink = async (f: Returned): Promise<string | null> => {
@@ -118,7 +130,9 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     const root = roots.find((r) => end.startsWith(`${r}/`));
     if (!root) return null;
     const there = await lstat(end).catch(() => null);
-    const isUnsent = there && !there.isDirectory() && !(await sentAs(end)) && !o.wrote?.isOurs(end, there);
+    const isUnsent = there?.isDirectory()
+      ? !(await isKnown(end, root))
+      : there && !(await sentAs(end)) && !o.wrote?.isOurs(end, there);
     const why = isUnsent ? "was never sent" : await refusal(end, root);
     return why && `what ${why}`;
   };
@@ -164,6 +178,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
       const as = kept ? `${f.path}.from-heatpipe` : f.path;
       await rename(file, as);
       parts.delete(f.path);
+      came.push(f.path);
       if (kept) notes.push(`${f.path} ${kept}, so it was kept. The run's version is ${path.basename(as)}.`);
       else o.wrote?.add(f.path, await lstat(f.path));
     } catch (e) {

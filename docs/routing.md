@@ -57,7 +57,8 @@ the same rule stayed under. `here_under = 0` always waits for a machine, and a v
 Until a command has been sent, whatever goes wrong means that it runs here. And it only goes if the machine can have what it needs:
 
 - **Files it names.** One in the project goes along, also when git ignores it. For one outside, its folder goes along if the account lists that under
-  `folders`. Anything else, and whatever looks like a secret, keeps the command here.
+  `folders`. Anything else, and whatever looks like a secret, keeps the command here. So does a link, or a list for ffmpeg, that came back from a machine: it could
+  lead to anything of yours.
 - **Files it doesn't name.** The machine has what a fresh checkout has, and `needs`. If git ignores others, heatpipe says once which.
 - **Variables.** `SLOW_TESTS=1 pnpm test` goes only if `env` names `SLOW_TESTS`. There is no guessing which variables are secrets. The same counts for one that
   you exported in this terminal, and for one that mise sets in this folder. `CI`, `NO_COLOR` and others that only change how things are printed

@@ -202,7 +202,7 @@ export function openDb(stateRoot: string) {
       },
       add(file: string, s: { size: number; mtimeMs: number }, at = Date.now()): void {
         try {
-          db.query("delete from wrote where at < $old").run({ old: at - 7 * 24 * 3_600_000 });
+          db.query("delete from wrote where at < $old").run({ old: at - 90 * 24 * 3_600_000 });
           db.query("insert or replace into wrote (path, size, mtimeMs, at) values ($file, $size, $mtimeMs, $at)").run({
             ...{ file, size: s.size, mtimeMs: s.mtimeMs, at },
           });

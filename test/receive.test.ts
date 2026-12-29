@@ -225,11 +225,11 @@ test("a file that was never sent isn't replaced by a change, and it says so", as
 
 test("a link among the changes can't lead out of what was sent", async () => {
   const dir = await tempRepo({ "a.txt": "a\n", "sub/b.txt": "b\n" });
+  await write(dir, { "deep/er/c.txt": "c\n" });
   const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
   const { put, notes } = receiver([], [sent], Date.now(), { within: [dir] });
   await put(link(`${dir}/sub/ok`, "../a.txt"));
   await put(link(`${dir}/abs-ok`, `${dir}/sub`));
-  await mkdir(`${dir}/deep/er`, { recursive: true });
   await symlink("..", `${dir}/deep/er/up`); // (a person's own)
   await symlink("/etc", `${dir}/deep/etc`);
   const bad = [
@@ -267,6 +267,26 @@ test("a link among the changes can't lead to what the machine may not write itse
   for (const [i, to] of ["../a.txt", "a.ts", "new.ts", "..", "../cov/x.json", "../film.mp4"].entries())
     await put(link(`${dir}/src/ok${i}`, to));
   expect((await readdir(`${dir}/src`)).length).toBe(8);
+});
+
+test("a link to a folder is taken only if something of that folder was sent, or came in this run", async () => {
+  // Git calls none of these ignored, only what is in them. A command that names the link would take all of it along.
+  const dir = await tempRepo({ "src/a.ts": "a\n", "docs/a.md": "a\n", ".gitignore": "*.db\nlogs/*.log\n" });
+  await write(dir, {
+    "data/customers.db": "mine\n",
+    "logs/today.log": "mine\n",
+    "own/plan.md": "mine\n",
+    "docs/x.db": "",
+  });
+  await mkdir(`${dir}/empty`);
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir(), exclude: ["/own/"] });
+  const { put, notes } = receiver([], [sent], Date.now(), { within: [dir] });
+  for (const [i, to] of ["../data", "../logs", "../own", "../empty", "../data/"].entries())
+    await put(link(`${dir}/src/bad${i}`, to));
+  expect([(await readdir(`${dir}/src`)).length, notes.length]).toEqual([1, 5]);
+  await put(file(`${dir}/build/new.txt`));
+  for (const [i, to] of ["../docs", "..", "../build", "../src"].entries()) await put(link(`${dir}/src/ok${i}`, to));
+  expect([(await readdir(`${dir}/src`)).length, notes.length]).toEqual([5, 5]);
 });
 
 test("of a folder that was asked for by hand, a link that leads elsewhere is left out, and the rest comes", async () => {

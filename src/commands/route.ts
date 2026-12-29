@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import { askDaemon, LaterError } from "../laptop/ask.ts";
 import { isCloud, NoAccountError, type Resolved, type RouteConfig, resolveProject } from "../laptop/config.ts";
@@ -45,6 +45,10 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const named = await whatItNames(isFfmpeg ? plain : argv, {
     ...{ cwd, root: p.root, accountFolders: p.account.folders },
     ...{ packages: p.project.base?.packages ?? [], isFfmpeg },
+    async isOurs(file) {
+      const s = await lstat(file).catch(() => null);
+      return s !== null && (quietly(() => db.wrote.isOurs(file, s)) ?? false);
+    },
   });
   const inside = named.inside.map((f) => path.join(p.root, f));
   const isFile = await Promise.all(
@@ -55,7 +59,7 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
       ),
     ),
   );
-  // (what a link leads to comes back as other changes do, and not whatever it is: a machine may have made the link)
+  // (what a link or a list leads to comes back as other changes do, and not whatever it is: nobody typed it)
   const files = [...named.outs, ...inside.filter((_, i) => isFile[i] && !named.overLink?.includes(named.inside[i]!))];
   const known = process.env.HEATPIPE_KNOWN;
   const variables = known === undefined ? null : setForIt(process.env, known).filter((n) => !p.project.env.includes(n));

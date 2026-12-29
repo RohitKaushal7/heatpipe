@@ -7,7 +7,7 @@ import { NO_GIT_ENV } from "./snapshot.ts";
 export type Named = {
   /** Files and folders in the project, from its root. */
   inside: string[];
-  /** Those of them that nobody wrote: a link that was written leads there. */
+  /** Those of them that nobody typed: a link or a list leads there. */
   overLink?: string[];
   /** Folders outside of it that have to go along. */
   folders: string[];
@@ -26,6 +26,8 @@ export type Where = {
   /** Globs of what an install puts there. */
   packages: string[];
   isFfmpeg: boolean;
+  /** Whether a file or a link is as heatpipe wrote it, and so as a machine sent it. */
+  isOurs?(file: string): Promise<boolean>;
 };
 
 const isIn = (file: string, dir: string) => file === dir || file.startsWith(`${dir}/`);
@@ -38,18 +40,18 @@ async function placeOf(file: string): Promise<{ at: string; isThere: boolean; is
   return isDir ? { at: path.join(dir, path.basename(file)), isThere: false, isFolder: false } : null;
 }
 
-/** The links on the way to a file, from its project's root, one leading to the next, as far as they are in the project. */
-async function linksTo(file: string, root: string): Promise<string[]> {
+/** The links on the way to a file, one leading to the next, as the system takes them. */
+async function linksTo(file: string): Promise<string[]> {
   const links: string[] = [];
-  for (let next: string | null = file; next && isIn(next, root) && next !== root && links.length < 40; ) {
-    let at = root;
-    const parts = path.relative(root, next).split("/");
+  for (let next: string | null = file; next && links.length < 40; ) {
+    let at = "/";
+    const parts = next.split("/").filter(Boolean);
     next = null;
     for (const [i, name] of parts.entries()) {
       at = path.join(at, name);
       const to = await readlink(at).catch(() => null);
       if (to === null) continue;
-      links.push(path.relative(root, at));
+      links.push(at);
       next = path.resolve(path.dirname(at), to, ...parts.slice(i + 1));
       break;
     }
@@ -92,8 +94,16 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
       .split("/")
       .some((part, i, all) => part === "node_modules" || packages.some((g) => g.match(all.slice(0, i + 1).join("/"))));
 
-  /** `as`: what is known about it from where it stands. */
-  async function take(word: string, as: "in" | "out" | null): Promise<void> {
+  /** Whoever controls a machine may have chosen where it leads. */
+  const isFromMachine = async (file: string): Promise<boolean> => {
+    if (!(await o.isOurs?.(file))) return false;
+    refuse(
+      `${isIn(file, o.root) ? path.relative(o.root, file) : file} came from a machine, so what it leads to stays here`,
+    );
+    return true;
+  };
+  /** `as`: what is known about it from where it stands. `isTyped`: it wasn't a list that named it. */
+  async function take(word: string, as: "in" | "out" | null, isTyped = true): Promise<void> {
     if (!word || word === "-" || word === "/dev/null" || /^[a-z][a-z0-9+.-]*:\/\//i.test(word)) return;
     if (as === "out" && (MANY.test(word) || WITH_OTHERS.test(word))) return takeMany(word);
     const file = path.resolve(o.cwd, word);
@@ -106,16 +116,19 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
     const isOut = as === "out" || !p.isThere;
     if (p.at === o.root) return;
+    const all = await linksTo(file);
+    for (const link of all) if (await isFromMachine(link)) return;
     // (git may ignore them, and the command goes by their names)
-    const links = (await linksTo(file, o.root)).filter((l) => !isPackage(l));
-    for (const [i, link] of links.entries()) addInside(link, i > 0);
+    const inIt = all.filter((l) => isIn(l, o.root) && l !== o.root).map((l) => path.relative(o.root, l));
+    const links = inIt.filter((l) => !isPackage(l));
+    for (const [i, link] of links.entries()) addInside(link, i > 0 || !isTyped);
     if (isIn(p.at, o.root)) {
       const own = path.relative(o.root, p.at);
       if (isPackage(own)) return;
       if (isOut) return add(named.outs, p.at);
       if (looksSecret(own) && !(await isTracked(o.root, own)))
         return refuse(`${own} looks like a secret, and those stay on the laptop`);
-      return addInside(own, links.length > 0);
+      return addInside(own, links.length > 0 || !isTyped);
     }
     const folder = p.isFolder ? p.at : path.dirname(p.at);
     const isListed = o.accountFolders.some((f) => isIn(folder, f));
@@ -136,6 +149,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     const folder = path.dirname(path.resolve(o.cwd, word));
     const p = await placeOf(folder);
     if (!p?.isFolder || MANY.test(folder)) return refuse(`there is no folder for ${word}`);
+    for (const link of await linksTo(folder)) if (await isFromMachine(link)) return;
     if (p.at === o.root) return; // (what git doesn't ignore comes back by itself)
     const back = () => {
       add(named.outs, p.at);
@@ -148,7 +162,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   }
 
   const words = argv.slice(1);
-  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take, refuse);
+  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take, refuse, isFromMachine);
   else
     for (const word of words) {
       const value = word.match(/^-[^=]*=(.*)$/s)?.[1];
@@ -163,8 +177,9 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
 async function takeFfmpeg(
   words: string[],
   cwd: string,
-  take: (word: string, as: "in" | "out" | null) => Promise<void>,
+  take: (word: string, as: "in" | "out" | null, isTyped?: boolean) => Promise<void>,
   refuse: (why: string) => void,
+  isFromMachine: (file: string) => Promise<boolean>,
 ): Promise<void> {
   /** One that is there and that git ignores isn't on the machine: there it would be written without a word. */
   const isKept = async (word: string) => {
@@ -181,10 +196,10 @@ async function takeFfmpeg(
       else if (/%\d*d|[*?]/.test(word))
         await take(path.dirname(word), "in"); // (a sequence of pictures)
       else await take(word, "in");
-      if (isList) {
+      if (isList && !(await isFromMachine(path.resolve(cwd, word)))) {
         const text = await readFile(path.resolve(cwd, word), "utf8").catch(() => "");
         for (const [, quoted, bare] of text.matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
-          await take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in");
+          await take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in", false);
       }
     } else if (i === last) {
       if (await isKept(word)) refuse(`${word} is there already, and ffmpeg asks before it replaces that`);
