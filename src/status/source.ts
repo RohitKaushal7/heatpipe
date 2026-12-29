@@ -7,6 +7,7 @@ import { readOutput } from "../laptop/output.ts";
 import { stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
 import { degrees } from "./laptop.ts";
+import { gist } from "./past.ts";
 import { clean, cut } from "./sheet.ts";
 
 /** Where the page has everything from. */
@@ -32,7 +33,7 @@ const PATIENCE = 20_000;
  * again, that one gives up on it. */
 export function stopCommand(r: RunRow): string {
   const where = whereIs(r.pid, r.pidStart);
-  const name = `"${cut(clean(r.command), 40)}"`;
+  const name = `"${cut(clean(gist(r.command)), 40)}"`;
   if (where === "elsewhere") return `${name} was started in a sandbox, so it can only be stopped there.`;
   if (where !== "running") return `The command that waited for ${name} isn't there any more.`;
   process.kill(r.pid, "SIGTERM");

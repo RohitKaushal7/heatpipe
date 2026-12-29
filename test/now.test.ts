@@ -399,3 +399,14 @@ test("routing that is switched off is said at the top, and the wire from the lap
   expect(draw(FLEETS.one, { past: on }).s.toString()).not.toContain("routing is off");
   for (const size of SIZES) expect(draw(FLEETS.one, { past: off, size }).s.toString()).toContain("routing is off");
 });
+
+test("what a shell was given is shown, not the shell, and all of it above its output", () => {
+  const command = "bash -c export XDG_CACHE_HOME=/tmp/x; time node scripts/test.mjs core/capacity.test.ts";
+  const run = { ...FLEETS.one[0]!.runs![0]!, command, gb: 0.003 };
+  const { s } = draw([{ ...FLEETS.one[0]!, runs: [run] }], { view: { run: run.id, open: true }, output: ["x"] });
+  expect(s.toString()).toContain("● node scripts/test.mjs");
+  expect(s.toString()).toContain("Output of bash -c export XDG_CACHE_HOME=/tmp/x; time node");
+  // Little memory is said in MB: 0.0 GB would say nothing.
+  expect(s.toString()).toContain(" 3 MB ");
+  expect(s.toString()).not.toContain("0.0 GB");
+});

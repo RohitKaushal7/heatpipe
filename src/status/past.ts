@@ -249,9 +249,30 @@ export function hoursOf(coreMs: number): string {
   const hours = coreMs / HOUR;
   return hours >= 9.95 ? `${Math.round(hours)} h` : hours >= 1 ? `${hours.toFixed(1)} h` : about(coreMs);
 }
+const SHELL = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-[a-z]*c\s+/;
+const MISE = /^mise\s+(?:exec|x)\s+(?:[^-\s]\S*\s+)*--\s+/;
+const SETS = String.raw`[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s;&'"])*`;
+const THEN = String.raw`\s*(?:;|&&|\n)\s*`;
+/** What a script does before it comes to the point: notes, options, folders, variables. */
+const BEFORE = new RegExp(
+  `^(?:#[^\\n]*\\n\\s*|set\\s+[-+][^;\\n&]*${THEN}|cd\\s+[^;\\n&]+${THEN}|export\\s+${SETS}(?:\\s+${SETS})*${THEN}|${SETS}(?:${THEN}|\\s+)|time\\s+)`,
+);
+/** What a command is about: what a shell was given instead of the shell, without the folder, the variables and mise before it. An
+ * agent's commands nearly all begin alike otherwise. */
+export function gist(command: string): string {
+  const typed = command.slice(0, 4000);
+  let rest = typed.replace(SHELL, "");
+  if (rest === typed) return typed.replace(MISE, "");
+  const strip = (text: string) => text.replace(BEFORE, "").replace(MISE, "");
+  for (let next = strip(rest); next !== rest; next = strip(rest)) {
+    if (!next.trim()) break;
+    rest = next;
+  }
+  return rest.trim() ? rest : typed;
+}
 /** A command as one short line. */
 function brief(text: string, most = 40): string {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = gist(text).replace(/\s+/g, " ").trim();
   const letters = [...line];
   return letters.length <= most
     ? line

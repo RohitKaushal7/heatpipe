@@ -1,6 +1,6 @@
 import { C, faded, heat } from "./colors.ts";
 import { drawFoot, EDGE } from "./frame.ts";
-import { type Command, hoursOf } from "./past.ts";
+import { type Command, gist, hoursOf } from "./past.ts";
 import { bar, cut, dayName, fit, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { HistoryView } from "./views.ts";
@@ -286,7 +286,7 @@ function drawCommands(pen: Pen, v: View, y: number): Spot[] {
       s.ground(after, row, edge + 1 - after, 1, C.chosen);
       s.text("›", 2, row, heat(0.72), { bold: true });
     }
-    s.text(fit(c.text, shape.x - EDGE - 2), EDGE, row, isBack ? C.dim : C.ink, { bold: isOn });
+    s.text(fit(gist(c.text), shape.x - EDGE - 2), EDGE, row, isBack ? C.dim : C.ink, { bold: isOn });
     const usual = usualOf(c);
     for (const [day, took] of c.daily.entries()) {
       if (took === null || usual === null) continue;

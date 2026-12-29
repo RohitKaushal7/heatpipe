@@ -21,6 +21,9 @@ The laptop, a line to each machine, and under each machine what runs on it or wa
 | `44 h of work moved off it`  | processor time on machines since the first of the month                                                    |
 | `61°`                        | the laptop's processor, where the system says                                                              |
 
+A command is named by what it is about: `bash -c export A=1; time pnpm test` is `pnpm test` here, and so is `mise exec -- pnpm test`. All of
+it is above its output.
+
 What only a person can put right is at the top in red: a machine that can't be deleted, a token that no longer works, a base that can't
 be built. If the daemon hasn't answered for five seconds the page says so, and nothing on it looks like now any more.
 

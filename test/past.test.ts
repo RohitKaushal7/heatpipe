@@ -5,6 +5,7 @@ import {
   busyHours,
   dayStarts,
   days,
+  gist,
   heaviest,
   keyOf,
   lives,
@@ -184,7 +185,7 @@ test("it says which command got slower", () => {
     r.command === "tsc" ? r : { ...r, command: `bash -c \nexport A=1;\t${"x ".repeat(90)}` },
   );
   const [first] = sentences(past({ runs: long }), NOW, 7, 10);
-  expect(first!.lead).toMatch(/^bash -c export A=1; x x[x ]*… got 36% slower$/);
+  expect(first!.lead).toMatch(/^x x[x ]*… got 36% slower$/);
   expect(first!.lead.length).toBeLessThan(65);
 });
 
@@ -358,4 +359,33 @@ test("what ran on the laptop is no machine, costs nothing, and doesn't make a co
   expect(days(l, runs, NOW, 7)[6]).toMatchObject({ runs: 1, work: 20 });
   expect(busyHours(runs, NOW, 7)[6]![9]).toBe(20);
   expect(heaviest(runs, NOW, 7)[0]).toMatchObject({ runs: 1, typical: 20 * S });
+});
+
+test("a command is named by what it is about, not by what is written around it", () => {
+  const about: [string, string][] = [
+    ["pnpm test packages/core", "pnpm test packages/core"],
+    ["bash -c pnpm test 2>&1 | tail -50", "pnpm test 2>&1 | tail -50"],
+    ["sh -c \nexport A=/tmp/x; pnpm test", "pnpm test"],
+    [
+      "bash -lc export A=/tmp/x B=2; TIMEFORMAT='wall %R user %U'; time node scripts/test.mjs a.test.ts",
+      "node scripts/test.mjs a.test.ts",
+    ],
+    ["/bin/bash -c cd packages/web && NODE_ENV=test CI=1 pnpm build", "pnpm build"],
+    ['bash -c set -euo pipefail\nX="a b"; cargo test', "cargo test"],
+    ["env A=1 pnpm test", "env A=1 pnpm test"],
+    ["mise exec -- pnpm test core", "pnpm test core"],
+    ["bash -c cd web && mise x node@24 -- pnpm test", "pnpm test"],
+    ["mise exec --", "mise exec --"],
+    ["bash -c export A=1", "export A=1"],
+    ["bash build.sh", "bash build.sh"],
+    ["cd x", "cd x"],
+    ["time", "time"],
+    ["bash -c # a note\nfor i in 1 2; do echo $i; done", "for i in 1 2; do echo $i; done"],
+  ];
+  for (const [typed, want] of about) expect(gist(typed)).toBe(want);
+  // However long it is.
+  const start = performance.now();
+  gist(`bash -c ${"export A=1; ".repeat(5000)}x`);
+  gist(`bash -c ${"A='".repeat(20_000)}`);
+  expect(performance.now() - start).toBeLessThan(50);
 });

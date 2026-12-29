@@ -1,6 +1,6 @@
 import { C, heat } from "./colors.ts";
 import { drawFoot, EDGE } from "./frame.ts";
-import { about, dayStarts, median, projectName, took } from "./past.ts";
+import { about, dayStarts, gist, median, projectName, took } from "./past.ts";
 import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { MachineRow, MachinesView } from "./views.ts";
@@ -228,7 +228,7 @@ function goes(m: MachineRow): string | null {
   const [first, ...more] = m.runs.filter((r) => r.endedAt === null).toReversed();
   if (!first) return `Delete ${m.name}?`;
   const others = more.length > 0 ? ` and ${more.length} more are` : " is";
-  return `Delete ${m.name}? "${cut(clean(first.command), 40)}"${others} running on it.`;
+  return `Delete ${m.name}? "${cut(clean(gist(first.command)), 40)}"${others} running on it.`;
 }
 
 /** What became of a machine, in words. */
@@ -274,7 +274,7 @@ function drawDetails(s: Sheet, m: MachineRow, at: { y: number; foot: number; hal
           ? ["·", C.dim]
           : ["✓", C.good];
     s.text(mark!, 11, row, color!);
-    s.text(fit(r.command, half - 19 - 13), 13, row, isOver ? C.soft : C.ink);
+    s.text(fit(gist(r.command), half - 19 - 13), 13, row, isOver ? C.soft : C.ink);
     s.text(fit(projectName(r.project), 9), half - 18, row, C.dim);
     s.right(spell((r.endedAt ?? now) - r.at, true), half, row, isOver ? C.soft : C.ink);
   }

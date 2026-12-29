@@ -1,7 +1,7 @@
 import { C, faded, heat } from "./colors.ts";
 import { drawFoot, EDGE } from "./frame.ts";
-import { about, hoursOf } from "./past.ts";
-import { bar, clean, cut, fit, plain, type Sheet, spell, widthOf } from "./sheet.ts";
+import { about, gist, hoursOf } from "./past.ts";
+import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import { type MachineNow, type NowView, type RunNow, shortName } from "./views.ts";
 
@@ -394,7 +394,7 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
           : `${cores.toFixed(1)} cores`;
     const ink = failed ? C.bad : isOver || isOld ? C.soft : heat(0.5 + 0.35 * Math.min(1, (cores ?? 0) / 8));
     s.right(said, c.end + (c.hasRam ? 11 : 10), y, ink);
-    if (c.hasRam && ram !== null) s.right(`${(ram / GB).toFixed(1)} GB`, c.end + 20, y, C.memory);
+    if (c.hasRam && ram !== null) s.right(memory(ram), c.end + 20, y, C.memory);
     s.right(spell(took, true), c.right, y, isOver && !isOn ? C.soft : C.ink);
     if (isOver && c.isWide) {
       const text = r.state === "held" ? "held for a look" : r.stayed || `${about(now - r.endedAt!)} ago`;
@@ -410,17 +410,17 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const start = from + 2;
   const ink = isOver && !isOn ? C.soft : C.ink;
   if (isOver) {
-    s.text(fit(r.command, end - 22 - start), start, y, ink);
+    s.text(fit(gist(r.command), end - 22 - start), start, y, ink);
     s.text(fit(r.project, 9), end - 21, y, dim);
     const where = r.stayed !== null ? "on laptop" : `on ${m?.short ?? shortName(r.machine)}`;
     s.text(fit(where, 11), end - 11, y, r.stayed !== null ? C.ink : dim);
   } else {
     const hasProject = end - start >= 30;
-    s.text(fit(r.command, end - start - (hasProject ? 11 : 0)), start, y, ink);
+    s.text(fit(gist(r.command), end - start - (hasProject ? 11 : 0)), start, y, ink);
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
   const can = {
-    ...(r.state === "runs" ? { stop: `Stop "${cut(clean(r.command), 40)}"?` } : {}),
+    ...(r.state === "runs" ? { stop: `Stop "${cut(clean(gist(r.command)), 40)}"?` } : {}),
     ...(r.state === "held" ? { shell: true as const } : {}),
   };
   pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: { run: r.id, ...can } });
@@ -545,7 +545,7 @@ function drawEnd(s: Sheet, v: View, n: NowView, now: number): void {
   if (!m || load === undefined || v.asking || v.said) return;
   const its = n.runs.find((r) => r.state === "runs" && r.machine === m.name && r.load?.on.includes(v.over!.core));
   const text = `core ${v.over!.core + 1} of ${m.short}  ${Math.round(load * 100)}%  `;
-  const who = its ? cut(clean(its.command), 30) : "free";
+  const who = its ? cut(clean(gist(its.command)), 30) : "free";
   // (beside the longest line of keys)
   if (widthOf(text + who) + 70 <= s.width) s.right(text + who, s.width - EDGE, s.height - 2, C.soft);
 }
