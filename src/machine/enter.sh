@@ -4,10 +4,17 @@
 set -e
 as_hp() { setpriv --reuid hp --regid hp --init-groups --no-new-privs -- "$@"; }
 
-mount --bind "$HP_SCRATCH/tmp" /tmp # (first: the laptop's paths below may be under /tmp)
-mount --bind "$HP_SCRATCH/var-tmp" /var/tmp
+# Lays the run's own folder over another. Nothing here has to outlive a power cut, so no write waits until the disk has it (volatile): at
+# Oracle that takes 33 ms, and a project whose tests have a database each took minutes there instead of seconds.
+layer() { # what lies below, the run's own folder, where
+  rm -rf "$HP_SCRATCH/$2-work/work/incompat" # (else it could be used only once, and a command comes after its install)
+  set -- "lowerdir=$1,upperdir=$HP_SCRATCH/$2,workdir=$HP_SCRATCH/$2-work" "$3"
+  mount -t overlay overlay -o "$1,volatile" "$2" 2>/dev/null || mount -t overlay overlay -o "$1" "$2" # (Linux before 5.10)
+}
+layer "$HP_SCRATCH/empty" tmp /tmp # (first: the laptop's paths below may be under /tmp)
+layer "$HP_SCRATCH/empty" var-tmp /var/tmp
 mount -t tmpfs -o mode=1777 tmpfs /dev/shm
-mount -t overlay overlay -o "lowerdir=/home/hp,upperdir=$HP_SCRATCH/home,workdir=$HP_SCRATCH/home-work" /home/hp
+layer /home/hp home /home/hp
 mkdir -p "/w/$HP_NAME"
 mount --bind "$HP_ROOT" "/w/$HP_NAME"
 

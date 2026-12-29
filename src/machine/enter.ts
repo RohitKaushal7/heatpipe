@@ -47,7 +47,9 @@ export async function writeStandIns(): Promise<void> {
 export const QUIET = ["chrt", "--idle", "0", "ionice", "-c", "3"];
 
 export async function makeScratch(dir: string): Promise<void> {
-  for (const d of ["tmp", "var-tmp", "home", "home-work"]) await mkdir(path.join(dir, d), { recursive: true });
+  const own = ["tmp", "var-tmp", "home"];
+  for (const d of ["empty", ...own, ...own.map((o) => `${o}-work`)])
+    await mkdir(path.join(dir, d), { recursive: true });
   await chmod(path.join(dir, "tmp"), 0o1777);
   await chmod(path.join(dir, "var-tmp"), 0o1777);
   await chown(path.join(dir, "home"), HP, HP);

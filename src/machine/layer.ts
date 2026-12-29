@@ -143,7 +143,11 @@ async function fill(
   const empty = path.join(HOME, "empty");
   await mkdir(empty, { recursive: true });
   const lower = base ? await mountBase(p, base.id) : empty;
-  await run(["mount", "-t", "overlay", "overlay", "-o", `lowerdir=${lower},upperdir=${upper},workdir=${work}`, root]);
+  // (volatile: as in enter.sh)
+  const layers = `lowerdir=${lower},upperdir=${upper},workdir=${work}`;
+  const mount = (o: string) => ["mount", "-t", "overlay", "overlay", "-o", o, root];
+  const got = await run(mount(`${layers},volatile`), { allowFail: true });
+  if (got.code !== 0) await run(mount(layers));
   await writeFile(ctx.ignoreFile!, sent.ignoreText);
   await writeFile(path.join(objects, "info", "alternates"), `${path.join(store.gitDir, "objects")}\n`);
   if (base) await copyFile(savedIndex(p, base.id), ctx.index!);

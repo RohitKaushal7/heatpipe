@@ -259,6 +259,25 @@ test("changed packages are installed first, for this run only", async () => {
   expect(e.message).toContain("broken");
 });
 
+test("nothing a run writes waits for the disk, and what its install left is there for the command", async () => {
+  const dir = await tempRepo({ "lock.yaml": "1\n" });
+  const install =
+    "mkdir -p node_modules; echo i > ~/of-install; echo t > /tmp/of-install; echo v > /var/tmp/of-install";
+  const r = await go(
+    newProject(),
+    dir,
+    lines(
+      "for d in . ~ /tmp /var/tmp; do findmnt -no OPTIONS -T $d | grep -c volatile; done",
+      "cat ~/of-install /tmp/of-install /var/tmp/of-install",
+      "stat -c %a /tmp /var/tmp",
+      "cd /tmp && mkdir d && ln of-install d/hard && mv d e && rm of-install && echo more >> e/hard && ls -d /tmp/[a-z] /tmp/of*",
+    ),
+    { spec: { ...SPEC, install, kept: [] }, depsKey: "k", out: ["/tmp/e/hard"] },
+  );
+  expect(r.stdout.split("\n")).toEqual(["1", "1", "1", "1", "i", "t", "v", "1777", "1777", "/tmp/e", ""]);
+  expect(r.files).toEqual({ "/tmp/e/hard": "t\nmore\n" });
+});
+
 test("a plain folder runs with no base and isn't a git repo there either", async () => {
   const dir = await tempDir({ "in.txt": "in\n" });
   await symlink("in.txt", path.join(dir, "link"));

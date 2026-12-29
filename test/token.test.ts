@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { newKey } from "../src/laptop/oracle-setup.ts";
 import { laptopId, socketDir } from "../src/laptop/places.ts";
-import { deleteToken, readToken, saveToken } from "../src/laptop/token.ts";
+import { deleteToken, packed, readToken, saveToken, unpacked } from "../src/laptop/token.ts";
 import { tempDir } from "./fixtures.ts";
 
 const before = { ...process.env };
@@ -67,4 +68,21 @@ test("a socket folder that belongs to someone else or is open to others isn't us
   process.env.XDG_RUNTIME_DIR = dir;
   delete process.env.HEATPIPE_SOCKETS;
   expect(() => socketDir()).toThrow("other users have access");
+});
+
+test("a key comes back from a keychain that reads backslashes its own way", () => {
+  // As GLib reads a value in a key file, which is where GNOME's keyring keeps what has no password.
+  const glib = (s: string) =>
+    s
+      .replace(/^\s+/, "")
+      .replace(/\\(.)/g, (_, c) => ({ n: "\n", s: " ", t: "\t", r: "\r", "\\": "\\" })[c as "n"] ?? c);
+  const { pem } = newKey();
+  const key = JSON.stringify({ tenancy: "ocid1.tenancy.oc1..a", ads: ["x:AP-1"], key: pem });
+  expect(glib(key)).not.toBe(key);
+  expect(packed(key)).not.toMatch(/[\\\n]/);
+  expect(unpacked(glib(packed(key)))).toBe(key);
+  expect(unpacked(glib(key))).toBe(key); // (one from before)
+  const token = `dop_v1_${"a1".repeat(32)}`;
+  expect(packed(token)).toBe(token); // (which an older heatpipe can read too)
+  expect(unpacked(glib(packed(token)))).toBe(token);
 });

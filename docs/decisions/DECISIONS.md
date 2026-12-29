@@ -221,3 +221,17 @@ It stays read-only. A form would have to write into files that people comment an
 itself, as it does for `waiting_costs`, so nothing changed between it and the daemon. The record has a project's key but not where it is, so the folders
 it was run in are kept too: a repo's own `heatpipe.toml` can't be found otherwise, and the last folder may have been a worktree
 that is gone. The value of a token or a variable has no place on the page.
+
+## D-28: Nothing a run writes waits for the disk
+
+30 Dec 2026, active. A database makes sure after every write that the disk has it. On a laptop `/tmp` is mostly in memory, so that costs nothing; on Oracle's network
+disk it takes 33 ms each time, and the tests of a project with a database per test took minutes instead of 13 seconds. A run's folder, its home, `/tmp` and
+`/var/tmp` are now overlays mounted `volatile`: Linux takes the writes and answers right away when a program asks for the disk. Nothing of a run has to survive
+a power cut, since the laptop has it all. Keeping `/tmp` in memory would have been as fast, but large files there would take the memory from the command. The bases
+and the kept caches, which later runs start from, are written as before.
+
+## D-29: A key is packed before it goes into the keychain
+
+30 Dec 2026, active. GNOME's keyring without a password, as Omarchy sets it up, is a text file, and reads `\n` in it as a new line. Oracle's key came back changed a few
+minutes after it was stored, when the keyring read its file again. With real new lines in a value, its next write would also have spoiled the file for all other
+programs. So what holds anything but plain letters, digits and signs is stored as base64. A DigitalOcean token stays as it is.
