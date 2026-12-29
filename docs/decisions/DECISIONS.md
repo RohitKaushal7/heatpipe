@@ -224,10 +224,12 @@ that is gone. The value of a token or a variable has no place on the page.
 
 ## D-28: Nothing a run writes waits for the disk
 
-30 Dec 2026, active. A database makes sure after every write that the disk has it. On a laptop `/tmp` is mostly in memory, so that costs nothing; on Oracle's network
-disk it takes 33 ms each time, and the tests of a project with a database per test took minutes instead of 13 seconds. A run's folder, its home, `/tmp` and
+30 Dec 2026, active. A database makes sure after every write that the disk has it. On a laptop `/tmp` is mostly in memory, so that costs nothing. On
+Oracle's network disk it took 33 ms each time while a machine was new, and 1.3 ms after a quarter of an hour, but most machines are gone by then. The tests of a
+project with a database per test took minutes instead of 13 seconds. A run's folder, its home, `/tmp` and
 `/var/tmp` are now overlays mounted `volatile`: Linux takes the writes and answers right away when a program asks for the disk. Nothing of a run has to survive
-a power cut, since the laptop has it all. Keeping `/tmp` in memory would have been as fast, but large files there would take the memory from the command. The bases
+a power cut, since the laptop has it all. Keeping `/tmp` in memory would have been as fast, but large files there would take the memory from the command. A file that is
+opened for waiting writes (`O_DSYNC`), which few programs do, still waits. The bases
 and the kept caches, which later runs start from, are written as before.
 
 ## D-29: A key is packed before it goes into the keychain

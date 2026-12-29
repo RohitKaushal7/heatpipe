@@ -4,8 +4,8 @@
 set -e
 as_hp() { setpriv --reuid hp --regid hp --init-groups --no-new-privs -- "$@"; }
 
-# Lays the run's own folder over another. Nothing here has to outlive a power cut, so no write waits until the disk has it (volatile): at
-# Oracle that takes 33 ms, and a project whose tests have a database each took minutes there instead of seconds.
+# Lays the run's own folder over another. Nothing here has to outlive a power cut, so no program waits until the disk has what it wrote
+# (volatile): on a new machine at Oracle that takes 33 ms, and a project whose tests have a database each took minutes instead of seconds.
 layer() { # what lies below, the run's own folder, where
   rm -rf "$HP_SCRATCH/$2-work/work/incompat" # (else it could be used only once, and a command comes after its install)
   set -- "lowerdir=$1,upperdir=$HP_SCRATCH/$2,workdir=$HP_SCRATCH/$2-work" "$3"
