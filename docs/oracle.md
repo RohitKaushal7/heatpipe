@@ -46,7 +46,8 @@ three generations of AMD processors. If Oracle has no room for the one you chose
 
 `heatpipe init` offers the sizes that your account may have. A trial account usually allows one machine at a time.
 
-A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 200 GB disk 108 MB per second.
+A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 200 GB disk 108 MB per second. If you make `disk` larger, that applies from
+the machine after the next one. If you make it smaller, the next machine is set up from scratch.
 
 ## What is different
 
@@ -73,6 +74,9 @@ Measured on 29 December 2026 in Mumbai, with 16 CPUs, from asking for a machine 
 
 The kept disk costs $0.06 per GB per month, so $3 for 50 GB. The first 200 GB in an account are free, and heatpipe uses at most twice the size of your disk.
 Other disks in the account count towards those 200 GB too.
+
+If you delete a machine on Oracle's website, let it delete the boot volume too. A disk that is left behind keeps costing money. `heatpipe status` shows such
+disks, and `heatpipe down` followed by the name deletes one.
 
 Oracle bills machines by the second. `heatpipe status` calculates with Oracle's list prices of December 2026, because Oracle doesn't tell a program what
 the account pays.

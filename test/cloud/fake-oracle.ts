@@ -40,10 +40,14 @@ type Next = {
   unknownKey?: number;
   /** What the key may not do: calls that start with one of these. Oracle says of these what it says of things that don't exist. */
   deny?: string[];
+  /** It has forgotten what was asked for with which token. */
+  forgetTokens?: boolean;
   /** This many starts are refused because there were too many. */
   tooMany?: number;
   /** Shapes it has no room for. */
   full?: string[];
+  /** An availability domain without room for anything. */
+  fullAd?: string;
   /** The same, but its report on that doesn't know it yet. */
   fullUnsaid?: string[];
   /** Kinds this account can't have at all. */
@@ -64,7 +68,9 @@ type Next = {
 const PLAIN = "Canonical-Ubuntu-24.04-2026.11.05-0";
 
 /** Speaks as much of Oracle's API as heatpipe uses, checks every signature, and can misbehave. */
-export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: number; plain?: string } = {}) {
+export function fakeOracle(
+  o: { host?: DropletHost; clock?: Clock; cores?: number; plain?: string; ads?: string[] } = {},
+) {
   const clock = o.clock ?? realClock;
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const ocid = (kind: string) =>
@@ -76,7 +82,7 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     region: "ap-test-1",
     compartment: ocid("compartment"),
     subnet: ocid("subnet"),
-    ads: ["test:AD-1"],
+    ads: o.ads ?? ["test:AD-1"],
     key: pair.privateKey.export({ type: "pkcs8", format: "pem" }) as string,
   };
   /** Any other key that it accepts, by its fingerprint. */
@@ -159,15 +165,15 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
 
   async function launch(req: Request, text: string): Promise<Response> {
     const token = req.headers.get("opc-retry-token") ?? "";
-    const before = tokens.get(token);
-    if (before)
-      return before.body === text
-        ? json(shown(machines.get(before.id)!))
-        : said(409, "InvalidatedRetryToken", "The retry token was used before, for something else.");
     if (next.tooMany) {
       next.tooMany--;
       return said(429, "TooManyRequests", "Too many requests for the tenant");
     }
+    const before = next.forgetTokens ? undefined : tokens.get(token);
+    if (before)
+      return before.body === text
+        ? json(shown(machines.get(before.id)!))
+        : said(409, "InvalidatedRetryToken", "The retry token was used before, for something else.");
     const body = JSON.parse(text);
     if (body.compartmentId !== key.compartment || body.createVnicDetails?.subnetId !== key.subnet) return missing();
     const { ocpus } = body.shapeConfig;
@@ -187,6 +193,7 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     disk ??= putVolume({
       displayName: `${body.displayName} (Boot Volume)`,
       sizeInGBs: body.sourceDetails.bootVolumeSizeInGBs ?? 47,
+      availabilityDomain: body.availabilityDomain,
     });
     const m: FakeInstance = {
       ...{ id: ocid("instance"), displayName: body.displayName, freeformTags: body.freeformTags ?? {} },
@@ -231,7 +238,10 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
         ...body,
         shapeAvailabilities: body.shapeAvailabilities.map((s: { instanceShape: string }) => ({
           ...s,
-          availabilityStatus: next.full?.includes(s.instanceShape) ? "OUT_OF_HOST_CAPACITY" : "AVAILABLE",
+          availabilityStatus:
+            next.full?.includes(s.instanceShape) || next.fullAd === body.availabilityDomain
+              ? "OUT_OF_HOST_CAPACITY"
+              : "AVAILABLE",
         })),
       });
     }
@@ -265,8 +275,19 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
     }
     if (what === "bootVolumes") {
       if (!id && req.method === "GET")
-        return inOurs && url.searchParams.get("availabilityDomain") ? paged(url, there().map(volumeShown)) : missing();
+        return inOurs && url.searchParams.get("availabilityDomain")
+          ? paged(
+              url,
+              there()
+                .filter((v) => v.availabilityDomain === url.searchParams.get("availabilityDomain"))
+                .map(volumeShown),
+            )
+          : missing();
       if (!id) {
+        if (next.tooMany) {
+          next.tooMany--;
+          return said(429, "TooManyRequests", "Too many requests for the tenant");
+        }
         const token = req.headers.get("opc-retry-token") ?? "";
         const before = tokens.get(token);
         if (before) return json(volumeShown(volumes.get(before.id)!));
@@ -277,7 +298,10 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
         const holder = holderOf(source.id);
         if (holder) await o.host?.save(holder.displayName, body.displayName);
         const { displayName, freeformTags } = body;
-        const v = putVolume({ displayName, freeformTags, sizeInGBs: source.sizeInGBs });
+        if ((body.sizeInGBs ?? source.sizeInGBs) < source.sizeInGBs)
+          return said(400, "InvalidParameter", "A copy can't be smaller than its source.");
+        const v = putVolume({ displayName, freeformTags, sizeInGBs: body.sizeInGBs ?? source.sizeInGBs });
+        v.availabilityDomain = body.availabilityDomain;
         v.readyAt = clock.now() + (next.copyTakes ?? 0);
         v.filledAt = v.readyAt + 60_000;
         v.lifecycleState = "PROVISIONING";

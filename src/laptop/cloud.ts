@@ -11,10 +11,15 @@ export type Cloud = {
   readonly seesOff: boolean;
   /** How many saved machines are worth what it costs to keep them: the newest, and perhaps one to fall back on. */
   readonly keeps: number;
+  /** The disks that nothing uses at this moment: the saved ones, and those whose machine went without them. None where a disk always goes
+   * with its machine. `name` is the saved machine's, or the machine's. */
+  idleDisks(): Promise<IdleDisk[]>;
+  /** Only src/laptop/remove.ts may call this. */
+  removeDisk(id: string): Promise<void>;
   /** Resolves once the account can have one more machine of this size. Where only a few fit, one that is on its way out holds its place
    * until it is gone: then `late` is called, and it takes a minute or more. To be asked before a machine is in the record, which
    * gives one up that takes long to appear. */
-  room(size: string, late: () => void): Promise<void>;
+  room(size: string, tag: string, late: () => void): Promise<void>;
   /** A server of its own in that region, to tell by how far that is. */
   near(region: string): string;
   /** Where a person sees a machine. */
@@ -65,6 +70,7 @@ export type CloudMachine = {
   region: string;
   createdAt: number;
 };
+export type IdleDisk = { id: string; name: string; bytes: number; isSaved: boolean };
 export type CloudImage = {
   id: string;
   name: string;

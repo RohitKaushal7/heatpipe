@@ -142,25 +142,28 @@ test.concurrent("only SSH comes in, and commands can't reach the metadata or pri
 /** At Oracle a machine that only switches itself off goes on being billed, so it has Oracle stop it. */
 const AT = "HEATPIPE_OCI_API=http://169.254.169.254";
 const asked = (m: { sh(cmd: string): Promise<string> }) => m.sh("cat /etc/heatpipe-test/asked 2>/dev/null || true");
-/** (A container that is off can't be asked what it did before.) */
-const STAY = "systemctl mask --runtime poweroff.target >/dev/null 2>&1";
 
-test.concurrent("at Oracle it has itself stopped, and switches off", async () => {
-  const [m, seen] = await Promise.all([droplet({ cloud: "oracle" }), droplet({ cloud: "oracle" })]);
-  expect(await m.code(`${OFF} ours`)).toBe(0);
-  await m.sh(`${AT} ${OFF} now`).catch(() => {});
-  expect(await m.isOff()).toBe(true);
-  await seen.sh(`${STAY}; ${AT} ${OFF} now || true`);
-  const id = await seen.sh("curl -s -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/id");
-  expect(await asked(seen)).toBe(`POST /20160918/instances/${id}?action=STOP`);
-  expect(await seen.sh("ls /run | grep -c heatpipe-stop || true")).toBe("0"); // (no key is left lying there)
+test.concurrent("at Oracle it has itself stopped, and leaves the switching off to Oracle", async () => {
+  const m = await droplet({ cloud: "oracle" });
+  expect(await m.sh(`${OFF} ours; echo $?`)).toBe("0");
+  expect(await m.sh(`${AT} ${OFF} now; echo $?`)).toBe("0");
+  const id = await m.sh("curl -s -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/id");
+  expect(await asked(m)).toBe(`POST /20160918/instances/${id}?action=STOP`);
+  expect(await m.sh("ls /run | grep -c heatpipe-stop || true")).toBe("0"); // (no key is left lying there)
+  expect(await m.isOff(1500)).toBe(false);
 }, 60_000);
 
-test.concurrent("if Oracle refuses, or can't be asked, it is off all the same", async () => {
+test.concurrent("if Oracle doesn't stop it, it stays on and asks again: switched off it would cost the same, and ask no more", async () => {
   for (const what of ["login", "POST"]) {
     const m = await droplet({ cloud: "oracle" });
-    await m.sh(`echo ${what} > /etc/heatpipe-test/refuses; ${AT} ${OFF} now`).catch(() => {});
-    expect([what, await m.isOff()]).toEqual([what, true]);
+    await m.sh(
+      `echo ${what} > /etc/heatpipe-test/refuses; mkdir -p /run/heatpipe; touch -d '1 hour ago' /run/heatpipe/alive`,
+    );
+    expect([what, await m.sh(`${AT} ${OFF} now >/dev/null 2>&1; echo $?`)]).toEqual([what, "2"]);
+    await m.sh(`${AT} ${OFF} check`);
+    expect([what, await m.isOff(1500), await asked(m)]).toEqual([what, false, ""]);
+    await m.sh(`echo > /etc/heatpipe-test/refuses; ${AT} ${OFF} check`);
+    expect([what, await asked(m)]).toEqual([what, expect.stringContaining("action=STOP")]);
   }
 }, 60_000);
 

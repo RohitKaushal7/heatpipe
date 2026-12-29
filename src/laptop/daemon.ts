@@ -107,7 +107,7 @@ export async function runDaemon(): Promise<void> {
     const settings = JSON.stringify(account);
     if (kept.settings !== settings) {
       kept.settings = settings;
-      kept.keeper.renew(account, cloudFor(account, kept.token)); // (at Oracle the cloud goes by the size and the disk too)
+      kept.keeper.renew(account, cloudFor(account, kept.token), true); // (at Oracle the cloud goes by the size and the disk too)
       db.keepAccount(account);
     }
     const token = asked ? await readToken(account.name) : null;

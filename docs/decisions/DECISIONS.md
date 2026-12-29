@@ -197,5 +197,6 @@ and only one is kept, not two.
 One that switches itself off is billed there as if it were on. Oracle can let a machine act under its own name, so ours may stop themselves, and then only
 the disk is billed. They may not delete themselves: that takes more rights, and one that was stopped by mistake can be started again. This takes the place of
 the watcher, which stays for DigitalOcean. The price: a machine that hangs completely isn't stopped by anybody until the laptop is back.
+If Oracle can't be asked, the machine stays on and asks again every minute, because switched off it would cost the same.
 
 "Not allowed" and "not there" are one answer at Oracle, so a machine only counts as gone when Oracle shows it as deleted, or a list that has to be there lacks it.

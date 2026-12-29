@@ -119,6 +119,8 @@ export function digitalOcean(token: string, o: { api?: string; pause?: number } 
     seesOff: true,
     keeps: 2,
     room: async () => {},
+    idleDisks: async () => [],
+    removeDisk: async () => {},
     near: (region) => `${region}.digitaloceanspaces.com`,
     page: (id) => `https://cloud.digitalocean.com/droplets/${id}`,
     plain: async () => "ubuntu-24-04-x64",

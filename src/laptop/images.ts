@@ -11,9 +11,9 @@ export const imageName = (tag: string, now: number) =>
 const newestFirst = (images: ImageEntry[]) =>
   images.filter((i) => i.state === "ready").sort((a, b) => b.madeAt - a.madeAt);
 
-/** Whether a machine has anything that the newest image lacks. */
-export function isWorthSaving(holds: Holds, images: ImageEntry[]): boolean {
-  const [newest] = newestFirst(images).filter((i) => !i.bad);
+/** Whether a machine has anything that the newest image lacks, of those that fit on a disk of this size. */
+export function isWorthSaving(holds: Holds, images: ImageEntry[], disk = Number.POSITIVE_INFINITY): boolean {
+  const [newest] = newestFirst(images).filter((i) => !i.bad && i.minDisk <= disk);
   const lacks = (kind: keyof Holds) =>
     Object.entries(holds[kind]).some(([key, what]) => newest?.holds[kind][key] !== what);
   return lacks("bases") || lacks("setup");

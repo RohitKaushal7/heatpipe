@@ -485,7 +485,7 @@ async function whatIsWrong(account: string, cloud: Cloud): Promise<string | null
   const [now, before] = [await cloud.account(), db.team(account)];
   const isEmpty = db.machines(account).length + db.images(account).length === 0;
   // At Oracle that is only another compartment, as after setting it up anew, and with nothing left in the old one there is nothing to lose.
-  if (before && before.id !== now.id && !(isEmpty && (now.team === null || before.id.startsWith("ocid1."))))
+  if (before && before.id !== now.id && !(isEmpty && (now.team === null || before.id.includes("ocid1."))))
     return now.team
       ? `This token is for team ${now.team}, but "${account}" belongs to team ${before.name}. Create a separate account for another team: heatpipe init --account NAME`
       : `This key is for another compartment than the one that the machines and saved disks of "${account}" are in, so heatpipe could no longer delete them. Create a separate account for it: heatpipe init --account NAME`;

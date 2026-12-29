@@ -69,6 +69,11 @@ async function tryOnce(d: Tools, o: Wanted): Promise<MachineEntry | null> {
     const { region, image, keys } = o;
     const tags = ["heatpipe", o.tag];
     const id = await d.cloud.create({ name: e.name, tags, size: e.size, region, image, keys, userData });
+    if (!d.db.machine(e.name)) {
+      // The laptop may have slept meanwhile, and the record given it up. It is there now, so it goes back in, to be deleted.
+      d.db.reviveMachine({ ...e, id, state: "maybe" });
+      throw new Error("Starting the machine took too long, so heatpipe deletes it. Try again.");
+    }
     d.db.changeMachine(e.name, { id });
     return { ...e, id };
   } catch (error) {

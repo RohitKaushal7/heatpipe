@@ -24,16 +24,19 @@ async function start() {
   const d = { cloud: digitalOcean(fake.token, { api: fake.url, pause: 1 }), db, clock };
   let keys = 0;
   const fresh = async () => ({ hostKey: `ssh-ed25519 KEY${++keys}`, userData: "#cloud-config\n{}" });
-  const make = () =>
-    makeMachine(d, {
-      account: "work",
-      tag: TAG,
-      size: SIZE,
-      region: "blr1",
-      image: "ubuntu-24-04-x64",
-      keys: ["7"],
-      fresh,
-    });
+  const make = (cloud = d.cloud) =>
+    makeMachine(
+      { ...d, cloud },
+      {
+        account: "work",
+        tag: TAG,
+        size: SIZE,
+        region: "blr1",
+        image: "ubuntu-24-04-x64",
+        keys: ["7"],
+        fresh,
+      },
+    );
   const deletes = () => fake.calls.filter((c) => c.startsWith("DELETE"));
   return { clock, fake, db, d, make, deletes };
 }
@@ -332,4 +335,18 @@ test("heatpipe has an SSH key of its own, made once, for this user only", async 
   expect(a.public).toMatch(/^ssh-ed25519 \S+ heatpipe$/);
   expect((await stat(a.file)).mode & 0o777).toBe(0o600);
   expect(sh(dir, "ssh-keygen", "-y", "-f", a.file)).toBe(a.public);
+});
+
+test("a machine that is made after the record gave it up is put back in it, to be deleted", async () => {
+  const s = await start();
+  const create = async (o: Parameters<typeof s.d.cloud.create>[0]) => {
+    const id = await s.d.cloud.create(o);
+    s.db.dropMachine(o.name, "it took too long", s.clock.now());
+    return id;
+  };
+  await expect(s.make({ ...s.d.cloud, create })).rejects.toThrow("took too long");
+  const [e] = s.db.machines();
+  expect(e).toMatchObject({ id: `${only(s).id}`, state: "maybe" });
+  expect(await removeMachine(e!.name, s.d, { why: "idle" })).toBe("gone");
+  expect(s.fake.machines.size).toBe(0);
 });

@@ -38,8 +38,13 @@ export async function lookAt(e: MachineEntry, d: Tools): Promise<Look> {
     d.db.changeMachine(e.name, { id: m.id, matchedAt: null, bareAt: e.bareAt ?? d.clock.now() });
     return "fading";
   }
-  d.db.changeMachine(e.name, { id: m.id, address: m.address, matchedAt: d.clock.now(), bareAt: null });
-  return m.status === "off" || m.status === "archive" ? "off" : "on";
+  const now = d.clock.now();
+  d.db.changeMachine(e.name, { id: m.id, address: m.address ?? e.address, matchedAt: now, bareAt: null });
+  if (m.status !== "off" && m.status !== "archive") return "on";
+  // Where one has to be stopped from outside to be off, that ends the bill. It did it by itself an hour after it last heard of us, or before.
+  if (!d.cloud.seesOff && !e.paidUntil)
+    d.db.changeMachine(e.name, { paidUntil: Math.min(now, (e.heard?.at ?? now) + times().lost + times().unanswered) });
+  return "off";
 }
 
 export type Removed =
@@ -122,6 +127,24 @@ function dropIfGone(e: MachineEntry, d: Tools, why: string): Removed {
   }
   d.db.dropMachine(e.name, why, d.clock.now());
   return "gone";
+}
+
+export type LeftDisk = { id: string; name: string; bytes: number; isSaved: boolean };
+/** Disks of this laptop's that cost money and that nothing will ever use or delete: of machines that are gone for a while, as when somebody
+ * deletes one in the cloud's own pages, and saved ones that the record doesn't know. */
+export async function leftDisks(d: Tools, tag: string): Promise<LeftDisk[]> {
+  const known = new Set(d.db.images().map((i) => i.name));
+  return (await d.cloud.idleDisks()).filter((disk) => {
+    if (disk.isSaved) return disk.name.startsWith(`${tag}-`) && !known.has(disk.name);
+    const gone = d.db.machine(disk.name) ? null : d.db.gone(disk.name);
+    return gone !== null && Math.abs(d.clock.now() - gone.at) >= 10 * 60_000; // (with most it takes a minute)
+  });
+}
+/** Because a person said so, by its name. */
+export async function removeLeftDisk(name: string, d: Tools, tag: string): Promise<boolean> {
+  const all = (await leftDisks(d, tag)).filter((x) => x.name === name);
+  for (const { id } of all) await d.cloud.removeDisk(id);
+  return all.length > 0;
 }
 
 export async function removeImage(name: string, d: Tools): Promise<"gone" | "mismatch" | "unreachable" | "refused"> {

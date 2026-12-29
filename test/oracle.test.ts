@@ -11,13 +11,23 @@ const fakes: FakeOracle[] = [];
 afterEach(() => {
   for (const f of fakes.splice(0)) f.stop();
 });
-function start(o: { size?: string; disk?: number; cores?: number } = {}) {
+type Start = { size?: string; disk?: number; cores?: number; ads?: string[]; sleep?: (ms: number) => void };
+function start(o: Start = {}) {
   const clock = movedClock();
-  const fake = fakeOracle({ clock, cores: o.cores });
+  const fake = fakeOracle({ clock, cores: o.cores, ads: o.ads });
   fakes.push(fake);
   // (what it waits for passes on the fake's clock)
-  const sleep = async (ms: number) => clock.pass(ms);
-  return { fake, clock, cloud: oracleCloud(fake.token, { api: fake.url, sleep, size: o.size, disk: o.disk }) };
+  const sleep = async (ms: number) => (o.sleep ? o.sleep(ms) : clock.pass(ms));
+  const { size, disk } = o;
+  return { fake, clock, cloud: oracleCloud(fake.token, { api: fake.url, sleep, now: clock.now, size, disk }) };
+}
+/** From the first call like this on, something else is the matter. */
+function after(s: ReturnType<typeof start>, call: string, then: () => void): void {
+  s.fake.hooks.after = (c) => {
+    if (!c.startsWith(call)) return;
+    s.fake.hooks.after = undefined;
+    then();
+  };
 }
 const TAG = "heatpipe-12345678";
 const PUBLIC = "ssh-ed25519 AAAA heatpipe";
@@ -291,7 +301,7 @@ test("while the one before is on its way out, the next waits for its place", asy
   );
   let isLate = false;
   const soon = s.cloud
-    .room("e5-16-32", () => {
+    .room("e5-16-32", TAG, () => {
       isLate = true;
     })
     .then(() => want(s, { name: "heatpipe-ghijkl" }))
@@ -312,6 +322,131 @@ test("more than the account may have is refused at once, and says how much that 
   expect(e.status).toBe(422);
   expect(e.message).toBe("This Oracle account can have 12 CPUs of that kind at a time, and 16 are asked for.");
   expect(launches(s)).toBe(0);
+});
+
+test("a refusal after a lost answer doesn't mean that nothing was made", async () => {
+  for (const [what, then] of [
+    ["too many", { tooMany: 1000 }],
+    ["not known", { unknownKey: 1000 }],
+  ] as const) {
+    const s = start();
+    const w = await want(s);
+    s.fake.next.loseAnswer = "POST /instances";
+    after(s, "POST /instances", () => Object.assign(s.fake.next, then));
+    expect([what, await refusal(s.cloud.create(w))]).toEqual([what, expect.any(CloudUnreachable)]);
+    expect(s.fake.machines.size).toBe(1); // (it was, and is found by its name)
+  }
+});
+
+test("nor is a second one made elsewhere, when it isn't certain that there is none", async () => {
+  const s = start();
+  const w = await want(s);
+  s.fake.next.loseAnswer = "POST /instances";
+  after(s, "POST /instances", () => Object.assign(s.fake.next, { fullUnsaid: ["VM.Standard.E5.Flex"] }));
+  s.fake.next.forgetTokens = true;
+  expect(await refusal(s.cloud.create(w))).toBeInstanceOf(CloudUnreachable);
+  expect(s.fake.machines.size).toBe(1);
+});
+
+test("a laptop that slept while it waited its turn doesn't ask any more", async () => {
+  const s: ReturnType<typeof start> = start({ sleep: () => s.clock.pass(2 * 3_600_000) });
+  const w = await want(s);
+  s.fake.next.tooMany = 1;
+  expect(await refusal(s.cloud.create(w))).toBeInstanceOf(CloudRefused);
+  expect([launches(s), s.fake.machines.size]).toEqual([1, 0]);
+});
+
+test("all of a start together takes less than the two minutes after which the record gives it up", async () => {
+  const s = start();
+  const w = await want(s);
+  s.fake.next.tooMany = 4;
+  s.fake.next.fullUnsaid = ["VM.Standard.E5.Flex"];
+  after(s, "POST /instances", () => {});
+  const at = s.clock.now();
+  s.fake.hooks.after = (c) => {
+    if (c.startsWith("POST /instances 500")) s.fake.next.tooMany = 1000;
+  };
+  expect(await refusal(s.cloud.create(w))).toBeInstanceOf(CloudRefused);
+  expect(s.clock.now() - at).toBeLessThanOrEqual(110_000);
+});
+
+test("a copy that is refused for the moment is asked for again, and one whose answer is lost isn't given up", async () => {
+  const s = await saved();
+  s.fake.next.tooMany = 1;
+  after(s, "POST /bootVolumes", () => {});
+  await s.next("heatpipe-ghijkl");
+  expect((await s.cloud.images()).length).toBe(1);
+  const id = s.fake.named("heatpipe-ghijkl")!.id;
+  await s.cloud.off(id);
+  s.fake.next.loseAnswer = "POST /bootVolumes";
+  after(s, "POST /bootVolumes", () => Object.assign(s.fake.next, { tooMany: 1000 }));
+  expect(await refusal(s.cloud.save(id, "another"))).toBeInstanceOf(CloudUnreachable);
+  s.fake.next.tooMany = 0;
+  expect((await s.cloud.images()).map((i) => i.name).sort()).toEqual([NAME, "another"].sort());
+});
+
+test("another laptop's machine that is stopped isn't waited for", async () => {
+  const s = start();
+  s.fake.next.full = ["VM.Standard.E4.Flex"];
+  const theirs = await s.cloud.create({ ...(await want(s)), tags: ["heatpipe", "heatpipe-87654321"] });
+  await s.cloud.off(theirs);
+  const at = s.clock.now();
+  let isLate = false;
+  const e = await refusal(
+    s.cloud.room("e5-16-32", TAG, () => {
+      isLate = true;
+    }),
+  );
+  expect(e.message).toContain("too few of them are free");
+  expect([isLate, s.clock.now() - at]).toEqual([false, 0]);
+});
+
+test("with the kept disk where there is no room, the machine is made elsewhere from plain Ubuntu", async () => {
+  const s = start({ ads: ["test:AD-1", "test:AD-2"] });
+  const first = await s.cloud.create(await want(s));
+  expect(s.fake.machines.get(first)!.availabilityDomain).toBe("test:AD-1");
+  await s.cloud.off(first);
+  await s.cloud.save(first, NAME);
+  await s.cloud.remove(first);
+  s.fake.next.fullAd = "test:AD-1";
+  await s.cloud.room("e5-16-32", TAG, () => {});
+  const id = await s.cloud.create(await want(s, { name: "heatpipe-ghijkl", image: NAME }));
+  const m = s.fake.machines.get(id)!;
+  expect([m.availabilityDomain, (m.asked.sourceDetails as { sourceType: string }).sourceType]).toEqual([
+    "test:AD-2",
+    "image",
+  ]);
+  expect((await s.cloud.images()).length).toBe(1);
+  s.fake.next.fullAd = undefined;
+  const back = await s.cloud.create(await want(s, { name: "heatpipe-mnopqr", image: NAME }));
+  expect(s.fake.machines.get(back)!.availabilityDomain).toBe("test:AD-1");
+});
+
+test("a machine whose address can't be read is there all the same, and can be deleted", async () => {
+  const s = start();
+  s.fake.next.deny = ["GET /vnicAttachments"];
+  const id = await s.cloud.create(await want(s));
+  expect(await s.cloud.get(id)).toMatchObject({ id, address: null, status: "active" });
+});
+
+test("with a larger disk in the configuration, the next copy is as large", async () => {
+  const s = await saved();
+  const larger = oracleCloud(s.fake.token, { api: s.fake.url, sleep: async () => {}, now: s.clock.now, disk: 200 });
+  await larger.create(await want(s, { name: "heatpipe-ghijkl", image: NAME }));
+  expect((await larger.images())[0]).toMatchObject({ minDisk: 200 });
+});
+
+test("disks that nothing uses any more are told apart from those in use and those kept", async () => {
+  const s = await saved();
+  const id = await s.next("heatpipe-ghijkl");
+  expect(await s.cloud.idleDisks()).toMatchObject([{ name: NAME, isSaved: true, bytes: 50e9 }]);
+  // Somebody deletes the machine in Oracle's own pages, which keep the disk if they aren't told otherwise.
+  const { disk } = s.fake.machines.get(id)!;
+  s.fake.machines.get(id)!.lifecycleState = "TERMINATED";
+  const left = (await s.cloud.idleDisks()).find((d) => !d.isSaved)!;
+  expect(left).toEqual({ id: disk, name: "heatpipe-ghijkl", isSaved: false, bytes: 50e9 });
+  await s.cloud.removeDisk(left.id);
+  expect((await s.cloud.idleDisks()).map((d) => d.name)).toEqual([NAME]);
 });
 
 test("the sizes: those the account may have, and the one that somebody wrote down", async () => {
@@ -336,7 +471,7 @@ test("what the key may not do is named, and a good one lacks nothing", async () 
   expect(await s.cloud.missing()).toEqual(["disks", "the network"]);
   s.fake.next.deny = ["GET /services/compute", "POST /computeCapacityReports"];
   expect(await s.cloud.missing()).toEqual(["the account's limits", "Oracle's free capacity"]);
-  expect(await s.cloud.account()).toMatchObject({ id: s.fake.key.compartment, team: null });
+  expect(await s.cloud.account()).toMatchObject({ id: `ap-test-1/${s.fake.key.compartment}`, team: null });
 });
 
 test("a token that isn't one says what it lacks, and never shows the key", () => {

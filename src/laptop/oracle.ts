@@ -102,11 +102,18 @@ const isFull = (e: unknown): boolean => e instanceof OracleRefused && e.code ===
 /** Oracle Cloud's API. `disk` and `size` are what the account's configuration says. `sleep` is how it waits. */
 export function oracleCloud(
   token: string,
-  o: { api?: string; size?: string; disk?: number; sleep?: (ms: number) => Promise<unknown> } = {},
+  o: {
+    api?: string;
+    size?: string;
+    disk?: number;
+    sleep?: (ms: number) => Promise<unknown>;
+    now?: () => number;
+  } = {},
 ): Cloud {
   const me = readOracleKey(token);
   const api = o.api ?? process.env.HEATPIPE_OCI_API;
   const sleep = o.sleep ?? Bun.sleep;
+  const now = o.now ?? Date.now;
   const size = o.disk ?? DISK;
   const q = encodeURIComponent;
   const ours = `compartmentId=${q(me.compartment)}`;
@@ -173,21 +180,47 @@ export function oracleCloud(
     throw new OracleRefused(`Oracle says: ${message.replace(/\.$/, "")}${hint || "."}`, status, code);
   }
   /** The same until there is an answer. A key that was just made is refused by some of its servers for minutes. */
-  async function ask(method: string, path: string, body?: Json, retryToken?: string): Promise<Answer> {
+  async function ask(method: string, path: string, body?: Json): Promise<Answer> {
     for (let tries = 1; ; tries++) {
       try {
-        return await once(method, path, body, retryToken);
+        return await once(method, path, body);
       } catch (e) {
-        const isPassing = e instanceof OracleRefused && (e.status === 401 || (e.status === 429 && !retryToken));
+        const isPassing = e instanceof OracleRefused && (e.status === 401 || e.status === 429);
         if (!(e instanceof CloudUnreachable || isPassing) || tries === TRIES) throw e;
         await sleep((SECOND / 2) * 2 ** (tries - 1));
       }
     }
   }
-  async function one<T extends { id: string }>(method: string, path: string, body?: Json, t?: string): Promise<T> {
-    const { said } = await ask(method, path, body, t);
-    if (typeof (said as T | null)?.id !== "string") throw unreachable("its answer isn't what was asked for");
-    return said as T;
+  const whole = <T extends { id: string }>(a: Answer): T => {
+    if (typeof (a.said as T | null)?.id !== "string") throw unreachable("its answer isn't what was asked for");
+    return a.said as T;
+  };
+  const one = async <T extends { id: string }>(method: string, path: string): Promise<T> =>
+    whole<T>(await ask(method, path));
+  /** Has something made, and asks again under the same token, by which Oracle knows that it is the same. Until `until`: a laptop that
+   * slept meanwhile has given it up. It takes about one start a minute, for everybody in the account together.
+   *
+   * Once an answer was lost, a refusal says nothing about what became of the first. Then it isn't known whether there is something. */
+  async function make<T extends { id: string }>(path: string, body: Json, token: string, until: number): Promise<T> {
+    let isUnsure = false;
+    for (let tries = 1; ; tries++) {
+      try {
+        return whole<T>(await once("POST", path, body, token));
+      } catch (e) {
+        if (e instanceof CloudUnreachable) isUnsure = true;
+        const isBusy = e instanceof OracleRefused && e.status === 429;
+        const isPassing = isBusy || e instanceof CloudUnreachable || (e instanceof OracleRefused && e.status === 401);
+        const wait = isBusy ? 20 * SECOND : (SECOND / 2) * 2 ** (tries - 1);
+        let canGoOn = isPassing && (isBusy || tries < TRIES) && now() + wait <= until;
+        if (canGoOn) await sleep(wait);
+        canGoOn &&= now() <= until;
+        if (canGoOn) continue;
+        if (isUnsure) throw e instanceof CloudUnreachable ? e : unreachable((e as Error).message);
+        if (isBusy)
+          throw new CloudRefused("Oracle takes no more starts from this account at the moment. Try again later.", 429);
+        throw e;
+      }
+    }
   }
   /** All of a list. It comes 100 at a time. A list that can't be had is "not allowed", whatever Oracle calls it: a list of nothing
    * would be an empty one. */
@@ -210,6 +243,13 @@ export function oracleCloud(
   async function addressOf(id: string): Promise<string | null> {
     const known = addresses.get(id);
     if (known) return known;
+    // (that it can't be read is no reason not to know the machine, or not to delete it)
+    return lookUp(id).catch((e) => {
+      if (e instanceof CloudRefused) return null;
+      throw e;
+    });
+  }
+  async function lookUp(id: string): Promise<string | null> {
     const [first] = await all<{ vnicId?: string }>(`/20160918/vnicAttachments?${ours}&instanceId=${q(id)}`);
     if (!first?.vnicId) return null;
     const { said } = await ask("GET", `/20160918/vnics/${q(first.vnicId)}`);
@@ -254,38 +294,45 @@ export function oracleCloud(
   /** The disks that are kept, and used by nothing. Oracle still shows the disk of a machine that has just gone, as if it were free, but
    * also that a machine had it. */
   async function kept(name?: string): Promise<(Disk & { ad: string })[]> {
+    const free = await unused((d, uses) => d.freeformTags?.heatpipe === SAVED && uses.length === 0);
+    return free.filter((d) => name === undefined || d.displayName === name);
+  }
+  type Use = { bootVolumeId: string; instanceId: string };
+  async function unused(isIt: (d: Disk, uses: Use[]) => boolean): Promise<(Disk & { ad: string })[]> {
     const found = await Promise.all(
       me.ads.map(async (ad) => {
         const about = `${ours}&availabilityDomain=${q(ad)}`;
         const [disks, uses] = await Promise.all([
           all<Disk>(`/20160918/bootVolumes?${about}`),
-          all<{ bootVolumeId: string }>(`/20160918/bootVolumeAttachments?${about}`),
+          all<Use>(`/20160918/bootVolumeAttachments?${about}`),
         ]);
-        const used = new Set(uses.map((u) => u.bootVolumeId));
+        const of = Map.groupBy(uses, (u) => u.bootVolumeId);
         return disks
-          .filter((d) => d.freeformTags?.heatpipe === SAVED && !used.has(d.id))
-          .filter((d) => /^(PROVISIONING|RESTORING|AVAILABLE)$/.test(d.lifecycleState))
+          .filter((d) => /^(PROVISIONING|RESTORING|AVAILABLE)$/.test(d.lifecycleState) && isIt(d, of.get(d.id) ?? []))
           .map((d) => ({ ...d, ad }));
       }),
     );
-    return found.flat().filter((d) => name === undefined || d.displayName === name);
+    return found.flat();
   }
-  async function copy(id: string, ad: string, name: string, retryToken: string): Promise<void> {
+  /** As large as the configuration says, or as the disk is if that is larger: a copy can't be smaller. The machine that starts from it
+   * finds out by itself. */
+  async function copy(disk: Pick<Disk, "id" | "sizeInGBs">, ad: string, name: string, token: string, until: number) {
     const about = {
       ...{ compartmentId: me.compartment, availabilityDomain: ad, displayName: name, vpusPerGB: FAST },
-      ...{ freeformTags: { heatpipe: SAVED }, sourceDetails: { type: "bootVolume", id } },
+      ...{ sizeInGBs: Math.max(size, disk.sizeInGBs), freeformTags: { heatpipe: SAVED } },
+      sourceDetails: { type: "bootVolume", id: disk.id },
     };
-    await one<Disk>("POST", "/20160918/bootVolumes", about, retryToken);
+    await make<Disk>("/20160918/bootVolumes", about, token, until);
   }
   /** One of the kept disks of this name that can be used now, those first that have everything on them. */
-  async function diskFor(name: string): Promise<{ all: Disk[]; ready: (Disk & { ad: string })[] }> {
-    for (let waited = 0; ; waited += 2 * SECOND, await sleep(2 * SECOND)) {
+  async function diskFor(name: string, until: number): Promise<{ all: Disk[]; ready: (Disk & { ad: string })[] }> {
+    for (; ; await sleep(2 * SECOND)) {
       const there = await kept(name);
       const ready = there
         .filter((d) => d.lifecycleState === "AVAILABLE")
         .sort((a, b) => Number(b.isHydrated ?? true) - Number(a.isHydrated ?? true));
       if (ready.length > 0) return { all: there, ready };
-      if (there.length === 0 || waited >= 2 * MINUTE)
+      if (there.length === 0 || now() >= until)
         throw new CloudRefused(`Oracle has no disk ${name} any more. Try again: the next machine is set up anew.`, 404);
     }
   }
@@ -323,8 +370,8 @@ export function oracleCloud(
     cores: number,
     memory: number,
     ads: string[],
-    /** Without it nothing is waited for. */
-    late?: () => void,
+    /** Whose machines are on their way out when they are stopped, and who is told that they are waited for. Without it nothing is. */
+    waits?: { tag: string; late: () => void },
   ): Promise<{ kind: Kind; ad: string }[]> {
     const kinds = [want, ...(Object.keys(KINDS) as Kind[]).filter((k) => k !== want)];
     const rooms = await Promise.all(ads.map(async (ad) => ({ ad, room: await roomIn(ad, cores, memory) })));
@@ -342,12 +389,17 @@ export function oracleCloud(
       const most = Math.max(...own.map((p) => p.limit?.all ?? cores));
       const hasRoom = own.some((p) => !p.room || p.room.has(KINDS[want].shape));
       // The place is there, and only taken: by one of ours that goes?
-      if (late && hasRoom && most >= cores) {
+      if (waits && hasRoom && most >= cores) {
         const before = (await instances()).filter((i) => i.freeformTags?.heatpipe);
-        const isGoing = before.some((i) => /STOP|TERMINATING/.test(i.lifecycleState));
+        // (another laptop's that is stopped may be so for days: that laptop is away)
+        const isGoing = before.some(
+          (i) =>
+            i.lifecycleState === "TERMINATING" ||
+            (i.freeformTags?.heatpipe === waits.tag && i.lifecycleState.startsWith("STOP")),
+        );
         isWaiting ||= isGoing || before.some((i) => i.lifecycleState === "TERMINATED");
         if (isGoing ? waited < 10 * MINUTE : isWaiting && waited < 2 * MINUTE) {
-          late();
+          waits.late();
           continue;
         }
       }
@@ -366,20 +418,6 @@ export function oracleCloud(
       `Oracle has no room for a machine with ${cores * 2} CPUs in ${me.region} at the moment. Try again later.`,
       503,
     );
-  /** Oracle takes about one start a minute, for everybody in the account together. */
-  async function launch(body: Json, retryToken: string): Promise<string> {
-    for (let waited = 0; ; waited += 20 * SECOND, await sleep(20 * SECOND)) {
-      try {
-        return (await one<Instance>("POST", "/20160918/instances", body, retryToken)).id;
-      } catch (e) {
-        if (!(e instanceof OracleRefused && e.status === 429)) throw e;
-        if (waited >= 100 * SECOND)
-          // (longer than 2 minutes, and the record gives the machine up)
-          throw new CloudRefused("Oracle takes no more starts from this account at the moment. Try again later.", 429);
-      }
-    }
-  }
-
   const sizeOf = (slug: string, isOffered: boolean): Size[] => {
     const s = readSize(slug);
     if (!s) return [];
@@ -392,9 +430,9 @@ export function oracleCloud(
     title: TITLES.oracle,
     seesOff: false,
     keeps: 1, // (a disk costs ten times what an image does)
-    async room(slug, late) {
+    async room(slug, tag, late) {
       const s = readSize(slug);
-      if (s) places = { slug, found: await placesFor(s.kind, s.cpus / 2, s.memory, me.ads, late) };
+      if (s) places = { slug, found: await placesFor(s.kind, s.cpus / 2, s.memory, me.ads, { tag, late }) };
     },
     near: (region) => `iaas.${region}.oraclecloud.com`,
     page: (id) => `https://cloud.oracle.com/compute/instances/${id}?region=${me.region}`,
@@ -428,7 +466,8 @@ export function oracleCloud(
       );
       return lacks.flat();
     },
-    account: async () => ({ id: me.compartment, team: null, machines: 1 }),
+    // (a compartment is one in all regions, but what is in it isn't)
+    account: async () => ({ id: `${me.region}/${me.compartment}`, team: null, machines: 1 }),
     // (tags need no making there, and a machine is given the key itself)
     hasTag: async () => true,
     addTag: async () => {},
@@ -450,19 +489,21 @@ export function oracleCloud(
       const s = readSize(m.size);
       if (!s) throw new CloudRefused(`"${m.size}" is no size at Oracle. They are like e5-16-32: 16 CPUs, 32 GB.`, 422);
       const cores = s.cpus / 2;
+      const until = now() + 100 * SECOND; // (for all of it: after two minutes the record gives the machine up)
       const isPlain = m.image.startsWith("ocid1.image.");
-      const disks = isPlain ? null : await diskFor(m.image);
-      const ads = disks ? [...new Set(disks.ready.map((d) => d.ad))] : me.ads;
-      const before = places?.slug === m.size ? places.found.filter((p) => ads.includes(p.ad)) : [];
+      const disks = isPlain ? null : await diskFor(m.image, until);
+      const found = places?.slug === m.size ? places.found : await placesFor(s.kind, cores, s.memory, me.ads);
       places = null; // (good for once, right after it was looked at)
-      const found = before.length > 0 ? before : await placesFor(s.kind, cores, s.memory, ads);
-      let hasNext = !disks || disks.all.length > 1;
-      for (const { kind, ad } of found) {
-        const disk = disks?.ready.find((d) => d.ad === ad);
+      // A disk stays where it is. With room only elsewhere, the machine starts from nothing there: later than from the disk, but it does.
+      const near = disks ? found.filter((p) => disks.ready.some((d) => d.ad === p.ad)) : [];
+      const image = isPlain ? m.image : near.length > 0 ? "" : await this.plain();
+      let hasNext = near.length === 0 || disks!.all.length > 1;
+      for (const { kind, ad } of near.length > 0 ? near : found) {
+        const disk = near.length > 0 ? disks!.ready.find((d) => d.ad === ad) : undefined;
         if (disk && !hasNext) {
           hasNext = true;
           // (without one the next machine is set up anew, which is no reason to have none now)
-          await copy(disk.id, ad, m.image, `${m.name}-next`).catch((e) =>
+          await copy(disk, ad, m.image, `${m.name}-next`, until).catch((e) =>
             console.error(`${m.image} isn't copied for the next machine: ${(e as Error).message}`),
           );
         }
@@ -475,14 +516,15 @@ export function oracleCloud(
           shapeConfig: { ocpus: cores, memoryInGBs: s.memory },
           sourceDetails: disk
             ? { sourceType: "bootVolume", bootVolumeId: disk.id }
-            : { sourceType: "image", imageId: m.image, bootVolumeSizeInGBs: size, bootVolumeVpusPerGB: FAST },
+            : { sourceType: "image", imageId: image, bootVolumeSizeInGBs: size, bootVolumeVpusPerGB: FAST },
           createVnicDetails: { subnetId: me.subnet, assignPublicIp: true },
           metadata: { ssh_authorized_keys: m.keys.join("\n"), user_data: Buffer.from(m.userData).toString("base64") },
           instanceOptions: { areLegacyImdsEndpointsDisabled: true },
           agentConfig: { areAllPluginsDisabled: true },
         };
         try {
-          const id = await launch(body, `${m.name}-${kind}-${me.ads.indexOf(ad)}`);
+          const token = `${m.name}-${kind}-${me.ads.indexOf(ad)}`;
+          const { id } = await make<Instance>("/20160918/instances", body, token, until);
           // From now on it is this machine's, and goes with it. That it is in use says the same, so this may fail.
           const its = { displayName: `${m.name} (Boot Volume)`, freeformTags: {} };
           if (disk) await ask("PUT", `/20160918/bootVolumes/${q(disk.id)}`, its).catch(() => {});
@@ -515,8 +557,10 @@ export function oracleCloud(
     async save(id, name) {
       for (const ad of me.ads) {
         const about = `${ours}&availabilityDomain=${q(ad)}&instanceId=${q(id)}`;
-        const [its] = await all<{ bootVolumeId: string }>(`/20160918/bootVolumeAttachments?${about}`);
-        if (its) return copy(its.bootVolumeId, ad, name, name);
+        const [its] = await all<Use>(`/20160918/bootVolumeAttachments?${about}`);
+        if (!its) continue;
+        const disk = await one<Disk>("GET", `/20160918/bootVolumes/${q(its.bootVolumeId)}`);
+        return copy(disk, ad, name, name, now() + 100 * SECOND);
       }
       throw new CloudRefused("Oracle says: this machine has no disk.", 404);
     },
@@ -527,6 +571,20 @@ export function oracleCloud(
         ...{ id: name, name, bytes: disks[0]!.sizeInGBs * 1e9, minDisk: disks[0]!.sizeInGBs, regions: [me.region] },
         ready: disks.some((d) => d.lifecycleState === "AVAILABLE"),
       }));
+    },
+    async idleDisks() {
+      const live = new Set((await instances()).filter((i) => i.lifecycleState !== "TERMINATED").map((i) => i.id));
+      const idle = await unused((_, uses) => !uses.some((u) => live.has(u.instanceId)));
+      const OF = " (Boot Volume)"; // (how Oracle calls the disk of a machine, and we too)
+      return idle.map((d) => ({
+        ...{ id: d.id, name: d.displayName.replace(OF, ""), bytes: d.sizeInGBs * 1e9 },
+        isSaved: d.freeformTags?.heatpipe === SAVED,
+      }));
+    },
+    async removeDisk(id) {
+      await ask("DELETE", `/20160918/bootVolumes/${q(id)}`).catch((e) => {
+        if (!isMissing(e)) throw e;
+      });
     },
     async removeImage(name) {
       for (const { id } of await kept(name))

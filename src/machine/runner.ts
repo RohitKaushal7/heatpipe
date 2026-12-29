@@ -65,6 +65,7 @@ async function use(): Promise<Use> {
 /** The one way this machine goes off, which refuses if heatpipe didn't make it. */
 async function switchOff(why: string): Promise<void> {
   const r = await runProgram(["sh", "/usr/local/lib/heatpipe/off.sh", "now", why], { allowFail: true });
+  if (r.code === 2) throw new Error("the cloud didn't stop this machine, so it stays on for now");
   if (r.code !== 0) throw new Error("heatpipe didn't create this machine, so it won't shut it down");
 }
 

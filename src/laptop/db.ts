@@ -183,7 +183,7 @@ export function openDb(stateRoot: string) {
     /** One that never got an id was never seen in the cloud, so it cost nothing. */
     dropMachine(name: string, why: string, at = Date.now()): void {
       db.query(
-        `update machines set gone_at = $at, why = $why,
+        `update machines set gone_at = min($at, coalesce(json_extract(entry, '$.paidUntil'), $at)), why = $why,
          price = case when json_extract(entry, '$.id') is null then 0 else price end
          where name = $name and gone_at is null`,
       ).run({ at, why, name });
@@ -429,13 +429,14 @@ export function openDb(stateRoot: string) {
       void db.query("delete from broken where project = $project").run({ project }),
 
     /** Why a machine of ours is no more, and when it was last heard. */
-    gone(name: string): { why: string; heardAt: number | null } | null {
+    gone(name: string): { why: string; heardAt: number | null; at: number } | null {
       const row = db
-        .query<Row & { why: string }, { name: string }>(
-          "select why, entry from machines where name = $name and gone_at is not null",
+        .query<Row & { why: string; gone_at: number }, { name: string }>(
+          "select why, entry, gone_at from machines where name = $name and gone_at is not null",
         )
         .get({ name });
-      return row && { why: row.why, heardAt: (JSON.parse(row.entry) as MachineEntry).heard?.at ?? null };
+      const heardAt = row && ((JSON.parse(row.entry) as MachineEntry).heard?.at ?? null);
+      return row && { why: row.why, heardAt, at: row.gone_at };
     },
 
     /** The one daemon, or the last there was. */

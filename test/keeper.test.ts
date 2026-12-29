@@ -904,7 +904,11 @@ test("a token that isn't accepted any more: a command goes on, the person hears 
   expect([s.notes.length, s.boxes.get(m.name)!.toldOff]).toEqual([1, 0]);
   expect((await s.need()).name).toBe(m.name);
   expect(s.said.at(-1)).toContain("heatpipe init");
-  s.boxes.get(m.name)!.work(false);
+  const box = s.boxes.get(m.name)!;
+  box.work(false);
+  box.whenOff = () => {
+    box.silentFor = HOUR;
+  };
   await s.pass(23.5 * HOUR, 5 * MIN);
   expect([s.names().length, s.notes.length, s.boxes.get(m.name)!.toldOff]).toEqual([1, 24, 1]);
   expect((await s.keeper.status()).needsYou).toEqual([expect.stringContaining("heatpipe init")]);
@@ -971,6 +975,12 @@ test("nor does it while a machine that has let us in is still being set up again
   const keeper = begin(true);
   for (let i = 0; i < 12; i++) {
     s.clock.pass(10_000);
+    await keeper.tick();
+  }
+  expect(s.db.machines().map((x) => x.name)).toEqual([m.name]);
+  // (an attempt to get it ready is given up after a quarter of an hour, and the next one begins)
+  for (let i = 0; i < 40; i++) {
+    s.clock.pass(30_000);
     await keeper.tick();
   }
   expect(s.db.machines().map((x) => x.name)).toEqual([m.name]);
@@ -1478,15 +1488,19 @@ test("a status has what the machine says of itself", async () => {
 });
 
 /** The same at Oracle: a machine that switches itself off isn't seen as off there, and what is saved is a copy of its disk. */
-async function atOracle(o: { cores?: number } = {}) {
+async function atOracle(o: { cores?: number; disk?: number } = {}) {
   const clock = movedClock();
   const fake = fakeOracle({ clock, cores: o.cores });
   fakes.push(fake);
   const db = openDb(await tempDir());
   const boxes = new Map<string, Box>();
   const said: string[] = [];
-  const cloud = oracleCloud(fake.token, { api: fake.url, sleep: clock.sleep, size: "e5-16-32", disk: 47 });
-  const keeper = makeKeeper(account({ cloud: "oracle", region: "ap-test-1", size: "e5-16-32", disk: 47 }), {
+  const disk = o.disk ?? 47;
+  const open = (to = disk) =>
+    oracleCloud(fake.token, { api: fake.url, sleep: clock.sleep, now: clock.now, size: "e5-16-32", disk: to });
+  const cloud = open();
+  const mine = (to = disk) => account({ cloud: "oracle", region: "ap-test-1", size: "e5-16-32", disk: to });
+  const keeper = makeKeeper(mine(), {
     ...{ cloud, db, clock, tag: TAG, keys: async () => ["ssh-ed25519 AAAA"] },
     fresh: async () => ({ hostKey: "ssh-ed25519 AAAA", userData: "" }),
     async reach(e: MachineEntry) {
@@ -1499,6 +1513,8 @@ async function atOracle(o: { cores?: number } = {}) {
   });
   return {
     ...{ clock, fake, db, boxes, said, keeper },
+    /** The configuration says another disk from now on. */
+    setDisk: (to: number) => keeper.renew(mine(to), open(to), true),
     need: () => keeper.need({ maxMs: SIX, say: (line) => void said.push(line) }),
     async pass(ms: number) {
       for (let gone = 0; gone < ms; gone += 10_000) {
@@ -1567,4 +1583,122 @@ test("at Oracle, with room for one machine only: a command during the save gets 
   expect((await next).name).not.toBe(m.name);
   expect(s.said[1]).toContain("waiting until the previous machine is deleted");
   expect(s.up()).toEqual([(await next).name]);
+});
+
+test("at Oracle, a command during a save that replaces an older disk starts from the new one", async () => {
+  const s = await atOracle();
+  Object.assign(s.fake.next, { copyTakes: 30_000, goingTakes: 40_000, full: ["VM.Standard.E4.Flex"] });
+  const first = await s.need();
+  s.boxes.get(first.name)!.holds = { bases: { app: "a" }, setup: {} };
+  await s.pass(13 * MIN);
+  const second = await s.need();
+  s.boxes.get(second.name)!.holds = { bases: { app: "b" }, setup: {} };
+  while (s.db.machine(second.name)?.state !== "saving") await s.pass(10_000);
+  let got: Reached | null = null;
+  const third = s.need().then((r) => {
+    got = r;
+  });
+  for (let i = 0; i < 600 && !got; i++) {
+    await s.keeper.tick();
+    await Bun.sleep(1);
+  }
+  await third;
+  expect(s.db.images().map((i) => i.holds.bases.app)).toEqual(["b"]);
+  expect(s.db.machine(got!.name)!.from).toBe("image");
+});
+
+test("at Oracle, a smaller disk in the configuration: set up anew once, and saved in that size", async () => {
+  const s = await atOracle({ disk: 200 });
+  const first = await s.need();
+  s.boxes.get(first.name)!.holds = HOLDS;
+  await s.pass(13 * MIN);
+  expect(s.db.images()).toMatchObject([{ minDisk: 200 }]);
+  s.setDisk(50);
+  const second = await s.need();
+  expect(s.said.at(-1)).toContain("doesn't fit");
+  s.boxes.get(second.name)!.holds = HOLDS; // (it learned nothing new, but the one that is saved can't be used)
+  await s.pass(13 * MIN);
+  expect(s.db.images()).toMatchObject([{ minDisk: 50 }]);
+  expect(s.disks().length).toBe(1);
+  await s.need();
+  expect(s.said.at(-1)).toContain("about a minute");
+});
+
+test("a machine that Oracle stopped while the laptop was away is paid for until then, not until the laptop is back", async () => {
+  const s = await atOracle();
+  const m = await s.need();
+  await s.pass(5 * MIN);
+  s.clock.pass(62 * HOUR);
+  Object.assign(s.fake.named(m.name)!, { lifecycleState: "STOPPED" });
+  s.boxes.get(m.name)!.silentFor = 62 * HOUR;
+  await s.pass(3 * MIN);
+  expect(s.up()).toEqual([]);
+  expect(s.db.spent("work", s.clock.now())).toBeLessThan(0.45); // (an hour and a bit, by the most it can have been)
+});
+
+test("an edit of the configuration changes nothing of what is known about a machine that can't be deleted", async () => {
+  const s = await start();
+  await s.need();
+  s.fake.next.refuse = { path: "DELETE", status: 403, message: "no" };
+  await s.pass(12 * MIN);
+  await expect(s.need()).rejects.toThrow("can't be deleted");
+  s.keeper.renew({ ...account(), monthlyLimit: 60 }, digitalOcean(s.fake.token, { api: s.fake.url, pause: 1 }), true);
+  await expect(s.need()).rejects.toThrow("can't be deleted");
+  expect(s.creates()).toBe(1);
+});
+
+test("a machine that was told to go off and is still there is told again", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.fake.next.refuse = { path: "", status: 401, message: "Unable to authenticate you", id: "Unauthorized" };
+  await s.pass(16 * MIN);
+  expect(s.boxes.get(m.name)!.toldOff).toBeGreaterThan(2);
+  expect(s.boxes.get(m.name)!.toldOff).toBeLessThan(6);
+});
+
+test("a disk that was left behind is shown, with what it costs, and deleted when a person says so", async () => {
+  const s = await atOracle();
+  const first = await s.need();
+  s.boxes.get(first.name)!.holds = HOLDS;
+  await s.pass(13 * MIN);
+  const [image] = s.db.images();
+  const second = await s.need();
+  // Deleted in Oracle's own pages, which keep the disk. And a saved one whose entry was lost.
+  const gone = s.fake.named(second.name)!;
+  gone.lifecycleState = "TERMINATED";
+  s.boxes.get(second.name)!.silentFor = HOUR;
+  await s.pass(3 * MIN);
+  s.fake.volumes.set("lost", {
+    ...s.fake.volumes.get(gone.disk)!,
+    id: "lost",
+    displayName: `${TAG}-20260101-000000`,
+    freeformTags: { heatpipe: "saved" },
+  });
+  s.fake.volumes.set("theirs", {
+    ...s.fake.volumes.get(gone.disk)!,
+    id: "theirs",
+    displayName: "heatpipe-87654321-20260101-000000",
+    freeformTags: { heatpipe: "saved" },
+  });
+  expect((await s.keeper.status()).needsYou).toEqual(
+    [`The saved disk ${TAG}-20260101-000000 isn't in the record`].map((x) => expect.stringContaining(x)),
+  ); // (the other may only be on its way out)
+  s.clock.pass(15 * MIN);
+  const needs = (await s.keeper.status()).needsYou;
+  expect(needs.length).toBe(2);
+  expect(needs.join()).toContain(`heatpipe down ${second.name}`);
+  expect(needs.join()).toContain("$2.82 a month");
+  expect(needs.join()).not.toContain("87654321");
+
+  expect(await s.keeper.down({ name: second.name, force: false })).toMatchObject({ ok: false, stray: true });
+  expect(s.fake.volumes.has(gone.disk)).toBe(true);
+  expect(await s.keeper.down({ name: second.name, force: true, stray: true })).toMatchObject({ ok: true });
+  expect(s.fake.volumes.has(gone.disk)).toBe(false);
+  await s.keeper.down({ name: `${TAG}-20260101-000000`, force: true, stray: true });
+  expect((await s.keeper.status()).needsYou).toEqual([]);
+  expect(s.disks().sort()).toEqual(["heatpipe-87654321-20260101-000000", image!.name].sort());
+  expect(await s.keeper.down({ name: "heatpipe-87654321-20260101-000000", force: true, stray: true })).toMatchObject({
+    ok: false,
+  });
+  expect(await s.keeper.down({ name: image!.name, force: true, stray: true })).toMatchObject({ ok: false });
 });

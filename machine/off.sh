@@ -3,7 +3,7 @@
 # itself off is billed as before.
 #
 #   off.sh ours    says (by exit code) whether heatpipe made this machine
-#   off.sh now     switches it off, if it is ours
+#   off.sh now     switches it off, if it is ours. Exit code 1: it isn't, 2: the cloud was asked and didn't do it
 #   off.sh check   the same, if no runner has reported for 15 minutes (heatpipe-off.timer asks every minute)
 #
 # Whether it is ours is the cloud's word, not this disk's: an image can be started by hand, and a machine someone made for
@@ -38,8 +38,13 @@ ours() {
 now() {
   ours || return 1
   logger -t heatpipe "switching off: $1" 2>/dev/null
-  # (whatever comes of that it switches itself off, so that nothing goes on running)
-  [ "$(cat "$RUN/cloud" 2>/dev/null)" != oracle ] || sh "$HERE/oracle-stop.sh" || logger -t heatpipe "Oracle wasn't told" 2>/dev/null
+  if [ "$(cat "$RUN/cloud" 2>/dev/null)" = oracle ]; then
+    # If that fails it stays on. Switched off it would cost the same, with nothing left to ask again, as the timer and the runner do.
+    sync
+    sh "$HERE/oracle-stop.sh" && return
+    logger -t heatpipe "Oracle didn't stop this machine. It is asked again in a minute" 2>/dev/null
+    return 2
+  fi
   systemctl poweroff
 }
 

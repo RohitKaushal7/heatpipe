@@ -27,6 +27,8 @@ export type MachineEntry = {
   matchedAt: number | null;
   /** Since when the cloud shows it on its way out: it says so, or shows it with no tags at all. */
   bareAt?: number | null;
+  /** Until when it is paid for, if it was stopped before it is deleted, and that ends the bill: at the latest, since nobody saw it. */
+  paidUntil?: number;
   /** Why the cloud refused to delete it. */
   refused: string | null;
   /** When its runner first answered. Missing for those from before heatpipe kept this, as the rest here. */

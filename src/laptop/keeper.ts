@@ -3,10 +3,11 @@ import { times } from "../shared/times.ts";
 import { offered } from "./choose.ts";
 import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
 import type { CloudAccount } from "./config.ts";
+import { IMAGE_PRICE } from "./db.ts";
 import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
 import { type Fresh, makeMachine, type Tools } from "./make.ts";
 import { GOING } from "./messages.ts";
-import { type Look, lookAt, removeImage, removeMachine } from "./remove.ts";
+import { type LeftDisk, type Look, leftDisks, lookAt, removeImage, removeLeftDisk, removeMachine } from "./remove.ts";
 import { type MachineEntry, verdict } from "./rules.ts";
 
 /** A machine whose runner answers, and the connection to it. */
@@ -102,6 +103,8 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const NEW_TOKEN = "Run heatpipe init for a new token.";
 const dollars = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const aboutDisk = (x: LeftDisk) =>
+  `${x.isSaved ? `The saved disk ${x.name} isn't in the record` : `The disk of ${x.name} is still there, though its machine is gone`}. It costs up to ${dollars((x.bytes / 1e9) * IMAGE_PRICE)} a month.`;
 
 /** One account's machine: there when a command needs it, and gone when none does. */
 export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
@@ -109,15 +112,19 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   const reached = new Map<string, Reached>();
   /** On their way to being reached. */
   const bringing = new Map<string, Promise<void>>();
-  /** Those of them that have let us in: they are there, though it can take minutes until their runner answers. */
-  const inside = new Set<string>();
+  /** When a machine last let us in that is on its way to being reached: it is there, though it can take minutes until its runner answers. For
+   * as long as that goes on it is now, and one try is followed by another. As d.clock.steady() counts. */
+  const inside = new Map<string, number>();
+  const hasLetIn = (name: string) =>
+    d.clock.steady() - (inside.get(name) ?? Number.NEGATIVE_INFINITY) < times().unanswered;
   /** About to go: no command gets them any more. */
   const closing = new Set<string>();
   /** The cloud had them once, and not any more when it was last asked. */
   const absent = new Set<string>();
   /** The cloud's word on a machine makes no sense since then: it seems not to be our account any more. */
   const oddSince = new Map<string, number>();
-  const toldOff = new Set<string>();
+  /** When a machine was told to go off. One that still answers has not done it, as when its cloud didn't hear of it. */
+  const toldOff = new Map<string, number>();
   /** A person has asked to delete them. */
   const sentAway = new Set<string>();
   /** What is wrong with the token, if anything. */
@@ -199,18 +206,21 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     });
     return keys;
   }
+  /** The disk of the next machine, in GB, as far as it is known. */
+  const diskNow = () => sizes?.find((s) => s.slug === a.size)?.disk;
   function make(): { done: Promise<void>; line: Promise<string> } {
+    const late = Promise.withResolvers<boolean>();
     const from = (async () => {
       sizes ??= await d.cloud.sizes();
       const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
       if (!size) throw new Error(`${d.cloud.title} doesn't offer the machine size ${a.size} in ${a.region}.`);
+      await d.cloud.room(size.slug, d.tag, () => late.resolve(true));
+      late.resolve(false);
+      // (only now: while it was waited for, the machine before may have been saved)
       return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
     })();
-    const late = Promise.withResolvers<boolean>();
-    const room = from.then(({ size }) => d.cloud.room(size.slug, () => late.resolve(true)));
-    room.finally(() => late.resolve(false)).catch(() => {});
+    from.catch(() => late.resolve(false));
     const done = from.then(async ({ size, id }) => {
-      await room;
       const image = id ?? (process.env.HEATPIPE_PLAIN_IMAGE || (await d.cloud.plain()));
       const about = { account: a.name, tag: d.tag, size, region: a.region, from: id ? "image" : "plain" } as const;
       const want = { ...about, image, keys: await keyIds(), fresh: d.fresh };
@@ -223,9 +233,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         throw error;
       });
     });
-    const line = from.then(async ({ id, tooLarge }) => {
-      if (await late.promise)
+    const line = late.promise.then(async (isLate) => {
+      if (isLate)
         return "waiting until the previous machine is deleted, then starting a new one, which takes about 2 minutes";
+      const { id, tooLarge } = await from;
       if (id) return "starting a machine, which takes about a minute";
       const why = tooLarge ? `the saved image doesn't fit on the disk of ${a.size}, so heatpipe is ` : "";
       return `${why}starting a machine and setting it up, which takes about 3 minutes`;
@@ -272,7 +283,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         let got = null as Reached | null;
         let error = null as Error | null;
         const about = () => ({ idle: idle(), closing: isClosing(name) });
-        d.reach(d.db.machine(name)!, giveUp.signal, about, () => void inside.add(name)).then(
+        d.reach(d.db.machine(name)!, giveUp.signal, about, () => void inside.set(name, Number.POSITIVE_INFINITY)).then(
           (r) => {
             if (giveUp.signal.aborted) r.stop();
             else got = r;
@@ -302,7 +313,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       }
     })().finally(() => {
       bringing.delete(name);
-      inside.delete(name);
+      if (inside.has(name)) inside.set(name, d.clock.steady());
     });
     bringing.set(name, work);
     return work;
@@ -321,8 +332,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   function forget(name: string): void {
     reached.get(name)?.stop();
     reached.delete(name);
-    for (const m of [lookedAt, triedAt, notedAt, heardAt, oddSince, knownSince]) m.delete(name);
-    for (const s of [closing, absent, toldOff, sentAway]) s.delete(name);
+    for (const m of [lookedAt, triedAt, notedAt, heardAt, oddSince, knownSince, inside, toldOff]) m.delete(name);
+    for (const s of [closing, absent, sentAway]) s.delete(name);
   }
 
   async function lookAfter(name: string): Promise<void> {
@@ -369,7 +380,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     const seen = {
       cloud,
       runner: answers && { inUse, idleFor: inUse ? 0 : answers.idleFor },
-      letIn: inside.has(name),
+      letIn: hasLetIn(name),
       // Without a network it isn't asked at all, and right after an outage it needs a moment.
       silentFor: Math.min(
         r ? r.silentFor : d.clock.steady() - (knownSince.get(name) ?? 0),
@@ -402,10 +413,11 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     tell(e, why);
     const r = reached.get(e.name);
     const use = r?.silentFor === 0 && !d.isWaitedFor(e.name) ? r.use : null;
-    if (!r || !use || use.inUse || use.building || use.idleFor < idle() || toldOff.has(e.name)) return;
+    if (!r || !use || use.inUse || use.building || use.idleFor < idle() || ago(toldOff.get(e.name)) < 2 * MINUTE)
+      return;
     closing.add(e.name);
     if (!(await r.close().catch(() => false))) return void closing.delete(e.name);
-    toldOff.add(e.name);
+    toldOff.set(e.name, now());
     await r.off().catch(() => {});
   }
 
@@ -418,7 +430,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     // Agreed with the machine first: a run may have reached it a moment ago.
     const agreed = !r || r.silentFor > 0 || e.state === "maybe" || (await r.close().catch(() => false));
     if (!agreed) return void closing.delete(e.name);
-    if (r?.use && why === "idle" && isWorthSaving(r.use.holds, d.db.images(a.name)) && (await save(e, r))) return;
+    if (r?.use && why === "idle" && isWorthSaving(r.use.holds, d.db.images(a.name), diskNow()) && (await save(e, r)))
+      return;
     const how = await removeMachine(e.name, d, { why });
     if (how === "gone") forget(e.name);
     else if (how === "mismatch") stuck(e, "its name or tag was changed in the cloud, so heatpipe leaves it alone");
@@ -495,7 +508,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   }
 
   /** What the cloud listed last under this laptop's tag. */
-  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[], isDenied: false };
+  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[], disks: [] as LeftDisk[], isDenied: false };
   /** The cloud's sizes, for someone who looks. */
   let offer = { at: Number.NEGATIVE_INFINITY, sizes: [] as Size[] };
   function smallerSizes(): AccountStatus["sizes"] {
@@ -575,11 +588,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       return trouble !== null;
     },
     /** From now on by these settings, and with this cloud, which goes by another token. */
-    renew(settings: CloudAccount, cloud?: Cloud): void {
+    renew(settings: CloudAccount, cloud?: Cloud, isSameToken = false): void {
       Object.assign(a, settings);
       sizes = null;
       if (!cloud) return;
       d.cloud = cloud;
+      if (isSameToken) return; // (so what is known of the machines still holds)
       keys = null;
       trouble = null;
       listed.at = Number.NEGATIVE_INFINITY;
@@ -632,6 +646,13 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
             message: `${going.name} may or may not exist, because the cloud never confirmed that it was created. If it shows up, heatpipe will delete it.`,
           };
         const m = (await d.cloud.list(d.tag)).find((x) => x.name === o.name);
+        const disk = m ? null : (await leftDisks(d, d.tag)).find((x) => x.name === o.name);
+        if (disk) {
+          if (!o.stray) return { ok: false, stray: true, message: aboutDisk(disk) };
+          await removeLeftDisk(disk.name, d, d.tag);
+          listed.disks = listed.disks.filter((x) => x.name !== disk.name);
+          return { ok: true, message: `the disk of ${disk.name} is deleted` };
+        }
         if (!m) return { ok: false, message: `This laptop has no machine named ${o.name}.` };
         if (!o.stray)
           return {
@@ -697,7 +718,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           isDenied = e instanceof CloudRefused && (e.status === 401 || e.status === 403);
           return [];
         });
-        listed = { at: now(), names: list.map((m) => m.name), isDenied };
+        const disks = isDenied ? [] : await leftDisks(d, d.tag).catch(() => []);
+        listed = { at: now(), names: list.map((m) => m.name), disks, isDenied };
       }
       return self.known(o);
     },
@@ -737,6 +759,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
             : []),
         ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
         ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. To delete it: heatpipe down ${n}`),
+        ...listed.disks.map((x) => `${aboutDisk(x)} To delete it: heatpipe down ${x.name}`),
       ];
       const image = d.db.images(a.name).findLast((i) => i.state === "ready");
       return {
