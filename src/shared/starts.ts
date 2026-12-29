@@ -8,6 +8,8 @@ const NAMES = [
   /\.envrc(\..+)?|\.?mise(\..+)?\.toml|\.mise|\.config|\.tool-versions|(flake|shell|default|devenv)\.nix|devenv\.yaml/,
   // Committing.
   /\.git.*|\.husky|\.vite-hooks|\.?simple-git-hooks\..+|\.?lefthook(-local)?\.(ya?ml|toml|json)|\.pre-commit-config\.ya?ml/,
+  // heatpipe itself: it says what else comes back.
+  /heatpipe\.toml/,
   // Editors and agents.
   /\.vscode|\.idea|\.zed|\.devcontainer|\.exrc|\.nvimrc|\.nvim\.lua|\.lazy\.lua|\.mcp\.json|\.(cursor|windsurf)(rules)?/,
   /\.claude|\.codex|\.agents|\.opencode|opencode\.jsonc?|\.gemini|(CLAUDE|AGENTS|GEMINI)(\..+)?\.md/,

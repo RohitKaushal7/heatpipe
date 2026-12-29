@@ -7,6 +7,8 @@ import { NO_GIT_ENV } from "./snapshot.ts";
 export type Named = {
   /** Files and folders in the project, from its root. */
   inside: string[];
+  /** Those of them that nobody wrote: a link that was written leads there. */
+  overLink?: string[];
   /** Folders outside of it that have to go along. */
   folders: string[];
   /** Files that aren't there yet, and folders that get many. */
@@ -76,6 +78,14 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     named.refused ??= why;
   };
   const add = (list: string[], one: string) => void (list.includes(one) || list.push(one));
+  const written = new Set<string>();
+  const addInside = (own: string, isOverLink: boolean) => {
+    add(named.inside, own);
+    if (!isOverLink) written.add(own);
+    const over = [...(named.overLink ?? []), ...(isOverLink ? [own] : [])].filter((f) => !written.has(f));
+    if (over.length > 0) named.overLink = [...new Set(over)];
+    else delete named.overLink;
+  };
   const packages = o.packages.map((g) => new Bun.Glob(g));
   const isPackage = (file: string) =>
     file
@@ -97,14 +107,15 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     const isOut = as === "out" || !p.isThere;
     if (p.at === o.root) return;
     // (git may ignore them, and the command goes by their names)
-    for (const link of await linksTo(file, o.root)) if (!isPackage(link)) add(named.inside, link);
+    const links = (await linksTo(file, o.root)).filter((l) => !isPackage(l));
+    for (const [i, link] of links.entries()) addInside(link, i > 0);
     if (isIn(p.at, o.root)) {
       const own = path.relative(o.root, p.at);
       if (isPackage(own)) return;
       if (isOut) return add(named.outs, p.at);
       if (looksSecret(own) && !(await isTracked(o.root, own)))
         return refuse(`${own} looks like a secret, and those stay on the laptop`);
-      return add(named.inside, own);
+      return addInside(own, links.length > 0);
     }
     const folder = p.isFolder ? p.at : path.dirname(p.at);
     const isListed = o.accountFolders.some((f) => isIn(folder, f));

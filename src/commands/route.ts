@@ -55,7 +55,8 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
       ),
     ),
   );
-  const files = [...named.outs, ...inside.filter((_, i) => isFile[i])];
+  // (what a link leads to comes back as other changes do, and not whatever it is: a machine may have made the link)
+  const files = [...named.outs, ...inside.filter((_, i) => isFile[i] && !named.overLink?.includes(named.inside[i]!))];
   const known = process.env.HEATPIPE_KNOWN;
   const variables = known === undefined ? null : setForIt(process.env, known).filter((n) => !p.project.env.includes(n));
   const verdict = decide(

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmod, lstat, mkdir, readdir, readlink, realpath, symlink } from "node:fs/promises";
 import path from "node:path";
-import { hooksIn, receiver } from "../src/laptop/receive.ts";
+import { GIT_HOOKS, hooksIn, receiver } from "../src/laptop/receive.ts";
 import { type Snapshot, takeSnapshot } from "../src/laptop/snapshot.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
@@ -61,10 +61,10 @@ test("nothing is written through a link", async () => {
   const dir = await tempDir();
   const outside = await tempDir({ keys: "mine" });
   await later();
-  const { put } = start([`${dir}/out`]);
+  const { put, notes } = start([`${dir}/out`]);
   await put(link(`${dir}/out/l`, outside));
-  await expect(put(file(`${dir}/out/l/keys`, "theirs"))).rejects.toThrow("link");
   await put(link(`${dir}/out/k`, path.join(outside, "keys")));
+  expect([await readdir(dir), notes.length]).toEqual([[], 2]);
   // A link the user already had on the way in is refused too, rather than followed.
   await write(dir, { "b/x": "" });
   await symlink(outside, `${dir}/b/l`);
@@ -99,8 +99,8 @@ test("a file in several parts can't turn into a link, nor a link into a file", a
 test("asking for a folder and something in it doesn't open a way through a link", async () => {
   const dir = await tempDir();
   const outside = await tempDir({ config: "mine" });
+  await symlink(outside, `${dir}/dist`);
   const { put } = start([`${dir}/dist/config`, `${dir}/dist`]);
-  await put(link(`${dir}/dist`, outside));
   await expect(put(file(`${dir}/dist/config`, "theirs"))).rejects.toThrow("link");
   expect(await Bun.file(path.join(outside, "config")).text()).toBe("mine");
 });
@@ -193,6 +193,8 @@ test("the repo's own hooks are where it says, also when that folder only leads t
     [`${dir}/hooks`, ["hooks"]],
     ["/usr/share/hooks", []],
     ["../hooks", []],
+    ["_", ["_", ...GIT_HOOKS]],
+    [".", GIT_HOOKS],
   ] as const) {
     sh(dir, "git", "config", "core.hooksPath", said);
     expect([said, await hooksIn(dir)]).toEqual([said, [...want]]);
@@ -242,6 +244,44 @@ test("a link among the changes can't lead out of what was sent", async () => {
   expect(notes.length).toBe(bad.length);
   await put(link(`${dir}/sub/to-link`, "../deep/er/up/er"));
   expect(await realpath(`${dir}/sub/to-link`)).toBe(await realpath(`${dir}/deep/er`));
+});
+
+test("a link among the changes can't lead to what the machine may not write itself", async () => {
+  // Whoever types the link's name next would name what it leads to, and what is named may be written.
+  const dir = await tempRepo({
+    "a.txt": "a\n",
+    "src/a.ts": "a\n",
+    "package.json": "{}\n",
+    ".gitignore": "*.db\ncov/\n",
+  });
+  await write(dir, { "local.db": "mine\n", "notes.md": "mine\n", "cov/x.json": "x\n", ".husky/pre-commit": "mine\n" });
+  await symlink("../package.json", `${dir}/src/own`); // (a person's own)
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir(), exclude: ["/notes.md"] });
+  const o = { within: [dir], brings: ["cov/"], starts: ["scripts"] };
+  const { put, notes } = receiver([`${dir}/film.mp4`], [sent], Date.now(), o);
+  const never = ["../package.json", "../.husky/pre-commit", "../.husky", "../local.db", "../new.db", "../notes.md"];
+  never.push("../scripts/run.sh", "own", "../.env", "../node_modules/x", "../heatpipe.toml");
+  for (const [i, to] of never.entries()) await put(link(`${dir}/src/bad${i}`, to));
+  expect((await readdir(`${dir}/src`)).sort()).toEqual(["a.ts", "own"]);
+  expect(notes.length).toBe(never.length);
+  for (const [i, to] of ["../a.txt", "a.ts", "new.ts", "..", "../cov/x.json", "../film.mp4"].entries())
+    await put(link(`${dir}/src/ok${i}`, to));
+  expect((await readdir(`${dir}/src`)).length).toBe(8);
+});
+
+test("of a folder that was asked for by hand, a link that leads elsewhere is left out, and the rest comes", async () => {
+  const dir = await tempRepo({ "src/a.ts": "a\n", "package.json": "{}\n", ".gitignore": "dist/\n" });
+  const home = await tempDir({ ".bashrc": "mine\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const { put, notes, failed } = start([`${dir}/dist`, `${dir}/report.txt`], [sent]);
+  await put(link(`${dir}/report.txt`, `${home}/.bashrc`));
+  await put(link(`${dir}/dist/out`, "/usr/bin/env"));
+  await put(link(`${dir}/dist/pkg`, "../package.json"));
+  await put(link(`${dir}/dist/src`, "../src/a.ts"));
+  await put(link(`${dir}/dist/latest`, "v2"));
+  await put(file(`${dir}/dist/v2`, "2"));
+  expect((await readdir(`${dir}/dist`)).sort()).toEqual(["latest", "src", "v2"]);
+  expect([await Bun.file(`${dir}/report.txt`).exists(), notes.length, failed.length]).toEqual([false, 3, 0]);
 });
 
 test("what nobody asked for comes only up to a limit, whatever the machine says about it", async () => {

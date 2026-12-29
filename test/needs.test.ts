@@ -198,11 +198,18 @@ test("a link that git ignores goes along itself as well, since the command goes 
   await symlink(`${scratch}/in`, path.join(repo, "mine"));
   await symlink("../mine.txt", path.join(repo, "src/twice.txt"));
   await symlink("out/seq", path.join(repo, "to-out"));
-  expect((await go(["node", "src/twice.txt"])).inside).toEqual(["src/twice.txt", "mine.txt", "src/b.txt"]);
+  const twice = await go(["node", "src/twice.txt", "src/a.test.ts"]);
+  expect(twice.inside).toEqual(["src/twice.txt", "mine.txt", "src/b.txt", "src/a.test.ts"]);
+  expect(twice.overLink).toEqual(["mine.txt", "src/b.txt"]); // (nobody wrote these names)
+  expect((await go(["node", "mine.txt", "src/b.txt"])).overLink).toBeUndefined();
   expect(await go(["node", "to-out/new.json"])).toEqual({
     ...{ ...nothing, inside: ["to-out"], outs: [path.join(repo, "out/seq/new.json")] },
   });
-  expect(await go(["node", "mine.txt"])).toEqual({ ...nothing, inside: ["mine.txt", "src/b.txt"] });
+  expect(await go(["node", "mine.txt"])).toEqual({
+    ...nothing,
+    inside: ["mine.txt", "src/b.txt"],
+    overLink: ["src/b.txt"],
+  });
   expect(await go(["node", "../mine/b.mp4"], { cwd: "src" })).toEqual({
     ...{ ...nothing, inside: ["mine"], folders: [`${scratch}/in`] },
   });

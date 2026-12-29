@@ -27,8 +27,15 @@ export type Taking = {
   };
 };
 
-/** The machine sent something that isn't taken from it. */
-class RefusedError extends Error {}
+/** The machine sent something that isn't taken from it. `isMinor`: the rest comes all the same. */
+class RefusedError extends Error {
+  constructor(
+    message: string,
+    readonly isMinor = false,
+  ) {
+    super(message);
+  }
+}
 const isIn = (file: string, dir: string) => file === dir || file.startsWith(`${dir}/`);
 const isGit = (file: string) => file.split("/").some((p) => p.toLowerCase() === ".git");
 
@@ -95,20 +102,38 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     return (await isIgnored(file)) ? "git ignores" : null;
   };
 
+  const isNamed = (file: string) =>
+    asked.some((a) => isIn(file, a) && (o.only?.get(a)?.some((r) => r.test(file.slice(a.length + 1))) ?? true));
+  const isBrought = (file: string) => {
+    const root = within[0];
+    return root !== undefined && isIn(file, root) && brings.some((b) => isIn(file.slice(root.length + 1), b));
+  };
+  /** What is wrong with where a link leads. The machine may not write there itself either: a command that names the link names
+   * what it leads to, and what is named goes along and comes back. */
+  const wrongLink = async (f: Returned): Promise<string | null> => {
+    const roots = [...sent.map((s) => s.root), ...within];
+    const end = await leadsTo([...roots, ...tops], f);
+    if (!end) return "somewhere else";
+    if (isNamed(end) || isBrought(end)) return null;
+    const root = roots.find((r) => end.startsWith(`${r}/`));
+    if (!root) return null;
+    const there = await lstat(end).catch(() => null);
+    const isUnsent = there && !there.isDirectory() && !(await sentAs(end)) && !o.wrote?.isOurs(end, there);
+    const why = isUnsent ? "was never sent" : await refusal(end, root);
+    return why && `what ${why}`;
+  };
+
   let dropped = false;
   let unasked = 0;
   const write = async (f: Returned): Promise<void> => {
     const refuse = (why: string): never => {
       throw new RefusedError(`the machine sent ${f.path.replaceAll("\0", "?")}, ${why}`);
     };
-    const isMeant = (a: string) => o.only?.get(a)?.some((r) => r.test(f.path.slice(a.length + 1))) ?? true;
-    const isNamed = asked.some((a) => isIn(f.path, a) && isMeant(a));
-    const top = isNamed ? tops.find((a) => isIn(f.path, a)) : undefined;
+    const top = isNamed(f.path) ? tops.find((a) => isIn(f.path, a)) : undefined;
     const root = top ?? within.find((w) => f.path.startsWith(`${w}/`));
     if (!root || path.normalize(f.path) !== f.path || f.path.includes("\0")) return refuse("which you didn't ask for");
     if (isGit(f.path)) refuse("but nothing goes into a .git");
-    const isAsked =
-      top !== undefined || (root === within[0] && brings.some((b) => isIn(f.path.slice(root.length + 1), b)));
+    const isAsked = top !== undefined || isBrought(f.path);
     await refuseLinks(root, f.path, refuse);
     if ((await lstat(f.path).catch(() => null))?.isDirectory()) refuse("but there is a folder");
     const why = isAsked ? null : await refusal(f.path, root);
@@ -120,10 +145,11 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
     // that it had put there would be followed.
     const part = parts.get(f.path);
     if (f.kind === "link" && (part || f.more)) return refuse("a link in several parts");
+    const wrong = f.kind === "link" ? await wrongLink(f) : null;
+    if (wrong) throw new RefusedError(`the machine sent ${f.path}, a link to ${wrong}, so it isn't here`, true);
     await mkdir(path.dirname(f.path), { recursive: true });
     const file = part?.file ?? path.join(path.dirname(f.path), `.heatpipe-${crypto.randomUUID().slice(0, 8)}`);
     if (f.kind === "link") {
-      if (within.length > 0 && !(await staysIn([...within, ...tops], f))) refuse("a link that leads elsewhere");
       await symlink(Buffer.from(f.bytes).toString(), file);
     } else {
       const to = part?.to ?? (await open(file, "wx"));
@@ -157,7 +183,7 @@ export function receiver(asked: string[], sent: Snapshot[], began: number, o: Ta
       await write(f);
     } catch (e) {
       await forget(f.path);
-      if (within.length === 0) throw e;
+      if (within.length === 0 && !(e instanceof RefusedError && e.isMinor)) throw e;
       if (f.more) skipped.add(f.path);
       if (e instanceof RefusedError) notes.push(e.message);
       else failed.push(`${f.path} (${(e as Error).message})`);
@@ -192,16 +218,16 @@ async function refuseLinks(top: string, file: string, refuse: (why: string) => n
 }
 
 const steps = (file: string) => file.split("/").filter((p) => p !== "" && p !== ".");
-/** Whether a link leads to somewhere in one of these, and not into a .git. */
-async function staysIn(roots: string[], f: Returned): Promise<boolean> {
+/** Where a link leads, if that is in one of these and not in a .git. */
+async function leadsTo(roots: string[], f: Returned): Promise<string | null> {
   const to = Buffer.from(f.bytes).toString();
   // After a name, ".." goes up from wherever that leads, and what isn't there yet may become a link.
   const isPlain = !steps(to).some((p, i, all) => p === ".." && (to.startsWith("/") || (i > 0 && all[i - 1] !== "..")));
-  if (!to || to.includes("\0") || !isPlain) return false;
+  if (!to || to.includes("\0") || !isPlain) return null;
   const [end, ...all] = await Promise.all(
     [to.startsWith("/") ? to : `${path.dirname(f.path)}/${to}`, ...roots].map(whereTo),
   );
-  return typeof end === "string" && !isGit(to) && !isGit(end) && all.some((r) => r && isIn(end, r));
+  return end && !isGit(to) && !isGit(end) && all.some((r) => r && isIn(end, r)) ? end : null;
 }
 /** Where a path leads, one step after the other as the system takes them. What isn't there is taken as it is written. */
 async function whereTo(file: string): Promise<string | null> {
@@ -231,10 +257,18 @@ export async function hooksIn(root: string): Promise<string[]> {
   const ask = ["git", "config", "--type=path", "core.hooksPath"];
   const r = await run(ask, { cwd: root, allowFail: true, env: NO_GIT_ENV });
   const said = Buffer.from(r.stdout).toString().trim();
+  if (!said) return [];
   const dir = path.resolve(root, said);
-  const own = said && path.relative(root, path.basename(dir) === "_" ? path.dirname(dir) : dir);
-  return own && !own.startsWith("..") ? [own] : [];
+  const own = path.relative(root, path.basename(dir) === "_" ? path.dirname(dir) : dir);
+  if (own === "") return dir === root ? GIT_HOOKS : ["_", ...GIT_HOOKS]; // (they lie among the project's own files)
+  return own.startsWith("..") ? [] : [own];
 }
+/** Those that git starts on a person's computer. */
+export const GIT_HOOKS = [
+  ...["applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg"],
+  ...["commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-auto-gc"],
+  ...["post-rewrite", "post-index-change", "reference-transaction", "sendemail-validate", "fsmonitor-watchman"],
+];
 
 /** A snapshot's files and their contents' git ids. */
 async function blobs(s: Snapshot): Promise<Map<string, string>> {

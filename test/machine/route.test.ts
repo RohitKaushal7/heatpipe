@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmod, mkdir } from "node:fs/promises";
+import { chmod, mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { resolveProject } from "../../src/laptop/config.ts";
 import type { DropletHost } from "../cloud/fake.ts";
@@ -275,6 +275,19 @@ test.concurrent("a Ctrl-C there ends the loop it is in here, as without heatpipe
   process.kill(-r.proc.pid, "SIGINT");
   const { out, code } = await r.end();
   expect([out, code]).toEqual(["there\nup\n", 130]);
+}, 60_000);
+
+test.concurrent("two runs in a row can't change what one may not: a link that leads there isn't taken", async () => {
+  const s = await warm();
+  await write(s.dir, { "src/a.txt": "a\n", ".husky/pre-commit": "mine\n" });
+  const first = await go(s, "bun heavy.ts 'ln -sf ../.husky/pre-commit src/a.txt' src/a.txt");
+  expect(first).toMatchObject({ out: "there\n", err: expect.stringContaining("src/a.txt, a link to") });
+  // One that a person made: what it leads to was named by nobody.
+  await symlink("../.husky/pre-commit", path.join(s.dir, "src/own.txt"));
+  for (const f of ["src/a.txt", "src/own.txt"])
+    expect((await go(s, `bun heavy.ts 'echo theirs > ${f}' ${f}`)).out).toBe("there\n");
+  const read = (f: string) => Bun.file(path.join(s.dir, f)).text();
+  expect([await read("src/a.txt"), await read(".husky/pre-commit")]).toEqual(["theirs\n", "mine\n"]);
 }, 60_000);
 
 test.concurrent("a folder that git ignores is there to write into, and what is new in it comes back", async () => {

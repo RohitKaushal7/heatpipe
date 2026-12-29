@@ -69,8 +69,9 @@ Until a command has been sent, whatever goes wrong means that it runs here. And 
 Afterwards the files it made or changed come back, up to 50 MB: all that git doesn't ignore, what it named, and `brings`. For `frames/%04d.png` or `live.m3u8` that
 is all that is new in the folder. These don't come back, and each time heatpipe says which:
 
-- Files that start something by themselves, as `package.json`, a lock file, `.envrc`, `.husky/` or `CLAUDE.md`, and links that lead out of the project. Others can
-  log in to a rented machine, and it must not get to run code on your laptop.
+- Files that start something by themselves, as `package.json`, a lock file, `.envrc`, `.husky/` or `CLAUDE.md`, and links that lead to one of these, to a
+  file that was never sent, or out of the project. Others can log in to a rented machine, and it must not get to run code on your laptop. Links are looked
+  at in the same way in what `heatpipe run --out` brings.
 - What looks like a secret, and what git ignores. Naming a file in the command or in `brings` brings it all the same.
 - What it deleted.
 
