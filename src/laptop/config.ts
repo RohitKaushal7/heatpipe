@@ -32,8 +32,24 @@ export type ProjectConfig = {
   branch: string;
   base: BaseSpec | null;
   tools: ToolsConfig | null;
+  route: RouteConfig | null;
   /** Where all this is written, if anywhere. */
   file: string | null;
+};
+/** Which commands go to the machine by themselves, and what for. */
+export type RouteConfig = {
+  /** As one would type them. */
+  commands: string[];
+  /** The same for what makes films, which has to have the laptop's own ffmpeg. */
+  renders: string[];
+  /** Files in the project that git ignores and these commands read. */
+  needs: string[];
+  /** Files in the project that git ignores and these commands write, and that are wanted back. */
+  brings: string[];
+  /** In ms. With no machine up, what took less than this last time runs on the laptop. */
+  hereUnder: number;
+  /** In bytes: what a command names and the machine lacks. With more, it runs on the laptop. */
+  maxSend: number;
 };
 /** What is installed for a project beside what every machine has. */
 export type ToolsConfig = {
@@ -303,6 +319,26 @@ async function readTools(t: Table, where: string): Promise<ToolsConfig> {
   return { versions, apt, script: file ? await Bun.file(file).text() : null };
 }
 
+function readRoute(t: Table, where: string): RouteConfig {
+  const r = reader(t, where, ["commands", "renders", "needs", "brings", "here_under", "max_send"]);
+  const inProject = (k: string) => {
+    const all = r.list(k).map((f) => path.normalize(f));
+    const far = all.find((f) => path.isAbsolute(f) || f.split("/").includes("..") || f === "." || f === "./");
+    if (far) throw new Error(`${where}: ${k} names "${far}", and can only name files and folders in the project`);
+    return all;
+  };
+  return {
+    ...{
+      commands: r.list("commands"),
+      renders: r.list("renders"),
+      needs: inProject("needs"),
+      brings: inProject("brings"),
+    },
+    hereUnder: (r.number("here_under", 0, 1_000_000) ?? 20) * 1000,
+    maxSend: (r.number("max_send", 0, 1_000_000) ?? 10) * 1_000_000,
+  };
+}
+
 /** Whether a kept folder is where runs may write anyway. Anywhere else it would lie over what belongs to the system. */
 const isPlaceOfRuns = (kept: string) =>
   !kept.split("/").includes("..") && (/^(~|\/tmp)\/+[^/]/.test(kept) || !/^[~/]/.test(kept));
@@ -310,21 +346,24 @@ const isPlaceOfRuns = (kept: string) =>
 /** A repo's own file can ask for less than yours: it comes with the code, whoever wrote that. */
 function refuseCarried(t: Table, file: string, mine: string): void {
   const script = (t.tools as Table | undefined)?.script !== undefined;
+  const needs = (t.route as Table | undefined)?.needs !== undefined;
   const kept = (t.base as Table | undefined)?.kept;
   const outside = Array.isArray(kept) ? kept.find((k) => typeof k === "string" && !isPlaceOfRuns(k)) : undefined;
   const what =
     t.env !== undefined
       ? "env, which names what is passed on of your environment,"
-      : script
-        ? "a script, which runs as root,"
-        : outside !== undefined
-          ? `kept = "${outside}", which lies outside the project, the home folder and /tmp,`
-          : null;
+      : needs
+        ? "needs, which has files sent that git ignores,"
+        : script
+          ? "a script, which runs as root,"
+          : outside !== undefined
+            ? `kept = "${outside}", which lies outside the project, the home folder and /tmp,`
+            : null;
   if (what) throw new Error(`${file} sets ${what} and only your own configuration may. Put it in ${mine}.`);
 }
 
 async function readProject(t: Table, where: string, name: string): Promise<ProjectConfig> {
-  const r = reader(t, where, ["repo", "folder", "name", "exclude", "env", "branch", "base", "tools"]);
+  const r = reader(t, where, ["repo", "folder", "name", "exclude", "env", "branch", "base", "tools", "route"]);
   let base: BaseSpec | null = null;
   if (t.base) {
     const b = reader(t.base as Table, `${where}, base`, ["install", "warm", "packages", "kept", "deps"]);
@@ -343,6 +382,7 @@ async function readProject(t: Table, where: string, name: string): Promise<Proje
     branch: r.text("branch") ?? "main",
     base,
     tools: t.tools ? await readTools(t.tools as Table, where) : null,
+    route: t.route ? readRoute(t.route as Table, `${where}, route`) : null,
     file: where || null,
   };
 }

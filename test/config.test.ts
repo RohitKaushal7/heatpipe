@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
+import { symlink } from "node:fs/promises";
 import path from "node:path";
 import { allowedOn, NoAccountError, type Resolved, readAccounts, resolveProject } from "../src/laptop/config.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
@@ -60,6 +61,7 @@ test("a project's own settings are found by its repo", async () => {
     env: ["CI"],
     branch: "main",
     tools: null,
+    route: null,
     file: path.join(configDir, "projects/shop.toml"),
     base: { install: "pnpm install", warm: undefined, packages: ["node_modules"], kept: [], deps: [] },
   });
@@ -261,4 +263,62 @@ test("what a repo's own file may not say can be said in one's own, which then co
   });
   expect((await resolveProject(repo, dir)).project.env).toEqual(["TOKEN"]);
   expect((await resolveProject(plain, dir)).project).toMatchObject({ name: "plain", env: ["OTHER"] });
+});
+
+/** A project's configuration with these lines, and what comes of it. */
+async function routeOf(lines: string, o: { carried?: string; from?: (dir: string) => string | Promise<string> } = {}) {
+  const [configDir, dir] = [await tempDir(), await tempRepo({ "sub/a.txt": "a\n" })];
+  sh(dir, "git", "remote", "add", "origin", "git@github.com:acme/app.git");
+  await write(configDir, { "config.toml": '[accounts.work]\nhost = "h"\nowners = ["acme"]\n' });
+  if (o.carried === undefined)
+    await write(configDir, { "projects/app.toml": `repo = "github.com/acme/app"\n${lines}` });
+  else await write(dir, { "heatpipe.toml": o.carried });
+  const r = await resolveProject((await o.from?.(dir)) ?? dir, configDir);
+  return { dir, route: r.project.route, root: r.root, key: r.key };
+}
+
+test("which commands are heavy, with what is usual for the rest", async () => {
+  expect((await routeOf("")).route).toBeNull();
+  expect((await routeOf('[route]\ncommands = ["pnpm test"]\n')).route).toEqual({
+    ...{ commands: ["pnpm test"], renders: [], needs: [], brings: [] },
+    ...{ hereUnder: 20_000, maxSend: 10_000_000 },
+  });
+  const all = `[route]\ncommands = ["tsc"]\nrenders = ["ffmpeg"]\nneeds = [".env.test"]\nbrings = ["coverage/"]\nhere_under = 0\nmax_send = 2.5\n`;
+  expect((await routeOf(all)).route).toEqual({
+    ...{ commands: ["tsc"], renders: ["ffmpeg"], needs: [".env.test"], brings: ["coverage/"] },
+    ...{ hereUnder: 0, maxSend: 2_500_000 },
+  });
+  expect((await routeOf("", { carried: '[route]\ncommands = ["tsc"]\n' })).route?.commands).toEqual(["tsc"]);
+});
+
+test("a mistake in it is named with its file", async () => {
+  for (const [lines, want] of [
+    ["[route]\nhere_under = -1\n", "here_under should be a number from 0"],
+    ['[route]\nhere_under = "20 s"\n', "here_under should be a number"],
+    ['[route]\ncommand = ["x"]\n', '"command" isn\'t a setting'],
+    ['[route]\nneeds = ["../other"]\n', "../other"],
+    ['[route]\nbrings = ["/etc"]\n', "/etc"],
+  ] as const) {
+    const e = await routeOf(lines).catch((e) => e);
+    expect(e.message).toContain(want);
+    expect(e.message).toContain("app.toml");
+  }
+});
+
+test("a project is the same from a subfolder and through a link", async () => {
+  const lines = '[route]\ncommands = ["tsc"]\n';
+  const sub = await routeOf(lines, { from: (dir) => path.join(dir, "sub") });
+  expect([sub.root, sub.route?.commands]).toEqual([sub.dir, ["tsc"]]);
+  const linked = await routeOf(lines, {
+    async from(dir) {
+      const link = path.join(await tempDir(), "link");
+      await symlink(dir, link);
+      return link;
+    },
+  });
+  expect([linked.root, linked.route?.commands]).toEqual([linked.dir, ["tsc"]]);
+});
+
+test("a repo's own file can say what is heavy, but not have ignored files sent", async () => {
+  await expect(routeOf("", { carried: '[route]\nneeds = [".env"]\n' })).rejects.toThrow("needs, which has files sent");
 });
