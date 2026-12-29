@@ -1,0 +1,353 @@
+import type { Past, PastMachine, RunRow } from "../laptop/db.ts";
+
+// Everything the page says about the past, worked out from the record: no drawing, no clock and no database in here.
+
+/** Days. */
+export type Range = 7 | 30;
+type Span = [from: number, to: number];
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+/** The cloud bills at least this much of a machine. */
+const LEAST = MINUTE;
+
+/** The starts of the last n days and of tomorrow, by the laptop's own calendar, the oldest first: n + 1 numbers. */
+export function dayStarts(now: number, n: number): number[] {
+  const today = new Date(now);
+  const day = (i: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n + 1 + i).getTime();
+  return Array.from({ length: n + 1 }, (_, i) => day(i));
+}
+
+/** Core-ms: the CPU time it used, or how long it took where the machine didn't say. */
+export const work = (r: RunRow): number => r.cpuMs ?? (r.endedAt === null ? 0 : Math.max(0, r.endedAt - r.at));
+
+/** What makes two runs the same command. */
+export const keyOf = (r: RunRow & { key?: string | null }): string => `${r.project}\0${r.key ?? r.command}`;
+
+/** A project's name, without what tells it from another of that name. */
+export const projectName = (key: string): string => key.replace(/-[0-9a-f]{8}$/, "");
+
+/** The middle one, or null without any. */
+export function median(list: number[]): number | null {
+  const sorted = list.toSorted((a, b) => a - b);
+  const [a, b] = [sorted[Math.floor((sorted.length - 1) / 2)], sorted[Math.floor(sorted.length / 2)]];
+  return a === undefined || b === undefined ? null : (a + b) / 2;
+}
+
+/** Where at least one of them was going, in order. */
+function together(spans: Span[]): Span[] {
+  const all: Span[] = [];
+  for (const [from, to] of spans.toSorted((a, b) => a[0] - b[0])) {
+    const last = all.at(-1);
+    if (to <= from) continue;
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else all.push([from, to]);
+  }
+  return all;
+}
+const lengthOf = (spans: Span[]) => spans.reduce((sum, [from, to]) => sum + to - from, 0);
+
+export type Life = PastMachine & {
+  /** The oldest first. */
+  runs: RunRow[];
+  idleMs: number;
+  /** While at least one run was going. */
+  runningMs: number;
+  /** Null when nobody noted when it was ready. That time counts as idle. */
+  startingMs: number | null;
+  dollars: number;
+};
+/** When it was up and ready, and when something ran on it. */
+function spansOf(m: PastMachine, runs: RunRow[], now: number): { up: Span; ready: number; busy: Span[] } {
+  const up: Span = [m.madeAt, Math.max(m.madeAt, m.goneAt ?? now)];
+  // One that heatpipe kept count of and that was never ready has been starting all the time.
+  const ready = Math.min(up[1], m.readyAt ?? (m.from === null ? m.madeAt : up[1]));
+  const within = ({ at, endedAt }: RunRow): Span => [Math.max(at, ready), Math.min(endedAt ?? now, up[1])];
+  return { up, ready, busy: together(runs.map(within)) };
+}
+/** Every machine there was, the newest first. */
+export function lives(p: Past, now: number): Life[] {
+  const byMachine = Map.groupBy(p.runs, (r) => r.machine);
+  return p.machines
+    .toSorted((a, b) => b.madeAt - a.madeAt)
+    .map((m) => {
+      const runs = (byMachine.get(m.name) ?? []).toSorted((a, b) => a.at - b.at);
+      const { up, ready, busy } = spansOf(m, runs, now);
+      const [starting, runningMs] = [ready - up[0], lengthOf(busy)];
+      return {
+        ...{ ...m, runs, runningMs },
+        idleMs: up[1] - ready - runningMs,
+        startingMs: m.readyAt === null && m.from === null ? null : starting,
+        dollars: (Math.max(up[1] - up[0], LEAST) / HOUR) * m.price,
+      };
+    });
+}
+
+/** Tells `add` how much of a time falls between each two of `edges`. */
+function share([from, to]: Span, edges: number[], add: (i: number, ms: number) => void): void {
+  const step = (edges.at(-1)! - edges[0]!) / (edges.length - 1);
+  // (near enough: steps differ by an hour at most, when the clocks change)
+  let i = Math.max(0, Math.floor((from - edges[0]!) / step) - 1);
+  for (; i < edges.length - 1 && edges[i]! < to; i++) {
+    const ms = Math.min(to, edges[i + 1]!) - Math.max(from, edges[i]!);
+    if (ms > 0) add(i, ms);
+  }
+}
+/** A run's core-ms, spread evenly over the time it took. */
+function shareWork(r: RunRow, edges: number[], add: (i: number, coreMs: number) => void): void {
+  const all = work(r);
+  const took = r.endedAt === null ? 0 : r.endedAt - r.at;
+  if (all > 0 && took > 0) share([r.at, r.endedAt!], edges, (i, ms) => add(i, (all * ms) / took));
+}
+
+/** `running`, `idle` and `starting` in dollars, `work` in core-seconds, `starts`: machines that were made. */
+export type Day = {
+  at: number;
+  running: number;
+  idle: number;
+  starting: number;
+  runs: number;
+  work: number;
+  starts: number;
+};
+export function days(l: Life[], runs: RunRow[], now: number, n: Range): Day[] {
+  const edges = dayStarts(now, n);
+  const all = edges
+    .slice(0, n)
+    .map((at): Day => ({ at, running: 0, idle: 0, starting: 0, runs: 0, work: 0, starts: 0 }));
+  const count = (at: number, what: "runs" | "starts") => share([at, at + 1], edges, (i) => void all[i]![what]++);
+  for (const m of l) {
+    const { up, ready, busy } = spansOf(m, m.runs, now);
+    const pay = (span: Span, what: "running" | "idle" | "starting", sign = 1) =>
+      share(span, edges, (i, ms) => {
+        all[i]![what] += ((sign * ms) / HOUR) * m.price;
+      });
+    count(m.madeAt, "starts");
+    pay([up[0], ready], "starting");
+    pay([ready, up[1]], "idle");
+    for (const b of busy) {
+      pay(b, "running");
+      pay(b, "idle", -1);
+    }
+  }
+  for (const r of runs) {
+    count(r.at, "runs");
+    shareWork(r, edges, (i, coreMs) => {
+      all[i]!.work += coreMs / SECOND;
+    });
+  }
+  // (what is taken away again leaves the last digits of a number that should be nought)
+  for (const d of all) d.idle = d.idle < 1e-9 ? 0 : d.idle;
+  return all;
+}
+
+/** Core-seconds, by day and by the hour the laptop's clock showed. */
+export function busyHours(runs: RunRow[], now: number, n: Range, key?: string): number[][] {
+  const starts = dayStarts(now, n);
+  const grid = starts.slice(0, n).map(() => Array<number>(24).fill(0));
+  const edges: number[] = [];
+  const places: [day: number, hour: number][] = [];
+  for (const [day, at] of starts.slice(0, n).entries())
+    for (let h = at; h < starts[day + 1]!; h += HOUR) {
+      edges.push(h);
+      places.push([day, new Date(h).getHours()]);
+    }
+  edges.push(starts[n]!);
+  for (const r of runs)
+    if (key === undefined || keyOf(r) === key)
+      shareWork(r, edges, (i, coreMs) => {
+        const [day, hour] = places[i]!;
+        grid[day]![hour]! += coreMs / SECOND;
+      });
+  return grid;
+}
+
+export type Command = {
+  key: string;
+  /** As it was typed last. */
+  text: string;
+  project: string;
+  runs: number;
+  /** In ms, of those that went well. */
+  typical: number | null;
+  /** 0.36: a third slower in the last three days than before. Null without enough runs on both sides. */
+  trend: number | null;
+  failed: number;
+  /** What was typical on each day. */
+  daily: (number | null)[];
+};
+const LATELY = 3;
+const ENOUGH = 5;
+type Group = { command: Command; before: number | null; after: number | null; work: number };
+/** Every command, the one with the most work first. */
+function commands(runs: RunRow[], now: number, n: Range): Group[] {
+  const edges = dayStarts(now, n);
+  const groups = Map.groupBy(
+    runs.filter((r) => r.at >= edges[0]! && r.at < edges[n]!),
+    keyOf,
+  );
+  return [...groups]
+    .map(([key, all]): Group => {
+      const newest = all.reduce((a, b) => (b.at >= a.at ? b : a));
+      const good = all.filter((r) => r.code === 0 && r.endedAt !== null);
+      const took = (list: RunRow[]) => list.map((r) => r.endedAt! - r.at);
+      const byDay = Array.from({ length: n }, (): number[] => []);
+      for (const r of good) share([r.at, r.at + 1], edges, (i) => void byDay[i]!.push(r.endedAt! - r.at));
+      const lately = edges[n - LATELY]!;
+      const [before, after] = [good.filter((r) => r.at < lately), good.filter((r) => r.at >= lately)];
+      const enough = before.length >= ENOUGH && after.length >= ENOUGH;
+      const [then, since] = enough ? [median(took(before)), median(took(after))] : [null, null];
+      const command = {
+        ...{ key, text: newest.command, project: projectName(newest.project), runs: all.length },
+        typical: median(took(good)),
+        trend: then && since !== null ? since / then - 1 : null,
+        failed: all.filter((r) => r.code !== null && r.code !== 0).length,
+        daily: byDay.map(median),
+      };
+      return { command, before: then, after: since, work: all.reduce((sum, r) => sum + work(r), 0) };
+    })
+    .toSorted((a, b) => b.work - a.work);
+}
+/** The five commands with the most work. */
+export const heaviest = (runs: RunRow[], now: number, n: Range): Command[] =>
+  commands(runs, now, n)
+    .slice(0, 5)
+    .map((g) => g.command);
+
+/** How long it takes until a machine is ready, from a saved image and from plain Ubuntu. */
+export function typicalStart(p: Past): { image: number | null; plain: number | null } {
+  const of = (from: "image" | "plain") =>
+    median(p.machines.filter((m) => m.from === from && m.readyAt !== null).map((m) => m.readyAt! - m.madeAt));
+  return { image: of("image"), plain: of("plain") };
+}
+
+/** A time as precisely as it is worth saying: "6.2 s", "27 s", "2 min 10 s", "14 min", "3 h 5 min". */
+export function took(ms: number): string {
+  const s = ms / SECOND;
+  if (s < 9.95) return `${s.toFixed(1)} s`;
+  if (Math.round(s) < 100) return `${Math.round(s)} s`;
+  const [min, rest] = [Math.floor(Math.round(s) / 60), Math.round(s) % 60];
+  if (min < 10) return rest === 0 ? `${min} min` : `${min} min ${rest} s`;
+  return about(ms);
+}
+/** The same, roughly: "44 s", "3 min", "2 h 5 min". */
+export function about(ms: number): string {
+  const s = Math.round(ms / SECOND);
+  if (s < 100) return `${Math.max(0, s)} s`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return min % 60 === 0 ? `${min / 60} h` : `${Math.floor(min / 60)} h ${min % 60} min`;
+  return `${Math.round(min / 60 / 24)} days`;
+}
+/** A command as one short line. */
+function brief(text: string, most = 40): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const letters = [...line];
+  return letters.length <= most
+    ? line
+    : `${letters
+        .slice(0, most - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+const dollars = (n: number) => `$${n.toFixed(2)}`;
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const percent = (part: number) => `${Math.round(part * 100)}%`;
+
+/** What a person would want to be told. `weight`: how much, from 0 to 1. */
+export type Sentence = { lead: string; rest: string; weight: number };
+/** Up to four, the weightiest first. None with too few runs to say anything. */
+export function sentences(p: Past, now: number, n: Range, idleMinutes: number): Sentence[] {
+  const edges = dayStarts(now, n);
+  const from = edges[0]!;
+  if (p.runs.filter((r) => r.at >= from).length < 20) return [];
+  const all = lives(p, now);
+  const mine = all.filter((l) => l.madeAt >= from);
+  const cost = days(all, [], now, n);
+  const idle = cost.reduce((sum, d) => sum + d.idle, 0);
+  const paid = idle + cost.reduce((sum, d) => sum + d.running + d.starting, 0);
+  const found = [
+    slower(commands(p.runs, now, n)),
+    paid >= 1 && idle / paid >= 0.25 ? idleTime(all, typicalStart(p), { from, now, paid, idle, idleMinutes }) : null,
+    tooLarge(p, mine, from, paid),
+    coldStarts(p, mine),
+  ];
+  return found.filter((s) => s !== null).toSorted((a, b) => b.weight - a.weight);
+}
+
+function slower(groups: Group[]): Sentence | null {
+  const worst = groups
+    .filter((g) => g.command.trend !== null)
+    .toSorted((a, b) => b.command.trend! - a.command.trend!)[0];
+  if (!worst || worst.command.trend! < 0.1) return null;
+  const { text, trend } = worst.command;
+  return {
+    lead: `${brief(text)} got ${percent(trend!)} slower`,
+    rest: `typically ${took(worst.after!)} now, ${took(worst.before!)} before`,
+    weight: Math.min(1, 0.6 + trend! / 2),
+  };
+}
+
+function idleTime(
+  all: Life[],
+  start: { image: number | null; plain: number | null },
+  o: { from: number; now: number; paid: number; idle: number; idleMinutes: number },
+): Sentence {
+  const half = (o.idleMinutes * MINUTE) / 2;
+  let [saved, more] = [0, 0];
+  for (const l of all) {
+    const { up, ready, busy } = spansOf(l, l.runs, o.now);
+    let since = Math.max(ready, o.from);
+    for (const [begin, end] of [...busy, [up[1], up[1]] as Span]) {
+      const over = begin - since - half;
+      if (over > 0) saved += (over / HOUR) * l.price;
+      // Before another run it would have been needed again, and paid while it started.
+      if (over > 0 && begin < up[1]) {
+        more++;
+        saved -= ((start.image ?? start.plain ?? 0) / HOUR) * l.price;
+      }
+      since = Math.max(since, end);
+    }
+  }
+  const starts = more === 0 ? "" : `, for ${count(more, "more cold start")}`;
+  return {
+    lead: `${percent(o.idle / o.paid)} of the bill is idle time`,
+    rest:
+      saved < 0.01
+        ? ""
+        : `going after ${o.idleMinutes / 2} min instead of ${o.idleMinutes} saves ${dollars(saved)}${starts}`,
+    weight: 0.3 + 0.5 * (o.idle / o.paid),
+  };
+}
+
+function tooLarge(p: Past, mine: Life[], from: number, paid: number): Sentence | null {
+  const { size, cpus } = mine[0] ?? {};
+  if (!cpus || cpus < 4 || mine.some((l) => l.size !== size)) return null;
+  const names = new Set(mine.map((l) => l.name));
+  // A minute counts as over half as soon as it was at any moment: a smaller machine would have been slower then.
+  const busy = p.minutes.filter((m) => m.at >= from && names.has(m.machine) && m.most >= 0.5);
+  const over = busy.filter((m) => m.most > cpus / 2).length / busy.length;
+  if (busy.length < 60 || over > 0.2) return null;
+  return {
+    lead: `More than ${cpus / 2} cores were busy ${percent(over)} of the time`,
+    rest: `a machine half the size would have cost ${dollars(paid / 2)} less, with those runs slower`,
+    weight: 0.5,
+  };
+}
+
+function coldStarts(p: Past, mine: Life[]): Sentence | null {
+  const known = mine.filter((l) => l.readyAt !== null && l.startingMs !== null);
+  if (known.length < 5) return null;
+  const waited = known.reduce((sum, l) => sum + l.startingMs!, 0);
+  const plain = known.filter((l) => l.from === "plain").length;
+  const typical = typicalStart(p);
+  const both = plain > 0 && typical.image !== null && typical.plain !== null;
+  return {
+    lead: `${count(known.length, "cold start")}, ${about(waited)} of waiting`,
+    rest: both
+      ? `${plain} of them from plain Ubuntu, which takes ${about(typical.plain!)} instead of ${about(typical.image!)}`
+      : `typically ${about(typical.image ?? typical.plain!)}`,
+    weight: 0.4,
+  };
+}
