@@ -1,0 +1,133 @@
+import { readFile, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+import { run } from "../shared/proc.ts";
+import { looksSecret, NO_GIT_ENV } from "./snapshot.ts";
+
+export type Named = {
+  /** Files and folders in the project, from its root. */
+  inside: string[];
+  /** Folders outside of it that have to go along. */
+  folders: string[];
+  /** Files that aren't there yet. */
+  outs: string[];
+  /** Why the machine can't have all of it. */
+  refused: string | null;
+};
+export type Where = {
+  cwd: string;
+  root: string;
+  /** Whose contents may go to the account. */
+  accountFolders: string[];
+  /** Globs of what an install puts there. */
+  packages: string[];
+  isFfmpeg: boolean;
+};
+
+const isIn = (file: string, dir: string) => file === dir || file.startsWith(`${dir}/`);
+/** Where it really is, also when it isn't there yet. Null if its folder isn't either. */
+async function placeOf(file: string): Promise<{ at: string; isThere: boolean; isFolder: boolean } | null> {
+  const s = await stat(file).catch(() => null);
+  if (s) return { at: await realpath(file), isThere: true, isFolder: s.isDirectory() };
+  const dir = await realpath(path.dirname(file)).catch(() => null);
+  const isDir = dir !== null && (await stat(dir)).isDirectory();
+  return isDir ? { at: path.join(dir, path.basename(file)), isThere: false, isFolder: false } : null;
+}
+
+/** What a command names of the laptop's files. When in doubt whether a word is a path, it isn't: then it has to be there by
+ * itself, as what git knows is. */
+export async function whatItNames(argv: string[], o: Where): Promise<Named> {
+  const named: Named = { inside: [], folders: [], outs: [], refused: null };
+  const refuse = (why: string) => {
+    named.refused ??= why;
+  };
+  const add = (list: string[], one: string) => void (list.includes(one) || list.push(one));
+  const packages = o.packages.map((g) => new Bun.Glob(g));
+  const isPackage = (file: string) =>
+    file
+      .split("/")
+      .some((part, i, all) => part === "node_modules" || packages.some((g) => g.match(all.slice(0, i + 1).join("/"))));
+
+  /** `as`: what is known about it from where it stands. */
+  async function take(word: string, as: "in" | "out" | null): Promise<void> {
+    if (!word || word === "-" || word === "/dev/null" || /^[a-z][a-z0-9+.-]*:\/\//i.test(word)) return;
+    const p = await placeOf(path.resolve(o.cwd, word));
+    if (!p) return as === "out" ? refuse(`there is no folder for ${word}`) : undefined;
+    const looksLikeOne = word.includes("/") || /\.[a-z]\w{0,5}$/i.test(word);
+    if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
+    const isOut = as === "out" || !p.isThere;
+    if (p.at === o.root) return;
+    if (isIn(p.at, o.root)) {
+      const file = path.relative(o.root, p.at);
+      if (isPackage(file)) return;
+      if (isOut) return add(named.outs, p.at);
+      if (looksSecret(file) && !(await isTracked(o.root, file)))
+        return refuse(`${file} looks like a secret, and those stay on the laptop`);
+      return add(named.inside, file);
+    }
+    const folder = p.isFolder ? p.at : path.dirname(p.at);
+    const isListed = o.accountFolders.some((f) => isIn(folder, f));
+    if (isListed && !isIn(o.root, folder)) {
+      add(named.folders, folder);
+      if (isOut) add(named.outs, p.at);
+    } else if (isOut && isIn(p.at, "/tmp")) add(named.outs, p.at);
+    else
+      refuse(
+        isListed
+          ? `${word} lies in a folder that holds the project itself`
+          : `${word} lies outside the project, in no folder that the account lists`,
+      );
+  }
+
+  const words = argv.slice(1);
+  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take);
+  else
+    for (const word of words) {
+      const value = word.match(/^-[^=]*=(.*)$/s)?.[1];
+      if (value !== undefined) await take(value, null);
+      else if (!word.startsWith("-")) await take(word, null);
+    }
+  // Of a folder and one in it, the outer has both.
+  named.folders = named.folders.filter((f) => !named.folders.some((g) => f !== g && isIn(f, g)));
+  return named;
+}
+
+async function takeFfmpeg(
+  words: string[],
+  cwd: string,
+  take: (word: string, as: "in" | "out" | null) => Promise<void>,
+): Promise<void> {
+  const last = words.length - 1;
+  for (const [i, word] of words.entries()) {
+    const before = words[i - 1];
+    if (before === "-i") {
+      const isList =
+        words.slice(0, i).lastIndexOf("concat") > 0 && words[words.slice(0, i).lastIndexOf("concat") - 1] === "-f";
+      if (word.startsWith("concat:")) for (const f of word.slice("concat:".length).split("|")) await take(f, "in");
+      else if (/%\d*d|[*?]/.test(word))
+        await take(path.dirname(word), "in"); // (a sequence of pictures)
+      else await take(word, "in");
+      if (isList) {
+        const text = await readFile(path.resolve(cwd, word), "utf8").catch(() => "");
+        for (const [, quoted, bare] of text.matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
+          await take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in");
+      }
+    } else if (i === last) await take(word, "out");
+    else if (word.startsWith("-")) continue;
+    else {
+      for (const [, file] of word.matchAll(
+        /\b(?:subtitles|ass|movie|amovie|fontfile|textfile|filename|file)=([^:,;'\]\s]+)/g,
+      ))
+        await take(file!, "in");
+      if (!word.includes("=")) await take(word, null);
+    }
+  }
+}
+
+async function isTracked(root: string, file: string): Promise<boolean> {
+  const r = await run(["git", "ls-files", "--error-unmatch", "--", file], {
+    cwd: root,
+    allowFail: true,
+    env: NO_GIT_ENV,
+  });
+  return r.code === 0;
+}

@@ -43,6 +43,9 @@ const NEVER_SENT = [".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_
 /** What a name's bytes become here that aren't UTF-8. Written back they'd name another file, which isn't there. */
 const NOT_UTF8 = "\ufffd";
 
+const SECRETS = NEVER_SENT.map((p) => new Bun.Glob(p));
+export const looksSecret = (file: string): boolean => SECRETS.some((g) => g.match(path.basename(file)));
+
 export class UnsupportedRepoError extends Error {}
 
 /** git's own variables, as set inside a hook, would point every question at another repo. */
