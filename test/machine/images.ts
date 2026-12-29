@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { run } from "../../src/shared/proc.ts";
 
@@ -33,11 +34,16 @@ export async function buildImages(): Promise<void> {
   await build("ready", READY);
 }
 
+/** What a machine must never reach of the laptop's /dev, which it has for the loop devices. A systemd that starts takes
+ * /dev/console for its own and resets the keyboard of the terminal behind it. That is the one the laptop's desktop runs on: from then
+ * on a Ctrl+C in any window also ended the whole session. */
+const HIDDEN = ["console", ...Array.from({ length: 64 }, (_, i) => `tty${i}`), "watchdog", "watchdog0", "vcs", "vcsa"];
 /** A machine to start: a container with systemd as its first process, so that it can be switched off, and with its data in a
  * volume, because layers can't be mounted on a container's own file system. */
 export const machineArgs = (name: string) => [
   ...["--name", name, "--privileged", "--tmpfs", "/run", "--tmpfs", "/run/lock"],
   ...["-v", "/dev:/dev", "-v", `${name}:/var/lib/heatpipe`],
+  ...HIDDEN.filter((d) => existsSync(`/dev/${d}`)).flatMap((d) => ["-v", `/dev/null:/dev/${d}`]),
 ];
 /** The container's own address, which the laptop can reach directly on Linux. */
 export const addressOf = (name: string) =>
