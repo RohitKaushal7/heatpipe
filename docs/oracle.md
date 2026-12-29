@@ -57,6 +57,16 @@ A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 
 - **You don't need the watcher.** If your laptop goes to sleep, the machine stops itself once nothing runs on it, and then only its disk costs money. Your laptop
   deletes it when it's back.
 
+## Timings
+
+Measured on 29 December 2026 in Mumbai, with 16 CPUs, from asking for a machine until heatpipe could use it:
+
+|                                                           |       |
+| --------------------------------------------------------- | ----- |
+| The first machine, from plain Ubuntu, including its setup | 100 s |
+| A machine from the kept disk                              | 39 s  |
+| Saving a machine: stopping it and copying its disk        | 19 s  |
+
 ## What it costs
 
 The kept disk costs $0.06 per GB per month, so $3 for 50 GB. The first 200 GB in an account are free, and heatpipe uses at most twice the size of your disk.

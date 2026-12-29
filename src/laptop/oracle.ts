@@ -396,7 +396,7 @@ export function oracleCloud(
     async plain() {
       const about = `operatingSystem=${q("Canonical Ubuntu")}&operatingSystemVersion=24.04&shape=${KINDS.e5.shape}`;
       const found = await all<Image>(`/20160918/images?${ours}&${about}&sortBy=TIMECREATED&sortOrder=DESC`);
-      // (those we saved count as Ubuntu too, and are newer)
+      // (an image that somebody made of theirs counts as Ubuntu too, and is newer)
       const plain = found.find((i) => !i.compartmentId && /^Canonical-Ubuntu-24\.04-\d/.test(i.displayName));
       if (!plain) throw new CloudRefused("Oracle offers no Ubuntu 24.04 in this region.", 404);
       return plain.id;
