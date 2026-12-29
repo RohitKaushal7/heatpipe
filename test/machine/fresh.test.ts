@@ -59,7 +59,7 @@ test.concurrent("two first commands at once: one base, and both are right", asyn
 
 test.concurrent("main moves: a new base is built when nobody runs anything, and a run meanwhile starts at once on the old one", async () => {
   const p = await start({
-    install: "mkdir -p node_modules; cat a.txt > node_modules/of; [ $(cat a.txt) = main ] || sleep 2",
+    install: "mkdir -p node_modules; cat a.txt > node_modules/of; [ $(cat a.txt) = main ] || sleep 5",
   });
   await p.run("true");
   mainMoves(p, "newer");
@@ -67,9 +67,8 @@ test.concurrent("main moves: a new base is built when nobody runs anything, and 
   const building = async () =>
     (await p.m.sh(`ls -d /var/lib/heatpipe/projects/$(${key})/building-* 2>/dev/null | wc -l`)) !== "0";
   expect(await until(building)).toBe(true);
-  const before = performance.now();
   expect((await p.run("cat", "node_modules/of")).stdout).toBe("main\n");
-  expect(performance.now() - before).toBeLessThan(1000);
+  expect([await building(), await p.bases()]).toEqual([true, 1]); // (it didn't wait for that)
   expect(await until(async () => (await p.bases()) === 2)).toBe(true);
   expect((await p.run("cat", "node_modules/of")).stdout).toBe("newer\n");
   expect((await p.run("cat", "a.txt")).stdout).toBe("main\n"); // (the branch at hand, on the newer base)
