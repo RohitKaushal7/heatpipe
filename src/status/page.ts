@@ -1,4 +1,5 @@
-import { createCliRenderer, FrameBufferRenderable, RGBA } from "@opentui/core";
+import { createCliRenderer, FrameBufferRenderable, RGBA, TextAttributes } from "@opentui/core";
+import { tilde } from "../commands/common.ts";
 import type { Status } from "../laptop/messages.ts";
 import { C } from "./colors.ts";
 import { type Drawer, makeDrawer, type Shown } from "./draw.ts";
@@ -11,6 +12,7 @@ import { monthStart } from "./views.ts";
 
 // The only file that knows OpenTUI: it asks, draws, listens and leaves. What a screen looks like is in the others.
 
+const { BOLD, UNDERLINE } = TextAttributes;
 /** The least a screen needs. */
 export const LEAST = { cols: 80, rows: 24 };
 /** How often it is drawn, in ms: while something moves, and while nothing does. */
@@ -34,9 +36,12 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   const shown: Shown = {
     ...{ status: null, heardAt: 0, trouble: null },
     ...{ past: read(), degrees: source.degrees(), output: null },
-    ...{ waitingCosts: 0.2, mistake: null },
+    ...{ waitingCosts: 0.2, mistake: null, config: null },
   };
-  const readCosts = async () => {
+  /** What config.toml says of waiting, and where it is. */
+  const readConfig = async () => {
+    const file = source.config();
+    shown.config = file && tilde(file);
     try {
       Object.assign(shown, { waitingCosts: await source.waitingCosts(), mistake: null });
     } catch (e) {
@@ -98,7 +103,14 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
       frameBuffer.clear(ink(C.page));
       sheet.pieces((s, x, y, cell) => {
         if (s.trim() || cell.bg !== C.page)
-          frameBuffer.drawText(s, x, y, ink(cell.fg), ink(cell.bg), cell.bold ? 1 : 0);
+          frameBuffer.drawText(
+            s,
+            x,
+            y,
+            ink(cell.fg),
+            ink(cell.bg),
+            (cell.bold ? BOLD : 0) | (cell.link ? UNDERLINE : 0),
+          );
       });
       canvas.requestRender();
     } catch (e) {
@@ -137,7 +149,7 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   }
   async function goOnReading(): Promise<void> {
     while (!left) {
-      await readCosts();
+      await readConfig();
       await Bun.sleep(READ);
       if (!left) shown.past = read();
     }
@@ -147,8 +159,12 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     view = { ...view, said: { text, at: Date.now(), goesOn } };
     drawNow();
   };
-  async function act(what: { stop: string } | { down: string; force: boolean }): Promise<void> {
+  async function act(what: { stop: string } | { down: string; force: boolean } | { open: true }): Promise<void> {
     try {
+      if ("open" in what) {
+        const file = source.config();
+        return say(file ? await source.open(file) : "There is no config.toml any more.");
+      }
       if ("stop" in what) {
         const run = shown.status?.running.find((r) => r.id === what.stop);
         return say(run ? source.stop(run) : "It is over already.");

@@ -35,7 +35,9 @@ export const firstView = (now: number): View => ({
 });
 
 export type Key = { name: string } | { click: { x: number; y: number } } | { over: { x: number; y: number } };
-export type Do = { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | null;
+/** `open`: the config file. */
+export type Do =
+  { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | { open: true } | null;
 /** What is where on the sheet, from the top. Of a list that is longer than the sheet, what isn't seen is there without a size.
  * What can be done with it goes with it: to stop a run or delete a machine, as the question that is asked first, and to look into
  * the folder of one that failed. */
@@ -46,7 +48,8 @@ export type Spot = { x: number; y: number; w: number; h: number } & {
     | { machine: string; down?: string }
     | { command: string }
     | { day: number }
-    | { core: [machine: string, core: number] };
+    | { core: [machine: string, core: number] }
+    | { open: true };
 };
 const under = (spots: Spot[], { x, y }: { x: number; y: number }, what: (s: Spot["is"]) => boolean) =>
   spots.findLast((s) => what(s.is) && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)?.is;
@@ -75,6 +78,7 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     const on = under(spots, k.click, (s) => !("core" in s));
     if (!on || "core" in on) return same();
     if ("tab" in on) return open(on.tab);
+    if ("open" in on) return same({}, { open: true });
     if ("machine" in on) return same({ machine: on.machine });
     if ("run" in on) return same(on.run === v.run ? { run: null, open: false } : { run: on.run });
     if ("command" in on) return same({ command: on.command === v.command ? null : on.command });
@@ -121,6 +125,7 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     if (m?.down)
       return same({ machine: m.machine, asking: { what: "down", id: m.machine, text: m.down, force: false } });
   }
+  if (v.screen === "settings" && name === "e" && spots.some(({ is }) => "open" in is)) return same({}, { open: true });
   if (v.screen === "history") {
     if (name === "r") return same({ range: v.range === 7 ? 30 : 7, day: null, openedAt: now });
     if (name === "left" || name === "right") {

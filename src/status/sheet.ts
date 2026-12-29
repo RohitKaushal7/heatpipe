@@ -3,8 +3,9 @@ import { C } from "./colors.ts";
 // Cells to draw a screen on, and text that fits into them. It knows no terminal: page.ts brings a sheet onto one, and the tests
 // read it as text.
 
-export type Style = { bg?: string; bold?: boolean };
-export type Cell = { char: string; fg: string; bg: string; bold: boolean };
+/** `link`: something that can be opened, which is underlined. */
+export type Style = { bg?: string; bold?: boolean; link?: boolean };
+export type Cell = { char: string; fg: string; bg: string; bold: boolean; link: boolean };
 export type Sheet = {
   readonly width: number;
   readonly height: number;
@@ -121,6 +122,7 @@ export function makeSheet(width: number, height: number): Cells {
   const fg = Array<string>(size).fill(C.ink);
   const bg = Array<string>(size).fill(C.page);
   const bold = Array<boolean>(size).fill(false);
+  const link = Array<boolean>(size).fill(false);
   /** Takes away what is in a cell, all of a letter that is two wide. */
   const empty = (i: number) => {
     if (char[i] === "" && i > 0) char[i - 1] = " ";
@@ -134,7 +136,7 @@ export function makeSheet(width: number, height: number): Cells {
       if (style.bg) bg[i] = style.bg;
       if (letter === " " || x < 0 || x + wide > width) continue;
       empty(i);
-      [char[i], fg[i], bold[i]] = [q === x ? letter : "", color, style.bold ?? false];
+      [char[i], fg[i], bold[i], link[i]] = [q === x ? letter : "", color, style.bold ?? false, style.link ?? false];
     }
   };
   const self: Cells = {
@@ -157,13 +159,14 @@ export function makeSheet(width: number, height: number): Cells {
     },
     at(x, y) {
       const i = y * width + x;
-      return { char: char[i]!, fg: fg[i]!, bg: bg[i]!, bold: bold[i]! };
+      return { char: char[i]!, fg: fg[i]!, bg: bg[i]!, bold: bold[i]!, link: link[i]! };
     },
     clear() {
       char.fill(" ");
       fg.fill(C.ink);
       bg.fill(C.page);
       bold.fill(false);
+      link.fill(false);
     },
     lines: () => Array.from({ length: height }, (_, y) => char.slice(y * width, (y + 1) * width).join("")),
     pieces(use) {
@@ -176,7 +179,8 @@ export function makeSheet(width: number, height: number): Cells {
           else
             for (let k = i + 1; end < width && !isOdd(k); k++, end++) {
               if (bg[k] !== bg[i]) break;
-              if (char[k] !== " " && char[i] !== " " && (fg[k] !== fg[i] || bold[k] !== bold[i])) break;
+              const isLike = fg[k] === fg[i] && bold[k] === bold[i] && link[k] === link[i];
+              if (char[k] !== " " && char[i] !== " " && !isLike) break;
               if ((char[k] === " ") !== (char[i] === " ")) break;
             }
           use(char.slice(i, i + end - x).join(""), x, y, self.at(x, y));

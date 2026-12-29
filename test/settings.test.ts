@@ -23,7 +23,9 @@ type Options = {
   account?: Partial<AccountStatus>;
   mistake?: string;
   waitingCosts?: number;
+  config?: string | null;
 };
+const CONFIG = "~/.config/heatpipe/config.toml";
 function draw(boxes: Box[], o: Options = {}): { s: TestSheet; spots: Spot[] } {
   const s = testSheet(...(o.size ?? ([123, 38] as const)));
   const status = statusOf(boxes, NOW, o.status);
@@ -31,7 +33,14 @@ function draw(boxes: Box[], o: Options = {}): { s: TestSheet; spots: Spot[] } {
   const past = o.past ?? (boxes.length === 0 ? PAST : pastOf(boxes, NOW));
   const m = settingsView(status, past, o.waitingCosts ?? 0.2, NOW);
   const v = { ...firstView(NOW - MINUTE), screen: "settings" as const };
-  return { s, spots: drawSettings(s, v, m, { now: NOW, mistake: o.mistake ?? null }) };
+  return {
+    s,
+    spots: drawSettings(s, v, m, {
+      now: NOW,
+      mistake: o.mistake ?? null,
+      config: o.config === undefined ? CONFIG : o.config,
+    }),
+  };
 }
 const rowOf = (s: TestSheet, text: string | RegExp) => {
   const at = s.find(text);
@@ -87,7 +96,7 @@ test("too early, nothing yet, and nothing to compare with are said in words", ()
   });
   const early = draw([], { past: since(2) }).s.toString();
   expect(early).toMatch(/Idle time +10 min +learning, [123] of 7 days/);
-  expect(early).not.toMatch(/→|config\.toml/);
+  expect(early).not.toMatch(/→|in config\.toml/);
   const empty = draw([], { past: EMPTY }).s.toString();
   expect(empty).toContain("Learning from your days");
   expect(empty).toMatch(/Idle time +10 min +learning, 0 of 7 days/);
@@ -117,7 +126,7 @@ test("without an account on a cloud, or one that can't be asked, it says that", 
   // The daemon hasn't answered yet: nothing is known, and nothing is claimed.
   const s = testSheet(123, 38);
   const m = settingsView(null, PAST, 0.2, NOW);
-  drawSettings(s, firstView(NOW), m, { now: NOW, mistake: null });
+  drawSettings(s, firstView(NOW), m, { now: NOW, mistake: null, config: CONFIG });
   expect(s.toString()).not.toMatch(/there is none yet|Idle time/);
 });
 
@@ -192,7 +201,7 @@ test("what isn't known isn't called a fit", () => {
   const s = testSheet(80, 24);
   const m = settingsView(statusOf([], NOW), PAST, 0.2, NOW);
   const unsure = { ...m, idle: { ...m.idle!, advice: { is: "unsure" as const, value: 5 } } };
-  drawSettings(s, firstView(NOW), unsure, { now: NOW, mistake: null });
+  drawSettings(s, firstView(NOW), unsure, { now: NOW, mistake: null, config: CONFIG });
   expect(s.toString()).toMatch(/Idle time +10 min +not sure yet/);
   expect(s.toString()).toContain("5 min comes to less, but not on enough days");
   expect(s.toString()).not.toMatch(/Idle time.*fits/);
@@ -232,9 +241,46 @@ test("what the colours mean stands beneath the bars there are", () => {
     s,
     firstView(NOW),
     { ...m, idle: { ...m.idle!, advice: { is: "learning", days: 6 } } },
-    { now: NOW, mistake: null },
+    { now: NOW, mistake: null, config: CONFIG },
   );
   const lines = s.lines();
   const legend = lines.findIndex((l) => /█ machines +█ waiting/.test(l));
   expect(lines[legend - 1]).toMatch(/c-16 +█/);
+});
+
+test("the config file is there as a link, whatever else there is to say or no room for", () => {
+  const stayed = Array.from({ length: 12 }, (_, i) => ({
+    ...PAST.runs[0]!,
+    ...{
+      id: `s${i}`,
+      machine: "here",
+      at: NOW - i * MINUTE,
+      endedAt: NOW,
+      because: "variable",
+      reason: `reason ${i % 2}`,
+    },
+  }));
+  const trouble = [accountOf(statusOf([], NOW)), { account: "play", error: "there is no token" }];
+  for (const size of SIZES)
+    for (const o of [
+      {},
+      { past: EMPTY },
+      { status: { accounts: [] } },
+      { mistake: "waiting_costs should be dollars, from 0 to 10" },
+      { past: { ...PAST, runs: [...PAST.runs, ...stayed] }, status: { accounts: trouble } },
+    ] as Options[]) {
+      const { s, spots } = draw([], { size, ...o });
+      const at = s.find(CONFIG)!;
+      expect(s.lines()[at.y]).toMatch(/^ {4}Config file +~/);
+      expect([s.at(at.x, at.y).link, s.at(at.x + CONFIG.length - 1, at.y).link, s.at(at.x - 1, at.y).link]).toEqual([true, true, false]); // biome-ignore format: a line
+      const spot = spots.find((x) => "open" in x.is)!;
+      expect([spot.x, spot.y, spot.w, spot.is]).toEqual([at.x, at.y, CONFIG.length, { open: true }]);
+      expect(s.lines()[size[1] - 2]).toContain("e open config.toml");
+    }
+  // One that is far away is cut at its beginning: its name is what one looks for.
+  const far = draw([], { size: [80, 24], config: `/home/some/${"a-long-folder/".repeat(9)}config.toml` }).s;
+  expect(far.toString()).toMatch(/Config file +….*a-long-folder\/config\.toml$/m);
+  const none = draw([], { config: null });
+  expect(none.s.toString()).not.toMatch(/Config file|open config/);
+  expect(none.spots).toEqual([]);
 });

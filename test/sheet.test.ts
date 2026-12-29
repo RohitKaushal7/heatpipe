@@ -80,13 +80,13 @@ test("how long, in words", () => {
 test("letters lie on the ground that is there", () => {
   const s = makeSheet(10, 3);
   s.ground(2, 1, 4, 1, C.groundA);
-  s.text("abcdef", 0, 1, C.ink, { bold: true });
-  expect(s.at(1, 1)).toEqual({ char: "b", fg: C.ink, bg: C.page, bold: true });
-  expect(s.at(2, 1)).toEqual({ char: "c", fg: C.ink, bg: C.groundA, bold: true });
+  s.text("abcdef", 0, 1, C.ink, { bold: true, link: false });
+  expect(s.at(1, 1)).toEqual({ char: "b", fg: C.ink, bg: C.page, bold: true, link: false });
+  expect(s.at(2, 1)).toEqual({ char: "c", fg: C.ink, bg: C.groundA, bold: true, link: false });
   s.text("x", 3, 1, heat(0.5), { bg: C.chosen });
-  expect(s.at(3, 1)).toEqual({ char: "x", fg: heat(0.5), bg: C.chosen, bold: false });
+  expect(s.at(3, 1)).toEqual({ char: "x", fg: heat(0.5), bg: C.chosen, bold: false, link: false });
   s.clear();
-  expect(s.at(3, 1)).toEqual({ char: " ", fg: C.ink, bg: C.page, bold: false });
+  expect(s.at(3, 1)).toEqual({ char: " ", fg: C.ink, bg: C.page, bold: false, link: false });
 });
 
 test("what is outside the sheet is cut off", () => {
@@ -111,4 +111,17 @@ test("the tests' own sheet refuses a letter over another, and a colour of its ow
   expect(() => s.text("d", 5, 0, "#123456")).toThrow("DESIGN.md");
   expect(() => s.ground(0, 0, 1, 1, "#ffffff")).toThrow("DESIGN.md");
   expect(s.toString()).toBe("acb\n");
+});
+
+test("a link is a piece of its own", () => {
+  const s = makeSheet(20, 1);
+  s.text("in a/b now", 0, 0, C.ink);
+  s.text("a/b", 3, 0, C.ink, { link: true });
+  const pieces: [string, boolean][] = [];
+  s.pieces((text, _x, _y, cell) => void (text.trim() && pieces.push([text, cell.link])));
+  expect(pieces).toEqual([
+    ["in", false],
+    ["a/b", true],
+    ["now", false],
+  ]);
 });

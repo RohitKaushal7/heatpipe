@@ -18,12 +18,12 @@ exports[`one at 80 by 24 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -45,12 +45,12 @@ exports[`none at 80 by 24 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -65,7 +65,6 @@ exports[`one at 97 by 29 1`] = `
                       2 min   ████████████████████████████████████████████████████████  $58
                       5 min   ████████████████████████████████████████████████████  $54
                    › 10 min   ██████████████████████████████████████████████  $47
-                     15 min   ████████████████████████████████████████████  $45
                      20 min   ███████████████████████████████████████████  $44
                               █ machines   █ waiting, in a month
                    idle_minutes = 20 under [accounts.work] in config.toml
@@ -81,8 +80,9 @@ exports[`one at 97 by 29 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -97,7 +97,6 @@ exports[`none at 97 by 29 1`] = `
                       2 min   ████████████████████████████████████████████████████████  $58
                       5 min   ████████████████████████████████████████████████████  $53
                    › 10 min   ██████████████████████████████████████████████  $47
-                     15 min   ████████████████████████████████████████████  $45
                      20 min   ███████████████████████████████████████████  $44
                               █ machines   █ waiting, in a month
                    idle_minutes = 20 under [accounts.work] in config.toml
@@ -113,8 +112,9 @@ exports[`none at 97 by 29 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -147,6 +147,7 @@ exports[`one at 123 by 38 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
@@ -154,8 +155,7 @@ exports[`one at 123 by 38 1`] = `
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -188,6 +188,7 @@ exports[`none at 123 by 38 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
@@ -195,8 +196,7 @@ exports[`none at 123 by 38 1`] = `
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -229,6 +229,7 @@ exports[`one at 180 by 50 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
@@ -248,8 +249,7 @@ exports[`one at 180 by 50 1`] = `
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;
 
@@ -282,6 +282,7 @@ exports[`none at 180 by 50 1`] = `
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
     Kept here      nothing often enough to change a setting for
+    Config file    ~/.config/heatpipe/config.toml
 
 
 
@@ -301,7 +302,6 @@ exports[`none at 180 by 50 1`] = `
 
 
 
-
-    tab next screen   q quit
+    e open config.toml   tab next screen   q quit
 "
 `;

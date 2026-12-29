@@ -23,6 +23,8 @@ export type Shown = {
   /** What a minute of waiting counts as, in dollars, and what is wrong with that in config.toml, if anything. */
   waitingCosts: number;
   mistake: string | null;
+  /** Where config.toml is, as a person would write it, if there is one. */
+  config: string | null;
 };
 export type Drawer = {
   draw(s: Sheet, v: View, x: Shown, now: number): Spot[];
@@ -101,7 +103,8 @@ export function makeDrawer(): Drawer {
       if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x, v), now), lines, now));
       if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now, isOld));
       if (v.screen === "history") spots.push(...drawHistory(s, v, historyOf(x, v), now));
-      if (v.screen === "settings") spots.push(...drawSettings(s, v, learnedOf(x, v), { now, mistake: x.mistake }));
+      if (v.screen === "settings")
+        spots.push(...drawSettings(s, v, learnedOf(x, v), { now, mistake: x.mistake, config: x.config }));
       return spots;
     },
     isMoving(v, x, now) {

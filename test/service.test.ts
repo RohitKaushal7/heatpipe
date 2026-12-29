@@ -1,20 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { installService, isInstalled, removeService } from "../src/laptop/service.ts";
 import { watchSleep } from "../src/laptop/sleep.ts";
-import { tempDir } from "./fixtures.ts";
-
-/** Programs that stand in for the system's, first in PATH. */
-async function standIns(scripts: Record<string, string>) {
-  const dir = await tempDir();
-  for (const [name, text] of Object.entries(scripts)) {
-    await writeFile(path.join(dir, name), `#!/bin/sh\n${text}\n`);
-    await chmod(path.join(dir, name), 0o755);
-  }
-  return dir;
-}
+import { standIns, tempDir } from "./fixtures.ts";
 
 test("the services: written once, started, known, and removed", async () => {
   const dir = await tempDir();

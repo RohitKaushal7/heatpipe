@@ -26,6 +26,11 @@ const acts: Source = {
   output: async (id) => [`output of ${id}`],
   degrees: () => 47,
   waitingCosts: async () => 0.2,
+  config: () => "/there/config.toml",
+  async open(file) {
+    done(`open ${file}`);
+    return "config.toml is opened.";
+  },
   stop(r) {
     done(`stop ${r.id}`);
     return `"${r.command}" is asked to stop`;

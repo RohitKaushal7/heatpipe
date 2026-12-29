@@ -53,7 +53,8 @@ what Settings says.
 ## Settings
 
 Which idle time and which machine size would suit the way you work. It only suggests: it shows the line for `config.toml`, and nothing changes
-until you write it there. Everything is worked out on the laptop, from the record.
+until you write it there. The path at the end is a link: a click or `e` opens the file. Everything is worked out on the laptop, from the
+record.
 
 **How.** The last 30 days are gone through again with each other value: what the machines would have cost, and how long somebody would have
 waited for them. Both together have to come to less, with a minute of waiting at 20 cents, or at what `waiting_costs` at the top of
@@ -86,6 +87,7 @@ configuration, by a shell that reads heatpipe's hook, or by the version of ffmpe
 | `d`                 | on Machines: delete the machine, as `heatpipe down` does                                |
 | `s`                 | a shell in the folder of a run that failed with `--keep`                                |
 | `←` `→`, `r`        | on History: one day, and 7 or 30 days                                                   |
+| `e`                 | on Settings: open `config.toml`, as a click on its path does                            |
 | `esc`, `q`          | let go of what is chosen, leave                                                         |
 
 `x` and `d` ask first, and only a `y` does it. A key is only named when it does something now.

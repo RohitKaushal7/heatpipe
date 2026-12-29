@@ -161,6 +161,22 @@ test.concurrent("once the page is left for a shell, Ctrl-C and signals end the p
   );
 }, 30_000);
 
+test.concurrent("e on Settings opens the config file, and the page stays", async () => {
+  const { t, until, said } = await made("acts");
+  await t.until("3 runs on 1 machine");
+  t.type("e");
+  t.type("4");
+  await t.until("/there/config.toml");
+  expect(await said()).toEqual([]);
+  t.type("e");
+  await until("open /there/config.toml");
+  await t.until("config.toml is opened.");
+  t.type("1");
+  await t.until("3 runs on 1 machine");
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 20_000);
+
 test.concurrent("a daemon that can't start: the page says so, and where to look", async () => {
   const { t } = await made("mute");
   expect(await t.until("daemon.log")).toContain("! heatpipe's daemon doesn't start. What it said last is in");

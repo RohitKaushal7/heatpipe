@@ -207,3 +207,14 @@ test("a question takes the place of the keys, and so does an answer, for a while
   expect(foot({ said: goesOn }, NOW + 50_000)).toBe("    heatpipe-abcdef is being deleted   q quit");
   expect(foot({ said: { ...goesOn, text: "x".repeat(200) } })).toHaveLength(76);
 });
+
+test("e, or a click on it, opens the config file, on Settings alone", () => {
+  const link: Spot[] = [{ x: 19, y: 12, w: 30, h: 1, is: { open: true } }];
+  const on = (screen: View["screen"]) => ({ ...firstView(NOW), screen });
+  expect(press(on("settings"), key("e"), link, NOW).act).toEqual({ open: true });
+  expect(press(on("settings"), { click: { x: 25, y: 12 } }, link, NOW).act).toEqual({ open: true });
+  expect(press(on("settings"), { click: { x: 5, y: 12 } }, link, NOW).act).toBeNull();
+  expect(press(on("settings"), key("e"), [], NOW).act).toBeNull(); // (there is none)
+  for (const screen of ["now", "machines", "history"] as const)
+    expect(press(on(screen), key("e"), [], NOW).act).toBeNull();
+});

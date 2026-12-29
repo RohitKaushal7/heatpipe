@@ -26,10 +26,13 @@ type Bar = { label: string; isSet: boolean; isBest: boolean; option: Option<unkn
 const dollars = (n: number) => (n >= 9.95 ? `$${Math.round(n)}` : `$${n.toFixed(2).replace(/\.00$/, "")}`);
 const minutes = (n: number) => `${n} min`;
 
-export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: number; mistake: string | null }): Spot[] {
+/** `config`: where config.toml is, if there is one. */
+type Options = { now: number; mistake: string | null; config: string | null };
+export function drawSettings(s: Sheet, v: View, m: SettingsView, o: Options): Spot[] {
   drawLead(s, m, o.mistake);
-  drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], o.now); // biome-ignore format: a line of keys
-  if (!m.isHeard) return [];
+  const open: [string, string][] = o.config ? [["e", "open config.toml"]] : [];
+  drawFoot(s, v, [...open, ["tab", "next screen"], ["q", "quit"]], o.now);
+  if (!m.isHeard) return drawConfig(s, o.config, TOP);
   let top = TOP;
   if (m.account && m.trouble) {
     s.text(cut(clean(m.trouble), s.width - 2 * EDGE), EDGE, 4, C.bad);
@@ -38,7 +41,7 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
   if (!m.account) {
     const why = m.trouble ?? "Settings are learned for an account on a cloud, and there is none yet.";
     s.text(cut(clean(why), s.width - 2 * EDGE), EDGE, TOP + 1, m.trouble ? C.bad : C.soft);
-    return [];
+    return drawConfig(s, o.config, TOP + 3);
   }
 
   // (in an account's table: at the top of the file it would be passed over without a word)
@@ -61,6 +64,8 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
   });
   const cores = m.sizes && m.allBusy !== null && m.allBusy >= OFTEN ? [coresLine(s, m)] : [];
   const facts = factLines(s, m, o.now);
+  const spots: Spot[] = [];
+  const link: Line[] = o.config ? [(y) => void spots.push(...drawConfig(s, o.config, y))] : [];
 
   // What there is no room for goes: bars from the longest idle time on, all bars, the line with the cores, the facts from the last on.
   const room = s.height - 3 - top;
@@ -71,7 +76,7 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
   const taken = () => {
     const parts = [idle.head.length + idle.foot.length + bars.length + (hasBars() ? 1 : 0)];
     parts.push(size.head.length + size.foot.length + sizes.length + cores.length);
-    if (facts.length > 0) parts.push(facts.length);
+    if (facts.length + link.length > 0) parts.push(facts.length + link.length);
     return parts.reduce((sum, n) => sum + n + 1, -1);
   };
   while (taken() > room && bars.some(canGo)) bars = bars.toSpliced(bars.findLastIndex(canGo), 1); // biome-ignore format: a line
@@ -92,14 +97,26 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
       ...cores,
       ...size.foot,
     ],
-    facts,
+    [...facts, ...link],
   ];
   let y = top;
   for (const part of parts.filter((x) => x.length > 0)) {
     for (const draw of part) draw(y++);
     y++;
   }
-  return [];
+  return spots;
+}
+
+/** Where all of it is set, as a link. */
+function drawConfig(s: Sheet, config: string | null, y: number): Spot[] {
+  if (!config) return [];
+  const room = s.width - EDGE - VALUE;
+  const file = clean(config);
+  // (cut at its beginning: the name is what one looks for)
+  const text = widthOf(file) <= room ? file : `…${file.slice(1 - room)}`;
+  s.text("Config file", EDGE, y, C.soft);
+  s.text(text, VALUE, y, C.ink, { link: true });
+  return [{ x: VALUE, y, w: widthOf(text), h: 1, is: { open: true } }];
 }
 
 /** From how much it was learned, and what waiting counts as. */

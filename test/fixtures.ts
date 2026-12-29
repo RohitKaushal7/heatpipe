@@ -66,3 +66,13 @@ export function movedClock(start = Date.parse("2027-01-15T12:00:00Z")) {
     },
   };
 }
+
+/** Programs that stand in for the system's, first in PATH. */
+export async function standIns(scripts: Record<string, string>) {
+  const dir = await tempDir();
+  for (const [name, text] of Object.entries(scripts)) {
+    await writeFile(path.join(dir, name), `#!/bin/sh\n${text}\n`);
+    await chmod(path.join(dir, name), 0o755);
+  }
+  return dir;
+}

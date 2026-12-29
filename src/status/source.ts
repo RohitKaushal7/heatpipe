@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { tilde } from "../commands/common.ts";
 import { deleteMachine } from "../commands/down.ts";
 import { askDaemon } from "../laptop/ask.ts";
 import { readWaitingCosts } from "../laptop/config.ts";
@@ -22,6 +25,10 @@ export type Source = {
   degrees(): number | null;
   /** What a minute of waiting counts as, in dollars. It fails if config.toml says something odd. */
   waitingCosts(): Promise<number>;
+  /** Where config.toml is, or null if there is none yet. */
+  config(): string | null;
+  /** Opens a file in a window of its own, and says what came of it. */
+  open(file: string): Promise<string>;
   /** Has a run stopped, and says what is being done about it. */
   stop(r: RunRow): string;
   /** Deletes a machine that heatpipe made. Without `force` it doesn't while something needs it. */
@@ -41,6 +48,19 @@ export function stopCommand(r: RunRow): string {
   if (where !== "running") return `The command that waited for ${name} isn't there any more.`;
   process.kill(r.pid, "SIGTERM");
   return `${name} is asked to stop.`;
+}
+
+/** With whatever the system opens such a file with. */
+export async function openFile(file: string): Promise<string> {
+  const program = Bun.which(process.platform === "darwin" ? "open" : "xdg-open", { PATH: process.env.PATH });
+  const failed = `Nothing here could open it: ${tilde(file)}`;
+  if (!program) return failed;
+  // (in a session of its own, so that the window outlives this terminal)
+  const proc = Bun.spawn([program, file], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
+  proc.unref();
+  // What fails does so at once, and some stay for as long as the window does.
+  const code = await Promise.race([proc.exited, Bun.sleep(1500).then(() => 0)]);
+  return code === 0 ? `${path.basename(file)} is opened.` : failed;
 }
 
 export function fromDaemon(): Source {
@@ -70,6 +90,11 @@ export function fromDaemon(): Source {
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),
     degrees,
     waitingCosts: () => readWaitingCosts(configDir()),
+    config() {
+      const file = path.join(configDir(), "config.toml");
+      return existsSync(file) ? file : null;
+    },
+    open: openFile,
     stop: stopCommand,
     down: (name, force) => deleteMachine({ name, force }),
     leave() {

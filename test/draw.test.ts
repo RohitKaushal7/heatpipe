@@ -10,7 +10,7 @@ import { SIZES, testSheet } from "./sheet.ts";
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const shown = (boxes: Box[], o: Partial<Shown> = {}): Shown => ({
   ...{ status: statusOf(boxes, NOW), heardAt: NOW, past: pastOf(boxes, NOW), degrees: 47, output: null, trouble: null },
-  ...{ waitingCosts: 0.2, mistake: null },
+  ...{ waitingCosts: 0.2, mistake: null, config: null },
   ...o,
 });
 
