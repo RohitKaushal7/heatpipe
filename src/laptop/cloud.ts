@@ -15,8 +15,8 @@ export type Cloud = {
   page(id: string): string;
   /** Its plain Ubuntu 24.04, which machine/setup.sh is written for. */
   plain(): Promise<string>;
-  /** `id` tells one team from another, whatever they are called. */
-  account(): Promise<{ id: string; team: string; machines: number }>;
+  /** `id` tells one team from another, whatever they are called. Null where there are no teams. */
+  account(): Promise<{ id: string; team: string | null; machines: number }>;
   /** The permissions the token lacks of those heatpipe needs, deletion first. Asking changes nothing in the cloud. */
   missing(): Promise<string[]>;
   sizes(): Promise<Size[]>;

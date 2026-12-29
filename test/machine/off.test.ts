@@ -138,6 +138,54 @@ test.concurrent("only SSH comes in, and commands can't reach the metadata or pri
   expect((await ssh(m, "echo hello")).stdout.toString()).toContain("104"); // (h)
 }, 90_000);
 
+/** At Oracle a machine that only switches itself off goes on being billed, so it has itself deleted. */
+const AT = "HEATPIPE_OCI_API=http://169.254.169.254";
+const asked = (m: { sh(cmd: string): Promise<string> }) => m.sh("cat /etc/heatpipe-test/asked 2>/dev/null || true");
+/** (A container that is off can't be asked what it did before.) */
+const STAY = "systemctl mask --runtime poweroff.target >/dev/null 2>&1";
+
+test.concurrent("at Oracle it has itself deleted, with its disk, and switches off", async () => {
+  const [m, seen] = await Promise.all([droplet({ cloud: "oracle" }), droplet({ cloud: "oracle" })]);
+  expect(await m.code(`${OFF} ours`)).toBe(0);
+  await m.sh(`${AT} ${OFF} now`).catch(() => {});
+  expect(await m.isOff()).toBe(true);
+  await seen.sh(`${STAY}; ${AT} ${OFF} now || true`);
+  const id = await seen.sh("curl -s -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/id");
+  expect(await asked(seen)).toBe(`DELETE /20160918/instances/${id}?preserveBootVolume=false`);
+  expect(await seen.sh("ls /run | grep -c heatpipe-gone || true")).toBe("0"); // (no key is left lying there)
+}, 60_000);
+
+test.concurrent("if it may not delete itself it has itself stopped, and without Oracle it is off all the same", async () => {
+  const [m, cut] = await Promise.all([droplet({ cloud: "oracle" }), droplet({ cloud: "oracle" })]);
+  await m.sh(`echo DELETE > /etc/heatpipe-test/refuses; ${STAY}; ${AT} ${OFF} now || true`);
+  expect(await asked(m)).toMatch(/^POST \/20160918\/instances\/\S+\?action=STOP$/);
+  await cut.sh(`echo login > /etc/heatpipe-test/refuses; ${AT} ${OFF} now`).catch(() => {});
+  expect(await cut.isOff()).toBe(true);
+}, 60_000);
+
+test.concurrent("at Oracle too, nothing is asked for a machine that isn't ours", async () => {
+  await Promise.all(
+    others.map(async ([what, o]) => {
+      // (the test above has machines of these names)
+      const name = o.name?.replace("my-own", "my-other").replace("abcdef", "ghijkl");
+      const m = await droplet({ ...o, name, cloud: "oracle" });
+      expect([what, await m.code(`${OFF} ours`)]).toEqual([what, 1]);
+      await m.sh(
+        `mkdir -p /run/heatpipe; touch -d '1 hour ago' /run/heatpipe/alive; ${AT} ${OFF} now; ${AT} ${OFF} check; true`,
+      );
+      expect([what, await m.isOff(1500), await asked(m)]).toEqual([what, false, ""]);
+    }),
+  );
+}, 90_000);
+
+test.concurrent("commands at Oracle can't get at what the machine proves its name with", async () => {
+  const m = await droplet({ cloud: "oracle" });
+  await m.sh("sh /usr/local/lib/heatpipe/setup.sh");
+  const get = "curl -sf -m 2 -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/identity/key.pem";
+  expect(await m.code(get)).toBe(0);
+  expect(await m.code(`setpriv --reuid hp --regid hp --init-groups -- ${get}`)).not.toBe(0);
+}, 60_000);
+
 test.concurrent("setup.sh on a machine that isn't ours, nor a container of ours, sets no firewall", async () => {
   const m = await droplet({ name: "somebodys-server" });
   await m.sh(

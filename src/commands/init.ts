@@ -343,7 +343,7 @@ async function tokenFor(name: string, asker: Asker, piped: string): Promise<Clou
       const { team } = await cloud.account();
       const where = await saveToken(name, token);
       done(
-        `the token works, for team ${team}. It is stored in ${where === "keychain" ? "your system keychain" : `${tilde(where)}, which only you can read`}`,
+        `the token works${team ? `, for team ${team}` : ""}. It is stored in ${where === "keychain" ? "your system keychain" : `${tilde(where)}, which only you can read`}`,
       );
       return cloud;
     }
@@ -365,11 +365,13 @@ async function whatIsWrong(account: string, cloud: Cloud): Promise<string | null
   const db = openDb(stateRoot());
   const [now, before] = [await cloud.account(), db.team(account)];
   if (before && before.id !== now.id)
-    return `This token is for team ${now.team}, but "${account}" belongs to team ${before.name}. Create a separate account for another team: heatpipe init --account NAME`;
+    return now.team
+      ? `This token is for team ${now.team}, but "${account}" belongs to team ${before.name}. Create a separate account for another team: heatpipe init --account NAME`
+      : `This key is for a different ${cloud.title} account than "${account}". Create a separate account for it: heatpipe init --account NAME`;
   for (const m of db.machines(account))
     if (m.id && m.matchedAt && !(await cloud.get(m.id)))
       return `This token is for a different team than the one ${m.name} belongs to, so heatpipe couldn't delete that machine any more.`;
-  db.setTeam(account, { id: now.id, name: now.team });
+  db.setTeam(account, { id: now.id, name: now.team ?? cloud.title });
   return null;
 }
 

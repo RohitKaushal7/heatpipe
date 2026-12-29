@@ -69,5 +69,5 @@ async function cloudOf(account: CloudAccount): Promise<string> {
   const team = await openCloud(account, token)
     .account()
     .catch(() => null);
-  return team ? `the ${TITLES[account.cloud]} team "${team.team}"` : `that ${TITLES[account.cloud]} account`;
+  return team?.team ? `the ${TITLES[account.cloud]} team "${team.team}"` : `that ${TITLES[account.cloud]} account`;
 }

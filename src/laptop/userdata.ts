@@ -10,9 +10,11 @@ import type { Fresh } from "./make.ts";
 function userData(hostKey: { private: string; public: string }): string {
   const file = (path: string, name: string) => ({ path, permissions: "0644", content: machineFiles[name]! });
   const config = {
+    disable_root: false, // (heatpipe comes in as root, which Oracle's Ubuntu wouldn't let it)
     ssh_keys: { ed25519_private: hostKey.private, ed25519_public: hostKey.public },
     write_files: [
       file(`${LIB}/off.sh`, "off.sh"),
+      file(`${LIB}/oracle-gone.sh`, "oracle-gone.sh"),
       file("/etc/systemd/system/heatpipe-off.service", "heatpipe-off.service"),
       file("/etc/systemd/system/heatpipe-off.timer", "heatpipe-off.timer"),
     ],

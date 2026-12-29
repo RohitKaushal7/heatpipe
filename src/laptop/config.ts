@@ -24,6 +24,8 @@ export type CloudAccount = Allowed & {
   cloud: CloudName;
   region: string;
   size: string;
+  /** In GB, where a disk of any size can be had. */
+  disk?: number;
   /** Dollars. */
   monthlyLimit: number;
   idleMinutes: number;

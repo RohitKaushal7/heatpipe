@@ -8,6 +8,8 @@ export type DropletHost = {
     image: string;
     userData: string;
     key: string;
+    /** Whose metadata it finds. DigitalOcean's without it. */
+    cloud?: "oracle";
     /** What heatpipe's service on it goes by instead of its own times. */
     times?: Record<string, number>;
   }): Promise<{ address: string }>;

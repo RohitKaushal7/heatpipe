@@ -40,6 +40,7 @@ export async function dockerDroplets(): Promise<DropletHost> {
         tags: o.tags,
         key: o.key,
         userData: o.userData,
+        cloud: o.cloud,
       };
       const file = path.join(await tempDir(), "meta.json");
       await writeFile(file, JSON.stringify(meta));
@@ -85,13 +86,15 @@ export const testKey = () => {
   return key;
 };
 
+type Kind = { name?: string; tags?: string[]; image?: string; cloud?: "oracle" };
 /** A machine as heatpipe gets one from the cloud, started and reachable. */
-export async function droplet(host: DropletHost, o: { name?: string; tags?: string[]; image?: string } = {}) {
+export async function droplet(host: DropletHost, o: Kind = {}) {
   const n = names++;
   const name = o.name ?? `heatpipe-test${String.fromCharCode(97 + Math.floor(n / 26), 97 + (n % 26))}`;
   const [{ hostKey, userData }, ssh] = await Promise.all([fresh(), testKey()]);
   const image = o.image ?? UBUNTU_READY;
-  const { address } = await host.create({ name, tags: o.tags ?? TAGS, image, userData, key: ssh.public });
+  const about = { name, tags: o.tags ?? TAGS, image, userData, key: ssh.public, cloud: o.cloud };
+  const { address } = await host.create(about);
   const sh = (cmd: string) => host.sh(name, cmd);
   for (let i = 0; ; i++) {
     const state = await sh("systemctl is-system-running; systemctl is-active heatpipe-test-cloud ssh").catch(() => "");
