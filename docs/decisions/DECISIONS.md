@@ -154,3 +154,23 @@ rules and `brand/` the files.
 a machine is up for only a few hours. The file holds what the daemon knows anyway, so nothing more is asked of a machine, but for one
 question two seconds after a command starts, so that a short one is seen at work too. Everything else comes from `heatpipe status --follow`, which
 runs only while a panel is open. The price: the bar's cores are up to 10 seconds old.
+
+## D-21: Clouds that bill by the second, Oracle next
+
+29 Dec 2026, active, not built yet. heatpipe makes a machine for ten minutes and deletes it, so a cloud that charges every started hour, as Hetzner and Vultr
+do, costs several times its price. Of those that bill by the second, Oracle comes next: 16 CPUs for $0.30 an hour near the author, and there is an account to test
+on. Google and AWS follow when there is one there too. A cloud is only offered once it has passed the tests on a real account, because this code deletes machines.
+Machines are deleted everywhere, also where a stopped one costs nothing: one way of working, and an image is cheaper to keep than a disk. The price: at Oracle, as at
+DigitalOcean, a machine that switched itself off is still billed, so the watcher has to learn it.
+
+## D-22: x64 only
+
+29 Dec 2026, active. The laptop is x64, and a test that passes on another kind of processor can fail on it. ARM isn't cheaper either: at AWS in Mumbai 16 CPUs are
+$0.43 an hour, against $0.37 for x64. The price: no Mac mini, and none of the free ARM machines.
+
+## D-23: On a machine of one's own, heatpipe lives in a container
+
+29 Dec 2026, active, not built yet. It works on any Linux with Docker, can be limited in memory and CPUs, keeps runs away from the machine's own services and the home
+network, and is gone without a trace when it is removed. Setting the machine itself up, as before, needed Ubuntu and root, and a test that asks for `localhost:5432`
+would have met the machine's real database. Accounts with the same owner are tried in order, so a desktop that is off gives way to a cloud. The price: Docker has to be
+there, and the container needs more rights than most, so it guards against mistakes, not against attackers.
