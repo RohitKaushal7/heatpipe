@@ -25,7 +25,8 @@ export const setupBlock = (k: Pick<NewKey, "public" | "fingerprint">): string =>
     .replace("@FINGERPRINT@", k.fingerprint)
     .trim()}\nHEATPIPE`;
 
-const ID = (kind: string) => new RegExp(`^ocid1\\.${kind}\\.[\\w.-]+$`);
+/** (Their last part is always this long, so one that was cut off is noticed.) */
+const ID = (kind: string) => new RegExp(`^ocid1\\.${kind}\\.[\\w.-]*\\.[a-z0-9]{60}$`);
 const PARTS = {
   tenancy: ID("tenancy"),
   user: ID("user"),

@@ -64,6 +64,7 @@ test.concurrent("heatpipe init: a block to paste into Oracle's terminal, its ans
   t.type(`tenancy=${tenancy}\ruser=${user}\rcompartment=${compartment}\r\r`);
   await t.until("Something is still missing: subnet, region, ads");
   t.type(`subnet=${subnet}\rregion=${region}\rads=${ads.join(",")}\r`);
+  await t.answer("Press Enter to check the key", "");
   await t.until("waiting until Oracle knows the key");
   await t.until("the key works", 30_000);
   await t.answer("Whose projects", "");

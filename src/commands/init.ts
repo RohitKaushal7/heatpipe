@@ -15,7 +15,7 @@ import {
 } from "../laptop/box.ts";
 import { distance, nearest, offered, suggestSize } from "../laptop/choose.ts";
 import { type Cloud, type CloudName, CloudRefused, type Size, TITLES } from "../laptop/cloud.ts";
-import { openCloud } from "../laptop/clouds.ts";
+import { cloudOfToken, openCloud } from "../laptop/clouds.ts";
 import {
   type Account,
   addAccount,
@@ -88,6 +88,10 @@ export async function initCommand(args: string[]): Promise<number> {
   process.on("SIGINT", () => process.exit(130));
 
   const account = await accountOf(cwd);
+  if (account && o.account && o.account !== account.name && !o.host)
+    throw new Error(
+      `${nameOf(place)} already uses the account "${account.name}". To use "${o.account}" for it, ${(await readAccounts(configDir())).some((a) => a.name === o.account) ? `run heatpipe allow ${o.account}` : `first take it out of [accounts.${account.name}] in ${tilde(path.join(configDir(), "config.toml"))}`}.`,
+    );
   if (o.host) await ownMachine(place, asker, o);
   else if (!account) await newAccount(place, asker, { ...o, piped });
   else if (isCloud(account)) await tokenFor(account.name, account.cloud, asker, piped);
@@ -266,7 +270,8 @@ async function newAccount(place: Place, asker: Asker, o: { account: string; pipe
     line("   1  at DigitalOcean: heatpipe creates a machine when it needs one and deletes it afterwards");
     line("   2  at Oracle Cloud: the same, for less money, but it can run out of machines");
     line("   3  on your own Linux machine that you can reach with SSH, such as a desktop at home");
-    const said = await asker.ask("   1, 2 or 3?", { usual: "1" });
+    let said = "";
+    while (!/^[123]$/.test(said)) said = await asker.ask("   1, 2 or 3?", { usual: "1" });
     if (said === "3") return ownMachine(place, asker, { ...o, host: "" });
     if (said === "2") which = "oracle";
   }
@@ -329,7 +334,10 @@ async function chooseSize(sizes: Size[], region: string, asker: Asker): Promise<
 
 /** The cloud, with a token that works and may do all that is needed. The one there is, or one that is asked for. */
 async function tokenFor(name: string, which: CloudName, asker: Asker, piped: string): Promise<Cloud> {
-  const had = piped ? null : await readToken(name);
+  const stored = await readToken(name);
+  const isOther = stored !== null && cloudOfToken(stored) !== which;
+  if (isOther) refuseToLeave(name, TITLES[cloudOfToken(stored)]);
+  const had = piped || isOther ? null : stored; // (what is stored for one cloud is never shown to another)
   if (had) {
     const cloud = openCloud({ cloud: which, size: "" }, had);
     const wrong = await whatIsWrong(name, cloud);
@@ -363,6 +371,19 @@ async function tokenFor(name: string, which: CloudName, asker: Asker, piped: str
       throw new Error("No token was saved. Run heatpipe init again when you have a working one.");
   }
 }
+/** Throws if the account still has something in the cloud that nobody could delete any more with another token. */
+function refuseToLeave(account: string, where: string): void {
+  const db = openDb(stateRoot());
+  const left = [
+    ...(db.machines(account).length > 0 ? ["a machine"] : []),
+    ...(db.images(account).length > 0 ? ["a saved image"] : []),
+  ];
+  if (left.length === 0) return;
+  throw new Error(
+    `"${account}" still has ${left.join(" and ")} at ${where}, which heatpipe could no longer delete. Use another name for the new account: heatpipe init --account NAME`,
+  );
+}
+
 /** Oracle has no page that makes a token. So heatpipe makes a key, and what the person pastes into Oracle's own terminal lets it in.
  * The key is kept until then, so that run again it is still the one that was pasted. */
 async function oracleKeyFor(name: string, asker: Asker): Promise<Cloud> {
@@ -388,10 +409,16 @@ async function oracleKeyFor(name: string, asker: Asker): Promise<Cloud> {
     if (said) lines.push(said);
     const got = readPaste(lines, key);
     if ("key" in got) {
+      // What was copied along, as the prompt below those lines, isn't the answer to anything. Of a line without an end only Enter shows
+      // it to us.
+      await Bun.sleep(200);
+      asker.forget();
+      await asker.ask("   Press Enter to check the key:");
       const token = JSON.stringify(got.key);
       const cloud = openCloud({ cloud: "oracle", size: "" }, token);
       const wrong = (await onceKnown(cloud)) ?? (await whatIsWrong(name, cloud));
       if (wrong) throw new Error(`${wrong} Nothing was saved. Run heatpipe init again.`);
+      asker.forget(); // (Enter, pressed out of impatience)
       const where = await saveToken(name, token);
       await deleteToken(pending);
       done(
@@ -410,7 +437,8 @@ async function oracleKeyFor(name: string, asker: Asker): Promise<Cloud> {
 /** Some of Oracle's servers refuse a new key for minutes while others take it already, and what it may do becomes known bit by bit. So it
  * is tried until it has been right a few times in a row. Null then, or what is still wrong. */
 async function onceKnown(cloud: Cloud): Promise<string | null> {
-  const start = performance.now();
+  let since = performance.now();
+  let before = 0;
   const shown = progress();
   let wait = 1000;
   try {
@@ -425,11 +453,14 @@ async function onceKnown(cloud: Cloud): Promise<string | null> {
         wrong = e.message;
         if (e.status === 401) patience = 10 * 60_000;
       }
+      // (first it isn't known, and then what it may do isn't: each has its own time)
+      if (wrong && patience !== before) since = performance.now();
+      if (wrong) before = patience;
       if (!wrong) {
         good++;
         continue;
       }
-      if (performance.now() - start > patience) return wrong;
+      if (performance.now() - since > patience) return wrong;
       good = 0;
       shown.begin("waiting until Oracle knows the key, which can take a few minutes");
       await Bun.sleep(wait);
@@ -452,10 +483,12 @@ async function whatIsWrong(account: string, cloud: Cloud): Promise<string | null
   // What is there has to stay within reach: machines, and the images that nobody would know of any more.
   const db = openDb(stateRoot());
   const [now, before] = [await cloud.account(), db.team(account)];
-  if (before && before.id !== now.id)
+  const isEmpty = db.machines(account).length + db.images(account).length === 0;
+  // At Oracle that is only another compartment, as after setting it up anew, and with nothing left in the old one there is nothing to lose.
+  if (before && before.id !== now.id && !(isEmpty && (now.team === null || before.id.startsWith("ocid1."))))
     return now.team
       ? `This token is for team ${now.team}, but "${account}" belongs to team ${before.name}. Create a separate account for another team: heatpipe init --account NAME`
-      : `This key is for a different ${cloud.title} account than "${account}". Create a separate account for it: heatpipe init --account NAME`;
+      : `This key is for another compartment than the one that the machines and saved disks of "${account}" are in, so heatpipe could no longer delete them. Create a separate account for it: heatpipe init --account NAME`;
   for (const m of db.machines(account))
     if (m.id && m.matchedAt && !(await cloud.get(m.id)))
       return `This token is for a different team than the one ${m.name} belongs to, so heatpipe couldn't delete that machine any more.`;
@@ -544,8 +577,9 @@ async function offerWatcher(account: CloudAccount, asker: Asker): Promise<void> 
   if (account.cloud === "oracle") {
     step(4, "If your laptop goes to sleep");
     line(
-      "The machine stops itself when nothing runs on it, and then costs only its disk. It is deleted when you are back.",
+      "The machine finishes what it is running, for up to an hour, and then stops itself. From then on it costs only its",
     );
+    line("disk, and heatpipe deletes it when you are back.");
     return;
   }
   const db = openDb(stateRoot());

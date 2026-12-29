@@ -6,6 +6,8 @@ export type Asker = {
   /** What they typed, or `usual` if they only pressed Enter. `hidden`: it isn't shown. */
   ask(question: string, o?: { usual?: string; hidden?: boolean }): Promise<string>;
   yes(question: string): Promise<boolean>;
+  /** Forgets the lines that were typed or pasted before anybody asked. */
+  forget(): void;
   close(): void;
 };
 
@@ -55,6 +57,7 @@ export function openAsker(o: { past?: boolean } = {}): Asker | null {
       return line.trim() || (usual ?? "");
     },
     yes: async (question) => /^(y(es)?)?$/i.test(await self.ask(`${question} [Y/n]`)),
+    forget: () => void typed.splice(0),
     close: () => lines.close(),
   };
   return self;

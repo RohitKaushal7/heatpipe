@@ -334,6 +334,8 @@ test("what the key may not do is named, and a good one lacks nothing", async () 
   expect(await s.cloud.missing()).toEqual([]);
   s.fake.next.deny = ["GET /subnets", "GET /bootVolumes"];
   expect(await s.cloud.missing()).toEqual(["disks", "the network"]);
+  s.fake.next.deny = ["GET /services/compute", "POST /computeCapacityReports"];
+  expect(await s.cloud.missing()).toEqual(["the account's limits", "Oracle's free capacity"]);
   expect(await s.cloud.account()).toMatchObject({ id: s.fake.key.compartment, team: null });
 });
 
@@ -386,4 +388,11 @@ test("a key that is refused leaves the machine in the record", async () => {
   expect(await removeMachine(s.e.name, s.d, { why: "idle" })).toBe("denied");
   expect(s.d.db.machine(s.e.name)).not.toBeNull();
   expect(deletes(s)).toEqual([]);
+});
+
+test("an account that may have no machines of the newest kind is offered the next one", async () => {
+  const s = start();
+  s.fake.next.none = ["e5"];
+  const offered = (await s.cloud.sizes()).filter((x) => x.isOffered).map((x) => x.slug);
+  expect(offered).toEqual(["e4-4-8", "e4-8-16", "e4-12-24", "e4-16-32", "e4-24-48"]);
 });

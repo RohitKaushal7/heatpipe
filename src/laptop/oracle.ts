@@ -90,6 +90,11 @@ class OracleRefused extends CloudRefused {
     super(message, status);
   }
 }
+/** For what comes back as null when the key may not ask. */
+const orMissing = <T>(got: T | null): T => {
+  if (got === null) throw new CloudRefused("Oracle says: this key may not see that.", 403);
+  return got;
+};
 /** What it says of things that don't exist, and in the same words of things that the key may not see. */
 const isMissing = (e: unknown): boolean => e instanceof OracleRefused && e.status === 404;
 const isFull = (e: unknown): boolean => e instanceof OracleRefused && e.code === "OutOfHostCapacity";
@@ -407,6 +412,8 @@ export function oracleCloud(
         ["machines", instances],
         ["disks", () => kept()],
         ["the network", () => ask("GET", `/20160918/subnets/${q(me.subnet)}`)],
+        ["the account's limits", () => limitOf("e5", me.ads[0]!).then(orMissing)],
+        ["Oracle's free capacity", () => roomIn(me.ads[0]!, 1, 2).then(orMissing)],
       ];
       const lacks = await Promise.all(
         needs.map(async ([what, look]) => {
@@ -427,9 +434,14 @@ export function oracleCloud(
     addTag: async () => {},
     addKey: async (_name, publicKey) => publicKey,
     async sizes() {
-      const limits = await Promise.all(me.ads.map((ad) => limitOf("e5", ad)));
-      const most = 2 * Math.max(...limits.map((l) => l?.all ?? Number.POSITIVE_INFINITY));
-      const slugs = CPUS.filter((n) => n <= most).map((n) => `e5-${n}-${n * 2}`);
+      // (of the first kind that the account may have at all)
+      let slugs: string[] = [];
+      for (const kind of Object.keys(KINDS) as Kind[]) {
+        const limits = await Promise.all(me.ads.map((ad) => limitOf(kind, ad)));
+        const most = 2 * Math.max(...limits.map((l) => l?.all ?? Number.POSITIVE_INFINITY));
+        slugs = CPUS.filter((n) => n <= most).map((n) => `${kind}-${n}-${n * 2}`);
+        if (slugs.length > 0) break;
+      }
       const own = o.size && !slugs.includes(o.size) ? sizeOf(o.size, false) : [];
       return [...slugs.flatMap((s) => sizeOf(s, true)), ...own];
     },

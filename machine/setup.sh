@@ -68,20 +68,38 @@ if [ -f /etc/heatpipe/box ]; then
   mkdir -p /etc/systemd/system/heatpipe-runner.service.d
   cat > /etc/systemd/system/heatpipe-runner.service.d/box.conf <<'EOF'
 [Unit]
-After=heatpipe-firewall.service
 ConditionPathExists=/run/heatpipe-host.nft
 
 [Service]
-ExecStartPre=/bin/sh -c 'nft list table inet heatpipe > /dev/null'
 ExecStartPre=/bin/sh -c 'i=0; while [ $$i -lt 256 ]; do [ -b /dev/loop$$i ] || mknod -m 660 /dev/loop$$i b 7 $$i; i=$$((i + 1)); done'
 EOF
 fi
-if [ $box = yes ] || sh "$LIB/off.sh" ours; then
+ours=$box
+# (heatpipe says that it made this machine, so the cloud's metadata has to say so too. It may only not answer at this moment)
+for i in 1 2 3 4 5; do
+  [ $ours = no ] || break
+  if sh "$LIB/off.sh" ours; then ours=yes; elif [ -n "${HEATPIPE_MADE:-}" ]; then sleep 1; else break; fi
+done
+if [ $ours = no ] && [ -n "${HEATPIPE_MADE:-}" ]; then
+  echo "The cloud didn't confirm that heatpipe created this machine, so it gets no firewall and can't be used." >&2
+  exit 1
+fi
+if [ $ours = yes ]; then
   # At every boot by a service of our own: Ubuntu's nftables.service doesn't run everywhere.
   install -m 644 "$LIB/heatpipe-firewall.service" /etc/systemd/system/heatpipe-firewall.service
   systemctl daemon-reload
   systemctl enable -q heatpipe-firewall.service
   systemctl restart heatpipe-firewall.service
+  # And without it nothing runs: a command could get at the machine's own keys.
+  mkdir -p /etc/systemd/system/heatpipe-runner.service.d
+  cat > /etc/systemd/system/heatpipe-runner.service.d/firewall.conf <<'EOF'
+[Unit]
+After=heatpipe-firewall.service
+
+[Service]
+ExecStartPre=/bin/sh -c 'nft list table inet heatpipe > /dev/null'
+EOF
+  systemctl daemon-reload
   systemctl disable -q --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
   [ $box = yes ] || systemctl enable -q --now heatpipe-off.timer
 fi

@@ -7,7 +7,7 @@ import type { Glance } from "../status/glance.ts";
 import { aboutBase, buildBaseOn, type MainBase, mainBase, missingBase, readyBase } from "./base.ts";
 import { BoxError, isCurrent, isThere, targetOf, useBox } from "./box.ts";
 import { CloudRefused } from "./cloud.ts";
-import { openCloud } from "./clouds.ts";
+import { cloudFor, cloudOfToken, openCloud } from "./clouds.ts";
 import {
   type Account,
   type CloudAccount,
@@ -107,13 +107,13 @@ export async function runDaemon(): Promise<void> {
     const settings = JSON.stringify(account);
     if (kept.settings !== settings) {
       kept.settings = settings;
-      kept.keeper.renew(account, openCloud(account, kept.token)); // (at Oracle the cloud goes by the size and the disk too)
+      kept.keeper.renew(account, cloudFor(account, kept.token)); // (at Oracle the cloud goes by the size and the disk too)
       db.keepAccount(account);
     }
     const token = asked ? await readToken(account.name) : null;
     if (token && token !== kept.token) {
       kept.token = token;
-      kept.keeper.renew(account, openCloud(account, token));
+      kept.keeper.renew(account, cloudFor(account, token));
     }
     return kept.keeper;
   }
@@ -124,11 +124,11 @@ export async function runDaemon(): Promise<void> {
     const [key, id] = await Promise.all([ownKey(stateRoot()), laptopId()]);
     db.keepAccount(account);
     const keeper = makeKeeper(account, {
-      ...{ cloud: openCloud(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
+      ...{ cloud: cloudFor(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
       keys: async (cloud) => [await cloud.addKey("heatpipe", key.public)],
       reach: (e, giveUp, about, letIn) => {
         // (at Oracle a machine that is told to go off costs next to nothing from then on, as with a watcher)
-        const canGo = () => account.cloud === "oracle" || db.watcher(e.account)?.ok === true;
+        const canGo = () => cloudOfToken(token) === "oracle" || db.watcher(e.account)?.ok === true;
         return reach(e, key.file, giveUp, () => ({ ...about(), watcher: canGo() }), letIn);
       },
     });
@@ -644,6 +644,8 @@ export async function runDaemon(): Promise<void> {
     return null;
   }
   async function cloudMachine(command: Command, account: CloudAccount, maxMs: number, say: Say): Promise<Contact> {
+    const token = await readToken(account.name);
+    if (token) openCloud(account, token); // (says so if it is for another cloud: then no machine can be made)
     const keeper = await keeperFor(account, true);
     const w = db.watcher(account.name);
     if (w?.ok === false && db.sayOnce(`watcher ${account.name} ${new Date().toDateString()}`))

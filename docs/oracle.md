@@ -23,10 +23,11 @@ The block creates:
 - a compartment named `heatpipe`. Everything that heatpipe creates is in it.
 - a user named `heatpipe`, which has no password. Its key can manage machines and disks in that compartment. Outside it, the key can only look up how
   many machines the account may have and whether Oracle has room for more.
-- a rule that lets a machine in that compartment stop itself.
-- a network with one public subnet.
+- a rule that lets a machine in that compartment stop itself, and nothing else.
+- a network with one public subnet, in the region that the console shows. A trial account has only one region.
 
-It creates no machine and costs nothing. You can paste it again if it stops halfway. A new key can take a few minutes until all of Oracle's servers accept
+It creates no machine and costs nothing. If something with one of these names exists already and heatpipe didn't create it, the block leaves it alone and
+stops. You can paste it again if it stops halfway. A new key can take a few minutes until all of Oracle's servers accept
 it, and `heatpipe init` waits for that.
 
 ## Configuration
@@ -54,8 +55,9 @@ A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 
   half.
 - **heatpipe keeps a disk instead of an image.** A machine that starts from a saved image at Oracle has to wait for its disk to fill first, which made it twice as slow
   in our tests. So heatpipe keeps a copy of the disk. The next machine starts from that copy, and Oracle makes another one at the same time.
-- **You don't need the watcher.** If your laptop goes to sleep, the machine stops itself once nothing runs on it, and then only its disk costs money. Your laptop
-  deletes it when it's back.
+- **You don't need the watcher.** If your laptop goes to sleep, the machine stops itself ten minutes after its last use. If a command is running or its
+  result hasn't been fetched, the machine continues for up to an hour first, and that result is lost if you aren't back by then. A stopped machine costs only
+  its disk, and heatpipe deletes it when your laptop is back. Only a machine that hangs completely stays on until then.
 
 ## Timings
 
@@ -79,4 +81,6 @@ the account pays.
 
 1. Run `heatpipe down`, and remove the account from `~/.config/heatpipe/config.toml`.
 2. In Oracle's console, delete the user `heatpipe`. Its key stops working right away.
-3. Under Block Storage, delete the boot volumes in the compartment `heatpipe`. Then you can delete the compartment.
+3. In the compartment `heatpipe`, delete the boot volumes (under Block Storage) and the network `heatpipe` with everything in it (under Networking). Then you
+   can delete the compartment.
+4. Also delete the group `heatpipe`, the dynamic group `heatpipe-machines`, and the policies `heatpipe` and `heatpipe-stop`.

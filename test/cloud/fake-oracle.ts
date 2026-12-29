@@ -46,6 +46,8 @@ type Next = {
   full?: string[];
   /** The same, but its report on that doesn't know it yet. */
   fullUnsaid?: string[];
+  /** Kinds this account can't have at all. */
+  none?: string[];
   /** A login page answers everything. */
   portal?: boolean;
   /** How long a machine takes to start and to be deleted, and a disk to be copied. */
@@ -65,7 +67,8 @@ const PLAIN = "Canonical-Ubuntu-24.04-2026.11.05-0";
 export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: number; plain?: string } = {}) {
   const clock = o.clock ?? realClock;
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const ocid = (kind: string) => `ocid1.${kind}.oc1.ap-test-1.${crypto.randomUUID().replaceAll("-", "")}`;
+  const ocid = (kind: string) =>
+    `ocid1.${kind}.oc1.ap-test-1.${`${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "").slice(0, 60)}`;
   const key = {
     tenancy: ocid("tenancy"),
     user: ocid("user"),
@@ -216,7 +219,7 @@ export function fakeOracle(o: { host?: DropletHost; clock?: Clock; cores?: numbe
       const [, , , , , name, sub] = url.pathname.split("/");
       if (sub !== "resourceAvailability") return missing();
       const family = name!.split("-")[1]!;
-      if (family === "e6") return json({ used: 0, available: 0 });
+      if (family === "e6" || next.none?.includes(family)) return json({ used: 0, available: 0 });
       if (name!.includes("memory")) return json({ used: 0, available: 208 });
       return json({ used: cores(family), available: Math.max(0, limit - cores(family)) });
     }

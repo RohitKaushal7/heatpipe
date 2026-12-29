@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { contact } from "../../src/laptop/contact.ts";
+import { installRunner } from "../../src/laptop/tunnel.ts";
 import { run } from "../../src/shared/proc.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { tempDir } from "../fixtures.ts";
@@ -194,6 +195,25 @@ test.concurrent("setup.sh on a machine that isn't ours, nor a container of ours,
   expect(await m.sh("nft list ruleset")).toBe("");
   expect(await m.sh("systemctl is-active heatpipe-firewall || true")).toBe("inactive");
 }, 60_000);
+
+test.concurrent("a machine that heatpipe made isn't ready without its firewall, and then runs nothing", async () => {
+  const m = await droplet();
+  const conf = "/etc/systemd/system/heatpipe-runner.service.d/firewall.conf";
+  await m.sh(`systemctl disable -q --now heatpipe-firewall; nft flush ruleset; [ ! -e ${conf} ] || mv ${conf} /tmp/`);
+  // The cloud doesn't say whose machine this is, for as long as setup waits, and then for a moment only.
+  await m.sh(
+    "systemctl stop heatpipe-test-cloud; mv /run/heatpipe/ours /tmp/ 2>/dev/null; ip addr del 169.254.169.254/32 dev lo",
+  );
+  const setUp = "HEATPIPE_MADE=yes sh /usr/local/lib/heatpipe/setup.sh";
+  expect(await m.sh(`${setUp} > /tmp/said 2>&1; echo $?; tail -1 /tmp/said`)).toMatch(/^1\n.*didn't confirm/);
+  await m.sh("(sleep 3; systemctl start heatpipe-test-cloud) >/dev/null 2>&1 &");
+  expect(await m.code(setUp)).toBe(0);
+  expect(await m.sh("systemctl is-active heatpipe-firewall")).toBe("active");
+  await installRunner(m.target);
+  expect(await m.sh("systemctl is-active heatpipe-runner")).toBe("active");
+  await m.sh("systemctl stop heatpipe-runner heatpipe-firewall; nft flush ruleset");
+  expect(await m.code("systemctl start heatpipe-runner")).not.toBe(0);
+}, 90_000);
 
 test("setup.sh in heatpipe's container on somebody's own machine: a firewall, and no switch", async () => {
   await hand.sh("sh /usr/local/lib/heatpipe/setup.sh");

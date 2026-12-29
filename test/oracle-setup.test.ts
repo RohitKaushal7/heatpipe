@@ -4,11 +4,12 @@ import { newKey, readPaste, setupBlock } from "../src/laptop/oracle-setup.ts";
 import type { Fail, OciState, Thing } from "./cloud/oci.ts";
 import { executable, tempDir } from "./fixtures.ts";
 
+const id = (of: string) => `ocid1.${of}.${"a7".repeat(30)}`;
 const LINES = [
-  "tenancy=ocid1.tenancy.oc1..aaaa",
-  "user=ocid1.user.oc1..bbbb",
-  "compartment=ocid1.compartment.oc1..cccc",
-  "subnet=ocid1.subnet.oc1.ap-test-1.dddd",
+  `tenancy=${id("tenancy.oc1.")}`,
+  `user=${id("user.oc1.")}`,
+  `compartment=${id("compartment.oc1.")}`,
+  `subnet=${id("subnet.oc1.ap-test-1")}`,
   "region=ap-test-1",
   "ads=slSq:AP-TEST-1-AD-1,slSq:AP-TEST-1-AD-2",
 ];
@@ -52,8 +53,8 @@ test("what it prints is read, with whatever else was copied along", () => {
   const got = readPaste(all, k);
   expect(got).toEqual({
     key: {
-      ...{ tenancy: "ocid1.tenancy.oc1..aaaa", user: "ocid1.user.oc1..bbbb" },
-      ...{ compartment: "ocid1.compartment.oc1..cccc", subnet: "ocid1.subnet.oc1.ap-test-1.dddd" },
+      ...{ tenancy: id("tenancy.oc1."), user: id("user.oc1.") },
+      ...{ compartment: id("compartment.oc1."), subnet: id("subnet.oc1.ap-test-1") },
       ...{ region: "ap-test-1", ads: ["slSq:AP-TEST-1-AD-1", "slSq:AP-TEST-1-AD-2"] },
       ...{ fingerprint: k.fingerprint, key: k.pem },
     },
@@ -67,6 +68,8 @@ test("half a paste, or one of something else, says what is missing", () => {
   expect(readPaste(["user=me", "region=somewhere else"], k)).toEqual({
     missing: ["tenancy", "user", "compartment", "subnet", "region", "ads"],
   });
+  const cut = LINES.map((l) => (l.startsWith("user=") ? l.slice(0, -5) : l));
+  expect(readPaste(cut, k)).toEqual({ missing: ["user"] });
   expect(readPaste([], k)).toEqual({ missing: ["tenancy", "user", "compartment", "subnet", "region", "ads"] });
 });
 
