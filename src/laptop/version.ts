@@ -1,10 +1,13 @@
 import { statSync } from "node:fs";
+import path from "node:path";
 import runnerFile from "../../dist/runner.js" with { type: "file" };
 import { SPEAKS } from "../shared/protocol.ts";
 
 const isCompiled = () => Bun.main.startsWith("/$bunfs") || Bun.main.startsWith("B:/~BUN");
-/** How this program is started, for starting it once more. */
-export const ownCommand = (): string[] => (isCompiled() ? [process.execPath] : [process.execPath, Bun.main]);
+/** How heatpipe is started, for starting its daemon. Never whatever program happens to use this: a test's would start itself, which
+ * asks for a daemon too, and so on without end. */
+export const ownCommand = (): string[] =>
+  isCompiled() ? [process.execPath] : [process.execPath, path.resolve(import.meta.dir, "../cli.ts")];
 
 /** What it says to a daemon and a runner, as a number. With the same one, two versions work together. */
 export const speaks = (): number => Number(process.env.HEATPIPE_SPEAKS ?? SPEAKS);
