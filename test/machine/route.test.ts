@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { resolveProject } from "../../src/laptop/config.ts";
+import { matchRule } from "../../src/laptop/heavy.ts";
 import type { DropletHost } from "../cloud/fake.ts";
 import { sh as plain, tempDir, write } from "../fixtures.ts";
 import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
@@ -30,7 +31,7 @@ const script = process.argv[2] ?? "";
 process.exit((await $\`sh -c \${script}\`.nothrow()).exitCode);
 `;
 async function start(o: Parameters<typeof cloudy>[1] & { route?: string; project?: string } = {}) {
-  const { route = "", project = "", ...rest } = o;
+  const { route = "always_here_under = 0", project = "", ...rest } = o; // (most of these are quick, and are to go)
   const s = await cloudy(host, { saves: false, times: { here: 300 }, ...rest });
   const scratch = await tempDir();
   const config = await Bun.file(path.join(s.l.configDir, "config.toml")).text();
@@ -93,6 +94,23 @@ test.concurrent("a short command runs here while a machine starts, and the next 
   expect(last(s)).toMatchObject({ because: "ready", reason: "a machine was ready", rule: "bun heavy.ts", code: 0 });
   expect(await Bun.file(path.join(s.dir, "out.txt")).text()).toBe("x\n");
   expect(s.names().length).toBe(1);
+}, 60_000);
+
+test.concurrent("a quick one stays here with a machine up, and starts none", async () => {
+  const s = await start({ route: "" });
+  const row = { project: s.key, command: "bun heavy.ts", rule: "bun heavy.ts", because: "short", reason: "r" };
+  const { key } = matchRule(["bun", "heavy.ts"], { commands: ["bun heavy.ts"], renders: [] })!;
+  s.l.db().ranHere({ ...row, key, at: Date.now(), endedAt: Date.now() + 2000, code: 0 });
+  expect((await s.l.heatpipe(s.dir, ["run", "--", "true"])).code).toBe(0);
+  expect(await go(s, "bun heavy.ts")).toEqual({ out: "here\n", err: "", code: 0 });
+  expect(last(s)).toMatchObject({ machine: "here", because: "quick" });
+  expect((await go(s, "bun heavy.ts 'echo another'")).out).toBe("there\nanother\n");
+
+  const none = await start({ route: "" });
+  none.l.db().ranHere({ ...row, project: none.key, key, at: Date.now(), endedAt: Date.now() + 2000, code: 0 });
+  expect((await go(none, "bun heavy.ts")).out).toBe("here\n");
+  await Bun.sleep(500);
+  expect([none.names(), none.l.daemon()]).toEqual([[], null]);
 }, 60_000);
 
 test.concurrent("one that nobody has timed waits for a machine from an image, and not for one that takes minutes", async () => {
@@ -229,7 +247,7 @@ test.concurrent("files: an ignored one that it names goes along, so does an agen
 }, 60_000);
 
 test.concurrent("too much to send, and ignored files that a command could miss, are both said", async () => {
-  const s = await warm({ route: "max_send = 0.1" });
+  const s = await warm({ route: "always_here_under = 0\nmax_send = 0.1" });
   await write(s.dir, {
     "out/big.bin": Buffer.from(crypto.getRandomValues(new Uint8Array(200_000))).toString("base64"),
   });

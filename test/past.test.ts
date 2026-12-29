@@ -333,7 +333,11 @@ test("how much of the heavy work left the laptop is counted in time, and what no
     routed(today, 6 * MIN, "ready"),
     routed(today + HOUR, 3 * MIN, "waited", { machine: "heatpipe-aaaaaa" }),
     ...Array.from({ length: 12 }, (_, i) =>
-      routed(today + i * MIN, 5 * S, i < 6 ? "short" : i < 9 ? "file" : i < 11 ? "late" : "no-machine"),
+      routed(
+        today + i * MIN,
+        5 * S,
+        i < 4 ? "quick" : i < 6 ? "short" : i < 9 ? "file" : i < 11 ? "late" : "no-machine",
+      ),
     ),
     run(today, HOUR), // (typed as `heatpipe run`)
     routed(today - 40 * DAY, HOUR, "short"),

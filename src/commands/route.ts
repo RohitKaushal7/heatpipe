@@ -65,7 +65,8 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const variables = known === undefined ? null : setForIt(process.env, known).filter((n) => !p.project.env.includes(n));
   const verdict = decide(
     {
-      ...{ input: inputOf(), variables, named, guess: db.guess(p.key, match) },
+      ...{ input: inputOf(), variables, named },
+      ...{ guess: db.guess(p.key, match), steady: db.steady(p.key, match.key) },
       ffmpeg: match.isRender
         ? await wrongFfmpeg({
             version: p.project.tools?.versions.ffmpeg,
@@ -119,7 +120,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     const day = new Date().toDateString();
     const isNew = () => quietly(() => db.sayOnce(`here ${p.key} ${because} ${reason} ${day}`)) ?? true;
     if (isLate) say(`heatpipe: ${reason}, so this runs here`);
-    else if (because !== "short" && because !== "input" && isNew())
+    else if (!["short", "quick", "input"].includes(because) && isNew())
       say(`heatpipe: ${reason}, so this runs here (said once a day)`);
     const at = Date.now();
     const code = await runHere(argv, { low: isLate });

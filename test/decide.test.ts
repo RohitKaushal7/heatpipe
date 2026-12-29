@@ -3,12 +3,20 @@ import type { RouteConfig } from "../src/laptop/config.ts";
 import { decide, type Facts, PATIENCE } from "../src/laptop/decide.ts";
 
 const route = (o: Partial<RouteConfig> = {}): RouteConfig => ({
-  ...{ commands: ["pnpm test"], renders: [], needs: [], brings: [], hereUnder: 20_000, maxSend: 10e6 },
+  ...{
+    commands: ["pnpm test"],
+    renders: [],
+    needs: [],
+    brings: [],
+    hereUnder: 20_000,
+    alwaysHereUnder: 5000,
+    maxSend: 10e6,
+  },
   ...o,
 });
 const nothing = { inside: [], folders: [], outs: [], refused: null };
 const facts = (o: Partial<Facts> = {}): Facts => ({
-  ...{ input: "none", variables: [], named: nothing, ffmpeg: null, guess: null },
+  ...{ input: "none", variables: [], named: nothing, ffmpeg: null, guess: null, steady: null },
   ...o,
 });
 const last = (seconds: number) => ({ ms: seconds * 1000, of: "same" as const });
@@ -30,6 +38,19 @@ test("that is one setting: 0 always waits, and a large one never does", () => {
   expect(decide(facts({ guess: last(0.1) }), route({ hereUnder: 0 }))).toMatchObject({ patience: PATIENCE });
   expect(decide(facts({ guess: last(3600) }), route({ hereUnder: 1e9 }))).toMatchObject({ patience: 0 });
   expect(decide(facts(), route({ hereUnder: 1e9 }))).toMatchObject({ patience: 0 });
+});
+
+test("a command that is known to be quick stays here also with a machine up, unless that is switched off", () => {
+  const quick = facts({ guess: last(3), steady: 3100 });
+  expect(decide(quick, route())).toEqual({
+    ...{ where: "here", because: "quick" },
+    why: "it takes 3.1 s, and what takes less than 5 s stays here",
+  });
+  expect(decide(facts({ steady: 5000 }), route())).toMatchObject({ where: "there" });
+  expect(decide(quick, route({ alwaysHereUnder: 0 }))).toMatchObject({ where: "there", patience: 0 });
+  expect(decide(quick, route({ alwaysHereUnder: 2500 }))).toMatchObject({ where: "there" });
+  // One that was quick last time isn't known to be: it may have failed at its start.
+  expect(decide(facts({ guess: last(1) }), route())).toMatchObject({ where: "there" });
 });
 
 test("it runs here when the machine couldn't have what it needs, and says what that is", () => {

@@ -314,6 +314,35 @@ test("how long a command will take: as the same one last time, or as most of its
   expect(guess("b")).toEqual({ ms: 3000, of: "kind" }); // (only the last 20 count)
 });
 
+test("how long a command takes for sure: the longest of its last three that went well, on the laptop if it ran there", async () => {
+  const db = openDb(await tempDir());
+  let at = 1_000_000;
+  const row = { project: "app-1", command: "x", rule: "tsc", because: "short", reason: "r" };
+  const here = (key: string, seconds: number, code = 0) => {
+    at += 1000;
+    db.ranHere({ ...row, key, at, endedAt: at + seconds * 1000, code });
+  };
+  const there = (key: string, seconds: number, code = 0) => {
+    at += 1000;
+    const run = { id: `r${at}`, machine: "heatpipe-abcdef", project: "app-1", command: "x", pid: 1, pidStart: "1", at };
+    db.startRun({ ...run, rule: "tsc", key, because: "ready", reason: "r" });
+    db.endRun(run.id, { code, at: at + seconds * 1000 });
+  };
+  const steady = (key: string) => db.steady("app-1", key);
+  expect(steady("a")).toBeNull();
+  here("a", 1, 1);
+  expect(steady("a")).toBeNull(); // (it failed, perhaps before it had done anything)
+  there("a", 7);
+  expect(steady("a")).toBe(7000);
+  here("a", 3);
+  expect(steady("a")).toBe(3000); // (a machine takes longer for small ones, so this is what counts)
+  for (const s of [9, 4, 2, 3]) here("a", s);
+  here("a", 0.5, 2);
+  expect(steady("a")).toBe(4000);
+  for (let i = 0; i < 10; i++) here(`b${i}`, 1);
+  expect(steady("c")).toBeNull(); // (others of its kind say nothing: one file's test isn't all of them)
+});
+
 test("a machine's runs count for that as well, and older records have none of it", async () => {
   const dir = await tempDir();
   const db = openDb(dir);

@@ -242,6 +242,20 @@ export function openDb(stateRoot: string) {
          values ($id, '${HERE}', $project, $command, 0, '', $at, $endedAt, $code, $rule, $key, $because, $reason)`,
       ).run({ id, ...r });
     },
+    /** In ms: what this very command takes for sure, as the longest of its last three that went well. Those on the laptop count, or,
+     * while there are none, those on a machine, which takes longer for small ones. One that failed may not have done anything. */
+    steady(project: string, key: string): number | null {
+      const last = (where: string) =>
+        db
+          .query<{ ms: number }, { project: string; key: string; here: string }>(
+            `select endedAt - at as ms from runs where project = $project and key = $key and code = 0 and endedAt is not null
+             and machine ${where} $here order by at desc limit 3`,
+          )
+          .all({ project, key, here: HERE })
+          .map((r) => r.ms);
+      const all = [last("="), last("<>")].find((ms) => ms.length > 0);
+      return all ? Math.max(...all) : null;
+    },
     /** What a command will take, going by those that came to their own end, wherever they ran. */
     guess(project: string, m: { key: string; rule: string }): Guess | null {
       const done =

@@ -299,6 +299,7 @@ const percent = (part: number) => `${Math.round(part * 100)}%`;
 
 /** Why a heavy command stayed on the laptop, as said of one and of several. A reason that isn't known here has no words. */
 const REASONS: Record<string, [one: string, several: string]> = {
+  quick: ["was short", "were short"],
   short: ["was short", "were short"],
   late: ["had no machine ready", "had no machine ready"],
   "no-machine": ["had no machine ready", "had no machine ready"],

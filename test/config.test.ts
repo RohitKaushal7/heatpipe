@@ -288,12 +288,12 @@ test("which commands are heavy, with what is usual for the rest", async () => {
   expect((await routeOf("")).route).toBeNull();
   expect((await routeOf('[route]\ncommands = ["pnpm test"]\n')).route).toEqual({
     ...{ commands: ["pnpm test"], renders: [], needs: [], brings: [] },
-    ...{ hereUnder: 20_000, maxSend: 10_000_000 },
+    ...{ hereUnder: 20_000, alwaysHereUnder: 5000, maxSend: 10_000_000 },
   });
-  const all = `[route]\ncommands = ["tsc"]\nrenders = ["ffmpeg"]\nneeds = [".env.test"]\nbrings = ["coverage/"]\nhere_under = 0\nmax_send = 2.5\n`;
+  const all = `[route]\ncommands = ["tsc"]\nrenders = ["ffmpeg"]\nneeds = [".env.test"]\nbrings = ["coverage/"]\nhere_under = 0\nalways_here_under = 1.5\nmax_send = 2.5\n`;
   expect((await routeOf(all)).route).toEqual({
     ...{ commands: ["tsc"], renders: ["ffmpeg"], needs: [".env.test"], brings: ["coverage/"] },
-    ...{ hereUnder: 0, maxSend: 2_500_000 },
+    ...{ hereUnder: 0, alwaysHereUnder: 1500, maxSend: 2_500_000 },
   });
   expect((await routeOf("", { carried: '[route]\ncommands = ["tsc"]\n' })).route?.commands).toEqual(["tsc"]);
 });
@@ -302,6 +302,7 @@ test("a mistake in it is named with its file", async () => {
   for (const [lines, want] of [
     ["[route]\nhere_under = -1\n", "here_under should be a number from 0"],
     ['[route]\nhere_under = "20 s"\n', "here_under should be a number"],
+    ["[route]\nalways_here_under = -1\n", "always_here_under should be a number from 0"],
     ['[route]\ncommand = ["x"]\n', '"command" isn\'t a setting'],
     ['[route]\nneeds = ["../other"]\n', "../other"],
     ['[route]\nbrings = ["/etc"]\n', "/etc"],

@@ -6,6 +6,8 @@ export type Because =
   /** A machine was ready, or was within the command's patience. */
   | "ready"
   | "waited"
+  /** It takes so little that the machine would be slower. */
+  | "quick"
   /** None was up, and it doesn't take long. One was started. */
   | "short"
   /** None was ready in time. */
@@ -28,6 +30,8 @@ export type Facts = {
   /** For a render: what is wrong with the machine's ffmpeg. */
   ffmpeg: string | null;
   guess: Guess | null;
+  /** In ms: what this very command takes for sure, if it has run well before. */
+  steady: number | null;
 };
 export type Verdict =
   | { where: "here"; because: Because; why: string }
@@ -54,6 +58,11 @@ export function decide(f: Facts, r: RouteConfig): Verdict {
   }
   if (f.named.refused) return here("file", f.named.refused);
   if (f.ffmpeg) return here("ffmpeg", f.ffmpeg);
+  if (f.steady !== null && f.steady < r.alwaysHereUnder)
+    return here(
+      "quick",
+      `it takes ${seconds(f.steady)}, and what takes less than ${seconds(r.alwaysHereUnder)} stays here`,
+    );
   const { guess } = f;
   const why = !guess
     ? "it was never run before"

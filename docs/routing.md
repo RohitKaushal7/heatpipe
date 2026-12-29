@@ -25,6 +25,7 @@ renders = ["ffmpeg", "node *film*.ts"]   # only with the laptop's own ffmpeg ver
 needs = [".env.test"]    # files git ignores that these commands read
 brings = ["coverage/"]   # files git ignores that they write and you want back
 here_under = 20          # seconds: with no machine up, what took less than this last time runs on the laptop
+always_here_under = 5    # seconds: what always takes less than this on the laptop runs there, also with a machine up
 max_send = 10            # MB of files it names that the machine lacks: with more, it runs on the laptop
 ```
 
@@ -42,6 +43,7 @@ The first line that fits:
 |                                                                | Runs                                         |
 | -------------------------------------------------------------- | -------------------------------------------- |
 | Something it needs can't go along (below)                      | here                                         |
+| It always takes less than `always_here_under`                  | here                                         |
 | A machine is ready for the project                             | there                                        |
 | None is, and it took less than `here_under` last time          | here, while a machine starts                 |
 | None is, and it took longer or was never seen                  | there if one is ready within 75 s, else here |
@@ -49,6 +51,9 @@ The first line that fits:
 
 "Last time" is the same command in the same folder, wherever it ran. If there was none, it is what three quarters of the last 20 commands of
 the same rule stayed under. `here_under = 0` always waits for a machine, and a very large number never does.
+
+"Always" is this very command's last three runs that went well, on the laptop if it has run there. Small commands are slower on the machine, whose cores are
+slower one by one: a type check of 2 s takes 6 s there, while 121 test files take half the time. Such a command starts no machine either.
 
 `heatpipe why -- pnpm test` says where a command would run and because of what, and runs nothing.
 

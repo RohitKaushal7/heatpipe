@@ -48,6 +48,8 @@ export type RouteConfig = {
   brings: string[];
   /** In ms. With no machine up, what took less than this last time runs on the laptop. */
   hereUnder: number;
+  /** In ms. What is known to take less than this runs on the laptop also when a machine is up: small ones are slower there. */
+  alwaysHereUnder: number;
   /** In bytes: what a command names and the machine lacks. With more, it runs on the laptop. */
   maxSend: number;
 };
@@ -328,7 +330,7 @@ async function readTools(t: Table, where: string): Promise<ToolsConfig> {
 }
 
 function readRoute(t: Table, where: string): RouteConfig {
-  const r = reader(t, where, ["commands", "renders", "needs", "brings", "here_under", "max_send"]);
+  const r = reader(t, where, ["commands", "renders", "needs", "brings", "here_under", "always_here_under", "max_send"]);
   const inProject = (k: string) => {
     const all = r.list(k).map((f) => path.normalize(f));
     const far = all.find((f) => path.isAbsolute(f) || f.split("/").includes("..") || f === "." || f === "./");
@@ -343,6 +345,7 @@ function readRoute(t: Table, where: string): RouteConfig {
       brings: inProject("brings"),
     },
     hereUnder: (r.number("here_under", 0, 1_000_000) ?? 20) * 1000,
+    alwaysHereUnder: (r.number("always_here_under", 0, 1_000_000) ?? 5) * 1000,
     maxSend: (r.number("max_send", 0, 1_000_000) ?? 10) * 1_000_000,
   };
 }
