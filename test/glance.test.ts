@@ -92,11 +92,11 @@ const spans = (steps: number[]) => {
   return all;
 };
 
-test("today: a step for every five minutes, from midnight to now, with the busiest minute in it", () => {
+test("today: a step for every five minutes, from midnight to now, with the busiest moment in it", () => {
   const p: Past = {
     ...NONE,
     machines: [machine("a", "10:00", "10:20"), machine("b", "16:10", null)],
-    minutes: [minute("a", "10:06", 8), minute("a", "10:07", 2), minute("b", "16:11", 16)],
+    minutes: [{ ...minute("a", "10:06", 1), most: 8 }, minute("a", "10:07", 2), minute("b", "16:11", 16)],
   };
   const t = today(p, NOW);
   expect(STEPS).toBe(288);

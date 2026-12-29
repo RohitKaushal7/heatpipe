@@ -126,7 +126,7 @@ export const STEPS = 288;
 export type Today = {
   /** Midnight. */
   from: number;
-  /** From there to now: how busy the machines' cores were in the busiest minute of each step, in percent, or -1 while none was up. */
+  /** From there to now: how busy the machines' cores were at the busiest moment of each step, in percent, or -1 while none was up. */
   steps: number[];
   /** For how long at least one was up, in whole minutes. */
   upMs: number;
@@ -149,7 +149,7 @@ export function today(p: Past, now: number): Today {
   const has = (name: string) => cores.get(name) || Math.max(1, ...(most.get(name) ?? []).map((m) => m.most));
   for (const [minute, all] of Map.groupBy(mine, (m) => Math.floor(m.at / 60_000))) {
     const sum = (of: (m: MinuteRow) => number) => all.reduce((n, m) => n + of(m), 0);
-    const load = Math.round(Math.min(1, sum((m) => m.cores) / sum((m) => has(m.machine))) * 100);
+    const load = Math.round(Math.min(1, sum((m) => m.most) / sum((m) => has(m.machine))) * 100);
     const i = Math.max(0, at(minute * 60_000));
     steps[i] = Math.max(steps[i]!, load);
   }
