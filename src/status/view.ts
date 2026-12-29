@@ -2,12 +2,12 @@ import type { Range } from "./past.ts";
 
 // What a person has chosen, and what a key or a click changes about it.
 
-export type Screen = "now" | "machines" | "history" | "settings";
+export type Screen = "now" | "machines" | "history" | "config";
 export const SCREENS: [Screen, string][] = [
   ["now", "Now"],
   ["machines", "Machines"],
   ["history", "History"],
-  ["settings", "Settings"],
+  ["config", "Config"],
 ];
 /** A question on the page, and what a `y` does. `force`: it has been said what that ends. */
 export type Asking = { what: "stop" | "down"; id: string; text: string; force: boolean };
@@ -21,6 +21,8 @@ export type View = {
   machine: string | null;
   command: string | null;
   day: number | null;
+  /** What of the configuration: an account, a project or the laptop, by its id. Null: the one that is shown first. */
+  setup: string | null;
   asking: Asking | null;
   /** The core the mouse is on. */
   over: { x: number; y: number; machine: string; core: number } | null;
@@ -30,14 +32,14 @@ export type View = {
   openedAt: number;
 };
 export const firstView = (now: number): View => ({
-  ...{ screen: "now", range: 7, run: null, open: false, machine: null, command: null, day: null },
+  ...{ screen: "now", range: 7, run: null, open: false, machine: null, command: null, day: null, setup: null },
   ...{ asking: null, over: null, said: null, openedAt: now },
 });
 
 export type Key = { name: string } | { click: { x: number; y: number } } | { over: { x: number; y: number } };
-/** `open`: the config file. */
+/** `open`: a file of the configuration. */
 export type Do =
-  { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | { open: true } | null;
+  { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | { open: string } | null;
 /** What is where on the sheet, from the top. Of a list that is longer than the sheet, what isn't seen is there without a size.
  * What can be done with it goes with it: to stop a run or delete a machine, as the question that is asked first, and to look into
  * the folder of one that failed. */
@@ -49,7 +51,8 @@ export type Spot = { x: number; y: number; w: number; h: number } & {
     | { command: string }
     | { day: number }
     | { core: [machine: string, core: number] }
-    | { open: true };
+    | { setup: string; isOn: boolean }
+    | { open: string };
 };
 const under = (spots: Spot[], { x, y }: { x: number; y: number }, what: (s: Spot["is"]) => boolean) =>
   spots.findLast((s) => what(s.is) && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)?.is;
@@ -78,7 +81,8 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     const on = under(spots, k.click, (s) => !("core" in s));
     if (!on || "core" in on) return same();
     if ("tab" in on) return open(on.tab);
-    if ("open" in on) return same({}, { open: true });
+    if ("open" in on) return same({}, { open: on.open });
+    if ("setup" in on) return same({ setup: on.setup });
     if ("machine" in on) return same({ machine: on.machine });
     if ("run" in on) return same(on.run === v.run ? { run: null, open: false } : { run: on.run });
     if ("command" in on) return same({ command: on.command === v.command ? null : on.command });
@@ -108,6 +112,17 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
           by,
         ),
       });
+    if (v.screen === "config") {
+      const all = spots.flatMap(({ is }) => ("setup" in is ? [is] : []));
+      const isOn = all.find((is) => is.isOn)?.setup ?? null; // (one that is gone by now isn't)
+      return same({
+        setup: step(
+          all.map((is) => is.setup),
+          isOn,
+          by,
+        ),
+      });
+    }
     const machines = spots.flatMap(({ is }) => ("machine" in is ? [is.machine] : []));
     const chosen = v.machine !== null && machines.includes(v.machine) ? v.machine : (machines[0] ?? null);
     return same({ machine: step(machines, chosen, by) });
@@ -125,7 +140,10 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     if (m?.down)
       return same({ machine: m.machine, asking: { what: "down", id: m.machine, text: m.down, force: false } });
   }
-  if (v.screen === "settings" && name === "e" && spots.some(({ is }) => "open" in is)) return same({}, { open: true });
+  if (v.screen === "config" && name === "e") {
+    const file = spots.map(({ is }) => is).find((is) => "open" in is);
+    if (file && "open" in file) return same({}, { open: file.open });
+  }
   if (v.screen === "history") {
     if (name === "r") return same({ range: v.range === 7 ? 30 : 7, day: null, openedAt: now });
     if (name === "left" || name === "right") {

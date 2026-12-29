@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, utimes } from "node:fs/promises";
 import path from "node:path";
-import { installService, isInstalled, removeService } from "../src/laptop/service.ts";
+import { checkOf, installService, isInstalled, removeService } from "../src/laptop/service.ts";
 import { watchSleep } from "../src/laptop/sleep.ts";
 import { standIns, tempDir } from "./fixtures.ts";
 
@@ -155,4 +155,14 @@ test("other signals and a system without these programs are no matter", async ()
     { gdbus: "/nowhere/gdbus", inhibit: "/nowhere/inhibit" },
   );
   none.stop();
+});
+
+test("when the check last ran is what systemd noted, if there is a check and a note", async () => {
+  const dir = await tempDir({ "stamps/stamp-heatpipe-check.timer": "" });
+  const o = { units: path.join(dir, "units"), stamps: path.join(dir, "stamps"), systemctl: null };
+  await utimes(path.join(o.stamps, "stamp-heatpipe-check.timer"), 1_800_000_000, 1_800_000_000);
+  expect(checkOf(o)).toBeNull(); // (a note from before heatpipe was removed says nothing)
+  await Bun.write(path.join(o.units, "heatpipe-check.timer"), "[Timer]\n");
+  expect(checkOf(o)).toEqual({ at: 1_800_000_000_000 });
+  expect(checkOf({ ...o, stamps: dir })).toEqual({ at: null });
 });

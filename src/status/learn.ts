@@ -296,12 +296,20 @@ export type Facts = {
   month: { byEnd: number; limit: number; reachedAt: number | null };
   /** The longest run, and how long one may take. In ms. */
   longest: { ms: number; limit: number } | null;
-  /** Why heavy commands stayed on the laptop though a setting could change that. */
-  kept: { reason: string; project: string; runs: number }[];
 };
 /** What a line in a project's configuration or another program on the machine could change. */
 const CHANGEABLE = ["variable", "file", "ffmpeg"];
 const OFTEN = 5;
+/** Why heavy commands stayed on the laptop though a setting could change that, the most frequent reasons first. */
+export function stayedFor(p: Past, now: number): { reason: string; project: string; runs: number }[] {
+  const since = dayStarts(now, RANGE)[0]!;
+  const stayed = p.runs.filter((r) => r.machine === HERE && r.at >= since && CHANGEABLE.includes(r.because ?? ""));
+  return [...Map.groupBy(stayed, (r) => `${r.project}\0${r.reason}`).values()]
+    .filter((list) => list.length >= OFTEN && list[0]!.reason)
+    .toSorted((a, b) => b.length - a.length)
+    .slice(0, 2)
+    .map((list) => ({ reason: list[0]!.reason!, project: projectName(list[0]!.project), runs: list.length }));
+}
 /** What can be counted and needs no replay. */
 export function factsOf(
   p: Past,
@@ -328,15 +336,8 @@ export function factsOf(
     const isKnown = r.endedAt <= (goneAt ?? o.now) + MINUTE && r.endedAt - r.at <= o.maxRunHours * HOUR + MINUTE;
     return isKnown ? Math.max(most, r.endedAt - r.at) : most;
   }, 0);
-  const stayed = p.runs.filter((r) => r.machine === HERE && r.at >= since && CHANGEABLE.includes(r.because ?? ""));
-  const kept = [...Map.groupBy(stayed, (r) => `${r.project}\0${r.reason}`).values()]
-    .filter((list) => list.length >= OFTEN && list[0]!.reason)
-    .toSorted((a, b) => b.length - a.length)
-    .slice(0, 2)
-    .map((list) => ({ reason: list[0]!.reason!, project: projectName(list[0]!.project), runs: list.length }));
   return {
     month: { byEnd, limit: o.limit, reachedAt },
     longest: longest > 0 ? { ms: longest, limit: o.maxRunHours * HOUR } : null,
-    kept,
   };
 }

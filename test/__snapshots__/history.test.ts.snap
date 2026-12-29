@@ -79,7 +79,7 @@ exports[`7 days at 97 by 29 1`] = `
     pnpm test package…   ▅▅▅▅▅  ▄▄▄▄▄  ▄▄▄▄▄  ▃▃▃▃▃         ▃▃▃▃▃  ▄▄▄▄▄      14s
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min inst…
 
     ←→ one day   ↑↓ one command   r 30 days   tab next screen   q quit
@@ -111,7 +111,7 @@ exports[`30 days at 97 by 29 1`] = `
     tsc --noEmit        ▄▄▄▃▄▅▃▄ ▅▃▄▃▄▄▄▄▄▄ ▄▄ ▃▃▄▄ ▄▄     22s
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 mi…
 
     ←→ one day   ↑↓ one command   r 7 days   tab next screen   q quit
@@ -151,7 +151,7 @@ exports[`7 days at 123 by 38 1`] = `
     pnpm test packages/web     ▅▅▅▅▅▅  ▄▄▄▄▄▄  ▄▄▄▄▄▄  ▃▃▃▃▃▃          ▃▃▃▃▃▃  ▄▄▄▄▄▄     56      14s          11%
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 
@@ -192,7 +192,7 @@ exports[`30 days at 123 by 38 1`] = `
     tsc --noEmit              ▄▄▄▄▄▄▃▃▄▄▅▅▃▃▄▄  ▅▅▃▃▄▄▃▃▄▄▄▄▄▄▄▄▄▄▄▄  ▄▄▄▄  ▃▃▃▃▄▄▄▄  ▄▄▄▄   267      22s          18%
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 
@@ -233,7 +233,7 @@ exports[`7 days at 180 by 50 1`] = `
     pnpm test packages/web     ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃                   ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄     56      14s          11%
 
     ● pnpm test packages/core got 20% slower  typically 25 s now, 21 s before
-    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 77% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 44 cold starts, 44 min of waiting  5 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 
@@ -286,7 +286,7 @@ exports[`30 days at 180 by 50 1`] = `
     tsc --noEmit              ▄▄▄▄▄▄▄▄▄▃▃▃▄▄▄▅▅▅▃▃▃▄▄▄   ▅▅▅▃▃▃▄▄▄▃▃▃▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄   ▃▃▃▃▃▃▄▄▄▄▄▄   ▄▄▄▄▄▄   267      22s          18%
 
     ● pnpm test packages/core got 29% slower  typically 25 s now, 20 s before
-    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Settings
+    ● 78% of the bill is idle time  20 min instead of 10 would suit you better, see Config
     ● 151 cold starts, 2 h 14 min of waiting  10 of them from plain Ubuntu, which takes 3 min instead of 44 s
 
 

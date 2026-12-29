@@ -4,13 +4,13 @@ import { heat } from "../src/status/colors.ts";
 import { makeDrawer, makeWarm, type Shown } from "../src/status/draw.ts";
 import { firstView, type Screen } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
-import { type Box, FLEETS, pastOf, statusOf } from "./fleet.ts";
+import { type Box, FLEETS, pastOf, setupOf, statusOf } from "./fleet.ts";
 import { SIZES, testSheet } from "./sheet.ts";
 
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const shown = (boxes: Box[], o: Partial<Shown> = {}): Shown => ({
   ...{ status: statusOf(boxes, NOW), heardAt: NOW, past: pastOf(boxes, NOW), degrees: 47, output: null, trouble: null },
-  ...{ waitingCosts: 0.2, mistake: null, config: null },
+  ...{ waitingCosts: 0.2, mistake: null, setup: setupOf(NOW) },
   ...o,
 });
 
@@ -63,18 +63,18 @@ test("each screen is drawn, with its name open in the frame", () => {
   expect(on("history", x).toString()).toContain("Busy hours");
   // What is chosen counts, though the record is the same.
   expect(on("history", x, { range: 30 }).toString()).not.toBe(on("history", x).toString());
-  // It says of the idle time what Settings says, and both go by what is set.
-  expect(on("settings", x).toString()).toMatch(/10 min +→ +20 min/);
-  expect(on("history", x).toString()).toContain("20 min instead of 10 would suit you better, see Settings");
+  // It says of the idle time what Config says, and both go by what is set.
+  expect(on("config", x).toString()).toMatch(/10 min +→ +20 min/);
+  expect(on("history", x).toString()).toContain("20 min instead of 10 would suit you better, see Config");
   const account = { ...x.status!.accounts[0]!, idleMinutes: 20 } as Status["accounts"][number];
   const patient = { ...x, status: { ...x.status!, accounts: [account] } };
-  expect(on("settings", patient).toString()).toMatch(/20 min +fits you/);
+  expect(on("config", patient).toString()).toMatch(/20 min +fits you/);
   expect(on("history", patient).toString()).toContain("an idle time of 20 min suits you");
 });
 
 test("every screen says when the daemon doesn't answer, and nothing on it looks like now until it does", () => {
   for (const [w, h] of SIZES)
-    for (const screen of ["now", "machines", "history", "settings"] as const) {
+    for (const screen of ["now", "machines", "history", "config"] as const) {
       const look = (o: Partial<Shown>) => {
         const s = testSheet(w, h);
         makeDrawer().draw(s, { ...firstView(NOW - 60_000), screen }, shown(FLEETS.three, o), NOW);
@@ -93,7 +93,7 @@ test("every screen says when the daemon doesn't answer, and nothing on it looks 
     }
 });
 
-test("what Settings and History say is worked out once, not at every drawing or answer of the daemon", () => {
+test("what Config and History say is worked out once, not at every drawing or answer of the daemon", () => {
   const x = shown([]);
   const some = x.past.runs;
   x.past.runs = Array.from({ length: 20_000 }, (_, i) => ({ ...some[i % some.length]!, id: `x${i}` }));
@@ -104,14 +104,14 @@ test("what Settings and History say is worked out once, not at every drawing or 
     d.draw(s, { ...firstView(NOW - 60_000), screen }, { ...x, ...o }, NOW);
     return { took: performance.now() - start, text: s.toString() };
   };
-  const first = look("settings");
+  const first = look("config");
   look("history");
   // (the best of a few: whatever else the laptop does at that moment isn't meant)
-  const again = Array.from({ length: 5 }, () => look("settings", { status: statusOf([], NOW) }));
+  const again = Array.from({ length: 5 }, () => look("config", { status: statusOf([], NOW) }));
   expect(Math.min(...again.map((a) => a.took))).toBeLessThan(first.took / 4);
   expect(again[0]!.text).toBe(first.text);
   // What is set, or the value of waiting, changes it at once.
-  expect(look("settings", { waitingCosts: 0.01 }).text).not.toBe(first.text);
+  expect(look("config", { waitingCosts: 0.01 }).text).not.toBe(first.text);
 });
 
 test("the output that is shown is the chosen run's", () => {

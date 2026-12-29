@@ -530,11 +530,32 @@ async function readProject(t: Table, where: string, name: string): Promise<Proje
 
 const safeName = (s: string) => s.replace(/[^\w.-]+/g, "-").replace(/^[.-]+/, "") || "folder";
 
+/** What tells a project from others, in the record and on machines. */
+const projectKey = (name: string, { origin, root }: Place) => {
+  const id = new Bun.CryptoHasher("sha256")
+    .update(origin ?? root)
+    .digest("hex")
+    .slice(0, 8);
+  return `${name}-${id}`;
+};
+/** What a project's own file is for. Null if it doesn't say. */
+function placeIn(t: Table): Place | null {
+  if (typeof t.repo === "string") return { root: "", origin: normalizeOrigin(t.repo) };
+  return typeof t.folder === "string" ? { root: path.resolve(expand(t.folder)), origin: null } : null;
+}
+const plainNameOf = (place: Place) => safeName(path.basename(place.origin ?? place.root));
+/** What a repo's own file says, if it asks for nothing that only yours may. */
+function readCarried(t: Table, file: string, place: Place, configDir: string): Promise<ProjectConfig> {
+  const name = plainNameOf(place);
+  const mine = `${path.join(configDir, "projects", `${name}.toml`)}${place.origin ? "" : `, with folder = "${place.root}"`}`;
+  refuseCarried(t, file, mine);
+  return readProject(t, file, name);
+}
+
 export async function resolveProject(dir: string, configDir: string): Promise<Resolved> {
   const place = await placeOf(dir);
   const [account, ...others] = await accountsFor(place, await readAccounts(configDir), configDir);
-  const plainName = safeName(path.basename(place.origin ?? place.root));
-  let project = await readProject({}, "", plainName);
+  let project = await readProject({}, "", plainNameOf(place));
   const carried = path.join(place.root, "heatpipe.toml");
   const own = await readToml(carried);
   const dirOfProjects = path.join(configDir, "projects");
@@ -547,20 +568,72 @@ export async function resolveProject(dir: string, configDir: string): Promise<Re
     if (t && isIts) project = await readProject(t, file, path.basename(f, ".toml"));
   }
   // Your own configuration counts alone. So what a repo asks for in vain can be allowed there.
-  if (own && !project.file) {
-    refuseCarried(
-      own,
-      carried,
-      `${path.join(dirOfProjects, `${plainName}.toml`)}${place.origin ? "" : `, with folder = "${place.root}"`}`,
-    );
-    project = await readProject(own, carried, plainName);
-  }
+  if (own && !project.file) project = await readCarried(own, carried, place, configDir);
   project.name = safeName(project.name);
-  const id = new Bun.CryptoHasher("sha256")
-    .update(place.origin ?? place.root)
-    .digest("hex")
-    .slice(0, 8);
-  return { key: `${project.name}-${id}`, account: account!, others, project, origin: place.origin, root: place.root };
+  const key = projectKey(project.name, place);
+  return { key, account: account!, others, project, origin: place.origin, root: place.root };
+}
+
+/** A project as it is written down, for someone who wants to see them all. */
+export type Listed = {
+  name: string;
+  /** As the record has it. Null if the file doesn't say what it is for. */
+  key: string | null;
+  /** Where it is written. */
+  file: string;
+  /** Its repo or its folder. The folder is "" where only the repo is known. */
+  place: Place | null;
+  project: ProjectConfig | null;
+  /** The accounts it may go to, in the order they are tried. */
+  accounts: string[];
+  /** The name of its script: the configuration has its text. */
+  script: string | null;
+  /** Why it can't be used as it is written. */
+  mistake: string | null;
+};
+/** All projects with a configuration: yours by name, then those that bring their own, of the places where any was run. What is wrong
+ * with one of them is said of it alone. */
+export async function listProjects(configDir: string, known: Map<string, Place> = new Map()): Promise<Listed[]> {
+  const accounts = await readAccounts(configDir).catch(() => []); // (what is wrong there isn't the projects' fault)
+  const listed = async (file: string, carriedBy: Place | null): Promise<Listed> => {
+    const its: Listed = {
+      ...{ name: carriedBy ? plainNameOf(carriedBy) : path.basename(file, ".toml"), key: null, file },
+      ...{ place: carriedBy, project: null, accounts: [], script: null, mistake: null },
+    };
+    try {
+      const t = (await readToml(file)) ?? {};
+      its.place ??= placeIn(t);
+      if (!its.place) throw new Error("it names neither a repo nor a folder, so nothing uses it");
+      const { script } = (t.tools ?? {}) as Table;
+      if (typeof script === "string") its.script = script;
+      if (typeof t.name === "string") its.name = t.name;
+      its.name = safeName(its.name);
+      its.key = projectKey(its.name, its.place);
+      its.accounts = await accountsFor(its.place, accounts, configDir).then(
+        (all) => all.map((a) => a.name),
+        (e) => {
+          if (!(e instanceof NoAccountError)) throw e;
+          return [];
+        },
+      );
+      its.project = await (carriedBy
+        ? readCarried(t, file, carriedBy, configDir)
+        : readProject(t, file, path.basename(file, ".toml")));
+    } catch (e) {
+      its.mistake = (e as Error).message.replace(file, "").replace(/^[\s,:]+/, "");
+    }
+    return its;
+  };
+  const dir = path.join(configDir, "projects");
+  const names = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".toml")).toSorted();
+  const mine = await Promise.all(names.map((f) => listed(path.join(dir, f), null)));
+  const keys = new Set(mine.map((p) => p.key));
+  const carried = await Promise.all(
+    [...known].flatMap(([key, place]) => (keys.has(key) ? [] : [path.join(place.root, "heatpipe.toml")].map(async (file) => ((await Bun.file(file).exists()) ? listed(file, place) : null)))), // biome-ignore format: one after the other
+  );
+  // Two files for one repo: only one of them is used, so only one is shown.
+  const all = [...mine, ...carried.flatMap((p) => p ?? []).toSorted((a, b) => (a.name < b.name ? -1 : 1))];
+  return all.filter((p, i) => p.key === null || all.findLastIndex((x) => x.key === p.key) === i);
 }
 
 /** Which of these accounts a folder sent along may go to as well, and what it must leave out by its own project's settings. Throws if

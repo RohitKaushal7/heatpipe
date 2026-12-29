@@ -1,5 +1,4 @@
 import { createCliRenderer, FrameBufferRenderable, RGBA, TextAttributes } from "@opentui/core";
-import { tilde } from "../commands/common.ts";
 import type { Status } from "../laptop/messages.ts";
 import { C } from "./colors.ts";
 import { type Drawer, makeDrawer, type Shown } from "./draw.ts";
@@ -36,12 +35,13 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   const shown: Shown = {
     ...{ status: null, heardAt: 0, trouble: null },
     ...{ past: read(), degrees: source.degrees(), output: null },
-    ...{ waitingCosts: 0.2, mistake: null, config: null },
+    ...{ waitingCosts: 0.2, mistake: null, setup: null },
   };
-  /** What config.toml says of waiting, and where it is. */
+  /** What is written down, and what config.toml says of waiting. */
   const readConfig = async () => {
-    const file = source.config();
-    shown.config = file && tilde(file);
+    const setup = await source.setup();
+    // (each time it is a new object, and hardly ever another one)
+    if (JSON.stringify(setup) !== JSON.stringify(shown.setup)) shown.setup = setup;
     try {
       Object.assign(shown, { waitingCosts: await source.waitingCosts(), mistake: null });
     } catch (e) {
@@ -159,12 +159,9 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     view = { ...view, said: { text, at: Date.now(), goesOn } };
     drawNow();
   };
-  async function act(what: { stop: string } | { down: string; force: boolean } | { open: true }): Promise<void> {
+  async function act(what: { stop: string } | { down: string; force: boolean } | { open: string }): Promise<void> {
     try {
-      if ("open" in what) {
-        const file = source.config();
-        return say(file ? await source.open(file) : "config.toml no longer exists.");
-      }
+      if ("open" in what) return say(await source.open(what.open));
       if ("stop" in what) {
         const run = shown.status?.running.find((r) => r.id === what.stop);
         return say(run ? source.stop(run) : "It has already finished.");

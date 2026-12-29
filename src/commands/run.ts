@@ -227,7 +227,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     const needs = await needsOf(snapshot!.ctx, snapshot!.tree, p.project.tools);
     const rewrite = [1, 2].map(() => (o.raw || asShell ? null : pathRewriter(`/w/${p.project.name}`, snapshot!.root)));
     const streams = [process.stdout, process.stderr];
-    const { wrote } = openDb(stateRoot());
+    const db = openDb(stateRoot());
+    const { wrote } = db;
+    try {
+      db.ranIn(p.key, p); // (for heatpipe status. The disk may be full, and that is no reason not to run)
+    } catch {}
     const within = snapshots.map((s) => s.root);
     const only = new Map<string, RegExp[]>();
     for (const { folder, name } of routed?.many ?? []) only.set(folder, [...(only.get(folder) ?? []), name]);

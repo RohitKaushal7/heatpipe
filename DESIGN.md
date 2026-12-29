@@ -53,7 +53,7 @@ terminal. It is calm: most of it is black, and the brightest thing is always whe
 
 - Heat is the measure. Colour says how much, not which.
 - What belongs together is next to each other. No boxes.
-- One axis for a page: time on Now, how long a machine was up on Machines, days on History, dollars a month on Settings.
+- One axis for a page: time on Now, how long a machine was up on Machines, days on History, dollars a month on Config.
 - Quick and light: under 8% of one core while it moves.
 
 It covers `heatpipe status`, the [questions](#questions) that heatpipe asks a person and, where [Website](#website) says so, the site. Everything else heatpipe
@@ -152,6 +152,12 @@ its numbers.
 
 What is chosen keeps its colours, and everything else steps back to the cool end of the scale. A row also gets `›` and the chosen ground; a day
 gets a bold date and no other ground.
+
+### List and details
+
+On Config. What there is stands on the left, all of the chosen one on the right, under its name with the `›` again. Labels are soft and in one column, values
+ink in the next, and what is said about a value is soft beside it. A word in the list, never a mark alone, says that one of them has something to say, as long
+as there is room for words. "None" is dim.
 
 ### Keys
 

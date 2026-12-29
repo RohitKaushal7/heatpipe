@@ -1,13 +1,14 @@
 import type { Past } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
+import { drawConfig } from "./config.ts";
 import { askingAgain, drawFrame, isLate } from "./frame.ts";
 import { drawHistory } from "./history.ts";
 import { drawMachines } from "./machines.ts";
 import { drawNow } from "./now.ts";
-import { drawSettings } from "./settings.ts";
+import type { Setup } from "./setup.ts";
 import type { Sheet } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
-import { historyView, machinesView, type NowView, nowView, settingsView } from "./views.ts";
+import { configView, historyView, machinesView, type NowView, nowView, suitsOf, usedOf } from "./views.ts";
 
 /** Everything the page is drawn from. */
 export type Shown = {
@@ -23,8 +24,8 @@ export type Shown = {
   /** What a minute of waiting counts as, in dollars, and what is wrong with that in config.toml, if anything. */
   waitingCosts: number;
   mistake: string | null;
-  /** Where config.toml is, as a person would write it, if there is one. */
-  config: string | null;
+  /** What is written down. Null until it has been read. */
+  setup: Setup | null;
 };
 export type Drawer = {
   draw(s: Sheet, v: View, x: Shown, now: number): Spot[];
@@ -86,12 +87,23 @@ export function makeDrawer(): Drawer {
   // (a month is gone through a dozen times)
   const learnedOf = once(
     (x) => [x.past, x.waitingCosts, settingsOf(x.status)],
-    (x) => settingsView(x.status, x.past, x.waitingCosts, x.heardAt || Date.now()),
+    (x) => suitsOf(x.status, x.past, x.waitingCosts, x.heardAt || Date.now()),
+  );
+  const usesOf = once(
+    (x) => [x.past],
+    (x) => usedOf(x.past, x.heardAt || Date.now()),
+  );
+  const configOf = once(
+    (x, v) => [x.status, x.setup, learnedOf(x, v), usesOf(x, v)],
+    (x, v) => x.setup && configView(x.status, x.setup, learnedOf(x, v), usesOf(x, v)),
   );
   // (a month of runs is a lot to go through, and hardly changes from one second to the next)
   const historyOf = once(
     (x, v) => [x.past, learnedOf(x, v), v.range, v.day, v.command],
-    (x, v) => historyView(x.past, v, learnedOf(x, v).idle, x.heardAt || Date.now()),
+    (x, v) => {
+      const { of, most } = learnedOf(x, v);
+      return historyView(x.past, v, of.get(most ?? "")?.idle ?? null, x.heardAt || Date.now());
+    },
   );
   return {
     draw(s, v, x, now) {
@@ -103,8 +115,8 @@ export function makeDrawer(): Drawer {
       if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x, v), now), lines, now));
       if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now, isOld));
       if (v.screen === "history") spots.push(...drawHistory(s, v, historyOf(x, v), now));
-      if (v.screen === "settings")
-        spots.push(...drawSettings(s, v, learnedOf(x, v), { now, mistake: x.mistake, config: x.config }));
+      if (v.screen === "config")
+        spots.push(...drawConfig(s, v, configOf(x, v), { now, waitingCosts: x.waitingCosts, mistake: x.mistake }));
       return spots;
     },
     isMoving(v, x, now) {

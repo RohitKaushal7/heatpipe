@@ -209,3 +209,14 @@ OpenTUI, which draws `heatpipe status`, takes the whole window and gives it back
 command's own output below it. Clack's ready-made prompts have a look of their own. The price: two libraries for the terminal, and three places where the guide reaches
 into what Clack keeps for itself (to replace a suggested answer, to hold Enter back, and to end a paste), so its version is fixed. Starting any command takes less
 than a millisecond longer.
+
+## D-26: Config shows one account or project at a time
+
+29 Dec 2026, active. The page's fourth screen was called Settings and had only the suggestions. It is Config now: a list of accounts, projects and the laptop,
+and all of the chosen one beside it. A line for each says too little about a project, and projects drawn under their account take several screens with
+three accounts, while a project that may use two accounts has no one place. The price is that nothing is seen of the others, so the list says which of them
+has a suggestion or needs somebody.
+
+It stays read-only. A form would have to write into files that people comment and keep in their dotfiles, and `e` opens them. The page reads the files
+itself, as it does for `waiting_costs`, so nothing changed between it and the daemon. The record has a project's key but not where it is, so the folder of
+its last run is kept too: a repo's own `heatpipe.toml` can't be found otherwise. No value of a token or a variable gets as far as the page.

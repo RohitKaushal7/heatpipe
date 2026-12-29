@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { openPage } from "../src/status/page.ts";
 import type { Source } from "../src/status/source.ts";
-import { FLEETS, pastOf, statusOf } from "./fleet.ts";
+import { FLEETS, listed, pastOf, setupOf, statusOf } from "./fleet.ts";
 
 // The page with something else drawn on it, for what a test can't have happen in the real one.
 
@@ -26,7 +26,11 @@ const acts: Source = {
   output: async (id) => [`output of ${id}`],
   degrees: () => 47,
   waitingCosts: async () => 0.2,
-  config: () => "/there/config.toml",
+  setup: async () =>
+    setupOf(Date.now(), {
+      file: "/there/config.toml",
+      projects: [listed("shop", { file: "/there/projects/shop.toml" })],
+    }),
   async open(file) {
     done(`open ${file}`);
     return "config.toml is opened.";

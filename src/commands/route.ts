@@ -135,6 +135,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     const command = asTyped(argv);
     const what = { project: p.key, command, rule: match.rule, key: match.key, because, reason };
     quietly(() => db.ranHere({ ...what, at, endedAt: Date.now(), code }));
+    quietly(() => db.ranIn(p.key, p));
     return code;
   };
   if (verdict.where === "here") return here(verdict.because, verdict.why);

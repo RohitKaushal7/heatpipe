@@ -390,3 +390,17 @@ test("a record from before keeps its runs", async () => {
   old.close();
   expect(openDb(dir).lastRuns(3)).toMatchObject([{ id: "a", rule: null, code: 0 }]);
 });
+
+test("where a project was last run is kept, and written only when it is another folder", async () => {
+  const db = openDb(await tempDir());
+  expect(db.projectPlaces()).toEqual(new Map());
+  db.ranIn("shop-0123abcd", { root: "/a/shop", origin: "github.com/acme/shop" });
+  db.ranIn("notes-4567cdef", { root: "/a/notes", origin: null });
+  db.ranIn("shop-0123abcd", { root: "/b/shop", origin: "github.com/acme/shop" });
+  expect(db.projectPlaces()).toEqual(
+    new Map([
+      ["notes-4567cdef", { root: "/a/notes", origin: null }],
+      ["shop-0123abcd", { root: "/b/shop", origin: "github.com/acme/shop" }],
+    ]),
+  );
+});

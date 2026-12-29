@@ -14,7 +14,7 @@ const NOW = new Date("2027-01-12T16:20:00").getTime();
 const WIDE = [123, 38] as const;
 const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
 const PAST = pastOf([], NOW);
-/** What Settings makes of it. */
+/** What Config makes of it. */
 const ADVICE: Learned<number> = { now: 10, options: [], days: 27, advice: { is: "better", value: 20, sure: "sure" } };
 type Options = { size?: readonly [number, number]; view?: Partial<View>; past?: Past };
 function draw(o: Options = {}): { s: TestSheet; spots: Spot[]; v: View } {
@@ -174,7 +174,7 @@ test("the sentences say what to take from it, and go first when there is no room
   const { s } = draw();
   expect(s.toString()).toMatch(/● pnpm test packages\/core got \d+% slower {2}typically \d+ s now, \d+ s before/);
   expect(s.toString()).toMatch(
-    /● \d+% of the bill is idle time {2}20 min instead of 10 would suit you better, see Settings/,
+    /● \d+% of the bill is idle time {2}20 min instead of 10 would suit you better, see Config/,
   );
   for (const size of SIZES) expect(draw({ size }).s.toString()).toContain("Commands");
 });

@@ -52,13 +52,37 @@ commands took.
 - Commands that ran on the laptop aren't part of these numbers, and `heatpipe shell` isn't listed as a command.
 
 The sentences at the bottom are calculated from the record, and only appear once there are at least 20 runs. What they say about idle time matches
-what Settings says.
+what Config says.
 
-## Settings
+## Config
 
-This screen suggests which idle time and which machine size would suit the way you work. It only makes suggestions: it shows you the line for
-`config.toml`, and nothing changes until you add it yourself. Click the path at the bottom or press `e` to open the file. Everything is calculated on
-your laptop, from heatpipe's own record.
+This screen shows how heatpipe is set up: a list of your accounts, your projects and this laptop on the left, and everything about the selected one on
+the right. The page only shows things. To change something, press `e`, which opens the file it is written in: the project's own file, or `config.toml`
+for an account or the laptop. The page reads the files again every ten seconds.
+
+In the list, "suggestion" next to an account means that another idle time or machine size would suit you better, and "needs you" means that something is
+wrong. In a narrow window these are a green and a red dot.
+
+- **An account** shows this month's cost and where it is heading, the idle time and machine size with the suggestions described below, how your longest
+  run compares to the longest one that is allowed, who may use the account, this month's machines, the saved image and which projects are prepared in it,
+  the watcher, and where the token is kept. Your own machine shows whether it is connected and what commands may use of it.
+- **A project** shows its repository or folder, the accounts it may go to in the order they are tried, and its runs in the last 30 days. Then each
+  command that is routed, with how often it ran on a machine and on the laptop, and the typical time of those that succeeded. Then what it is prepared
+  with, its tools, which files aren't sent, and which variables are.
+- **This laptop** shows whether routing is on, why heavy commands stayed on the laptop, what a minute of waiting counts as, whether output is kept, when
+  the check last ran, and where the configuration and the record are. A reason is only listed if it came up at least five times in one project and you can
+  change it: with a line in the project's configuration, by using a shell that has read heatpipe's hook, or by changing the version of ffmpeg.
+
+The page never shows the value of a token or a variable, only where the token is and what the variables are called.
+
+A project with a `heatpipe.toml` in its own repository appears once it has run with a version of heatpipe that notes the folder (from 29 December 2026).
+Projects that ran without a configuration are listed by name under "Also ran". If the window is too low for everything, the page leaves out the least
+important lines and says how many.
+
+### Suggestions
+
+For each cloud account the page suggests which idle time and which machine size would suit the way you work. It shows you the line for `config.toml`, and
+nothing changes until you add it yourself. Everything is calculated on your laptop, from heatpipe's own record.
 
 **How it works.** heatpipe replays your last 30 days with each of the other possible values, and works out what the machines would have cost and how
 long you would have waited for them. A value is only suggested if cost and waiting together would have been lower. A minute of waiting counts as 20
@@ -85,22 +109,18 @@ month, it says "fits you". With fewer than 7 days of data it says "learning".
 
 After you switch to a smaller machine, only the minutes on that machine and on larger ones count.
 
-Below the suggestions are three things that don't need a replay: what this month will cost at the current pace, how your longest run compares to the
-longest one that is allowed, and why heavy commands stayed on the laptop. A reason is only listed if it came up at least five times in one project and
-you can change it: with a line in the project's configuration, by using a shell that has read heatpipe's hook, or by changing the version of ffmpeg.
-
 ## Keys
 
 |                     |                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |
 | `1` to `4`, `tab`   | switch between the screens                                                                               |
-| `↑` `↓`, or a click | select a run, a machine or a command                                                                     |
+| `↑` `↓`, or a click | select a run, a machine, a command, or an account or project                                             |
 | `↵`                 | show the output of the selected run, live if it's still running                                          |
 | `x`                 | stop it, like Ctrl-C in the terminal it was started from. It ends in its own way, with its own exit code |
 | `d`                 | on Machines: delete the machine, like `heatpipe down`                                                    |
 | `s`                 | open a shell in the folder of a run that failed with `--keep`                                            |
 | `←` `→`, `r`        | on History: select a day, and switch between 7 and 30 days                                               |
-| `e`                 | on Settings: open `config.toml`, like clicking its path                                                  |
+| `e`                 | on Config: open the file that the selected account or project is written in                              |
 | `esc`, `q`          | clear the selection, quit                                                                                |
 
 `x` and `d` ask for confirmation, and only `y` confirms. The page only lists the keys that do something at that moment.
@@ -126,6 +146,7 @@ Everything is stored on your laptop, in heatpipe's state folder, which only you 
 
 - **Runs, machines and minutes** are kept forever. A run is one line, and so is each minute of a machine. A machine that is up for ten hours a day
   adds about 13 MB a year. The first 2,000 characters of each command are stored, including anything secret that was typed in them.
+- **The folder each project was last run in**, so that the page can find a `heatpipe.toml` there.
 - **The output of a run** is kept for a week: the last 200 lines, up to 256 KB. It can contain secrets, for example if a test prints them. To store no
   output and delete what is there, set `keep_output = false` at the top of `config.toml`. The output of `heatpipe shell` is never stored.
 
@@ -138,6 +159,6 @@ Measured with `bun bench/status.ts` on a laptop with an Intel Core Ultra 7, in a
 | Now, three busy machines | 75 ms               | 4.2%              | 76 MB  |
 | Now, nothing running     | 43 ms               | 1.5%              | 64 MB  |
 | Machines, History        | 30 to 45 ms         | 1.5%              | 75 MB  |
-| Settings                 | 30 ms               | 0.7%              | 71 MB  |
+| Config                   | 30 ms               | 0.7%              | 71 MB  |
 
 Other heatpipe commands don't load any of this.

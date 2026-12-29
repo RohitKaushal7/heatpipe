@@ -1,0 +1,460 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`account at 80 by 24 1`] = `
+"
+
+
+    Accounts       › work   DigitalOcean, blr1
+  › work ●
+                     This month     $20.81 of $50   about $38 by its end
+    Projects
+    engine           Idle time      10 min  →  20 min   sure
+    shop                            $7 a month more for machines,
+                                    53 min less waiting
+    This laptop                     idle_minutes = 20 under [accounts.work]
+
+    Also ran         Machine size   c-16  →  c-8   sure
+    ledger, reel                    $13 a month less for machines,
+                                    up to 52 min more waiting
+                                    c-16: 16 CPUs, 32 GB, $0.50/h
+                                    size = "c-8" under [accounts.work]
+                                    The next start is from plain Ubuntu (3
+                                    minutes)
+
+                                    8 more lines in a taller window
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`project at 80 by 24 1`] = `
+"
+
+
+    Accounts       › shop   ~/.config/heatpipe/projects/shop.toml
+    work ●
+                     Repo           github.com/acme/shop
+    Projects         Runs on        work
+    engine           In 30 days     800 runs, 104 failed
+  › shop
+                     Routed                        on a machine       laptop
+    This laptop                     pnpm test         11   58 s     3    9 s
+                                    tsc                7  3 min
+    Also ran                        node --test        2      –
+    ledger, reel     Stays local    under 5 s, or 20 s with no machine up
+
+                     Prepared       in the saved image, 2 days old
+
+                     Tools          node 22.23.2
+                     Not sent       .codex/, /dump.json
+
+                                    10 more lines in a taller window
+
+    ↑↓ choose   e open shop.toml   tab next screen   q quit
+"
+`;
+
+exports[`laptop at 80 by 24 1`] = `
+"
+
+
+    Accounts       › This laptop
+    work ●
+                     Routing        on
+    Projects         Ran locally    nothing that a setting could change
+    engine
+    shop             Waiting        20 cents a minute   for the suggestions
+                     Output         last 200 lines, for a week
+  › This laptop      Check          every 15 minutes   last at 16:15
+
+    Also ran         Config file    ~/.config/heatpipe/config.toml
+    ledger, reel     Record         ~/.local/state/heatpipe
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`account at 97 by 29 1`] = `
+"
+
+
+    Accounts                › work   DigitalOcean, blr1
+  › work      suggestion
+                              This month     $20.81 of $50   about $38 by its end
+    Projects
+    engine    work            Idle time      10 min  →  20 min   sure
+    shop      work                           $7 a month more for machines,
+                                             53 min less waiting
+    This laptop                              idle_minutes = 20 under [accounts.work]
+
+    Also ran                  Machine size   c-16  →  c-8   sure
+    ledger, reel                             $13 a month less for machines,
+                                             up to 52 min more waiting
+                                             c-16: 16 CPUs, 32 GB, $0.50/h
+                                             size = "c-8" under [accounts.work]
+                                             The next start is from plain Ubuntu (3 minutes)
+
+                              Longest run    6 h   the longest took 3 min 10 s
+
+                              Owners         acme
+                              Projects       engine, shop
+
+
+                                             5 more lines in a taller window
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`project at 97 by 29 1`] = `
+"
+
+
+    Accounts                › shop   ~/.config/heatpipe/projects/shop.toml
+    work      suggestion
+                              Repo           github.com/acme/shop
+    Projects                  Runs on        work
+    engine    work            In 30 days     800 runs, 104 failed
+  › shop      work
+                              Routed                                on a machine       laptop
+    This laptop                              pnpm test                 11   58 s     3    9 s
+                                             tsc                        7  3 min
+    Also ran                                 node --test                2      –
+    ledger, reel                             pnpm lint                   not yet
+                                             ffmpeg                      not yet
+                              Stays local    under 5 s, or 20 s with no machine up
+
+                              Prepared       in the saved image, 2 days old
+                              Installed with pnpm install --frozen-lockfile
+                              Warmed with    pnpm test packages/core && pnpm exec tsc --noEm…
+
+                              Tools          node 22.23.2
+                              Not sent       .codex/, /dump.json
+                              Variables      CI, REGION
+
+                                             5 more lines in a taller window
+
+    ↑↓ choose   e open shop.toml   tab next screen   q quit
+"
+`;
+
+exports[`laptop at 97 by 29 1`] = `
+"
+
+
+    Accounts                › This laptop
+    work      suggestion
+                              Routing        on
+    Projects                  Ran locally    nothing that a setting could change
+    engine    work
+    shop      work            Waiting        20 cents a minute   for the suggestions
+                              Output         last 200 lines, for a week
+  › This laptop               Check          every 15 minutes   last at 16:15
+
+    Also ran                  Config file    ~/.config/heatpipe/config.toml
+    ledger, reel              Record         ~/.local/state/heatpipe
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`account at 123 by 38 1`] = `
+"
+
+
+    Accounts                › work   DigitalOcean, blr1
+  › work      suggestion
+                              This month     $20.81 of $50   about $38 by its end
+    Projects
+    engine    work            Idle time      10 min  →  20 min   sure
+    shop      work                           $7 a month more for machines, 53 min less waiting
+                                                2 min  █████████████████████████████████████████████████████████  $57
+    This laptop                                 5 min  █████████████████████████████████████████████████████  $53
+                                             › 10 min  ███████████████████████████████████████████████  $47
+    Also ran                                   15 min  █████████████████████████████████████████████  $45
+    ledger, reel                               20 min  ███████████████████████████████████████████  $44
+                                                       █ machines  █ waiting, in a month
+                                             idle_minutes = 20 under [accounts.work] in config.toml
+
+                              Machine size   c-16  →  c-8   sure
+                                             $13 a month less for machines, up to 52 min more waiting
+                                             c-16: 16 CPUs, 32 GB, $0.50/h
+                                                  c-8  ████████████████████████  $24
+                                               › c-16  ███████████████████████████  $27
+                                             size = "c-8" under [accounts.work] in config.toml
+                                             The next start is from plain Ubuntu (3 minutes)
+
+                              Longest run    6 h   the longest took 3 min 10 s
+
+                              Owners         acme
+                              Folders        ~/films
+                              Projects       engine, shop
+
+                              Machines       63 this month   up for 22 h 25 min
+                              Saved image    10.3 GB, 2 days old   holds shop
+                              Watcher        none   heatpipe watcher on adds one
+                              Token          in the keychain
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`project at 123 by 38 1`] = `
+"
+
+
+    Accounts                › shop   ~/.config/heatpipe/projects/shop.toml
+    work      suggestion
+                              Repo           github.com/acme/shop
+    Projects                  Runs on        work
+    engine    work            In 30 days     800 runs, 104 failed
+  › shop      work
+                              Routed                                          on a machine       laptop
+    This laptop                              pnpm test                           11   58 s     3    9 s
+                                             tsc                                  7  3 min
+    Also ran                                 node --test                          2      –
+    ledger, reel                             pnpm lint                             not yet
+                                             ffmpeg                                not yet
+                              Stays local    under 5 s, or 20 s with no machine up
+
+                              Prepared       in the saved image, 2 days old
+                              Installed with pnpm install --frozen-lockfile
+                              Warmed with    pnpm test packages/core && pnpm exec tsc --noEmit
+                              Packages       node_modules, */*/node_modules
+                              Kept folders   ~/pnpm-store, ~/.cache/shop, /tmp/shop-media, /tmp/shop-compiled, 1 more
+                              Rebuilt after  pnpm-lock.yaml, package.json, patches/*
+
+                              Tools          node 22.23.2
+                              From Ubuntu    ffmpeg, jq, fonts-liberation
+                              Script         shop.sh
+                              Not sent       .codex/, /dump.json
+                              Variables      CI, REGION
+
+
+
+
+
+
+
+    ↑↓ choose   e open shop.toml   tab next screen   q quit
+"
+`;
+
+exports[`laptop at 123 by 38 1`] = `
+"
+
+
+    Accounts                › This laptop
+    work      suggestion
+                              Routing        on
+    Projects                  Ran locally    nothing that a setting could change
+    engine    work
+    shop      work            Waiting        20 cents a minute   for the suggestions
+                              Output         last 200 lines, for a week
+  › This laptop               Check          every 15 minutes   last at 16:15
+
+    Also ran                  Config file    ~/.config/heatpipe/config.toml
+    ledger, reel              Record         ~/.local/state/heatpipe
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`account at 180 by 50 1`] = `
+"
+
+
+    Accounts                › work   DigitalOcean, blr1
+  › work      suggestion
+                              This month     $20.81 of $50   about $38 by its end
+    Projects
+    engine    work            Idle time      10 min  →  20 min   sure
+    shop      work                           $7 a month more for machines, 53 min less waiting
+                                                2 min  ████████████████████████████████████████████████████████████  $57
+    This laptop                                 5 min  ████████████████████████████████████████████████████████  $53
+                                             › 10 min  █████████████████████████████████████████████████  $47
+    Also ran                                   15 min  ███████████████████████████████████████████████  $45
+    ledger, reel                               20 min  ██████████████████████████████████████████████  $44
+                                               30 min  ████████████████████████████████████████████████  $46
+                                               60 min  ████████████████████████████████████████████████████████████  $57
+                                                       █ machines  █ waiting, in a month
+                                             idle_minutes = 20 under [accounts.work] in config.toml
+
+                              Machine size   c-16  →  c-8   sure
+                                             $13 a month less for machines, up to 52 min more waiting
+                                             c-16: 16 CPUs, 32 GB, $0.50/h
+                                                  c-4  not enough memory in 81 minutes
+                                                  c-8  █████████████████████████  $24
+                                               › c-16  ████████████████████████████  $27
+                                             size = "c-8" under [accounts.work] in config.toml
+                                             The next start is from plain Ubuntu (3 minutes)
+
+                              Longest run    6 h   the longest took 3 min 10 s
+
+                              Owners         acme
+                              Folders        ~/films
+                              Projects       engine, shop
+
+                              Machines       63 this month   up for 22 h 25 min
+                              Saved image    10.3 GB, 2 days old   holds shop
+                              Watcher        none   heatpipe watcher on adds one
+                              Token          in the keychain
+
+
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;
+
+exports[`project at 180 by 50 1`] = `
+"
+
+
+    Accounts                › shop   ~/.config/heatpipe/projects/shop.toml
+    work      suggestion
+                              Repo           github.com/acme/shop
+    Projects                  Runs on        work
+    engine    work            In 30 days     800 runs, 104 failed
+  › shop      work
+                              Routed                                          on a machine       laptop
+    This laptop                              pnpm test                           11   58 s     3    9 s
+                                             tsc                                  7  3 min
+    Also ran                                 node --test                          2      –
+    ledger, reel                             pnpm lint                             not yet
+                                             ffmpeg                                not yet
+                              Stays local    under 5 s, or 20 s with no machine up
+
+                              Prepared       in the saved image, 2 days old
+                              Installed with pnpm install --frozen-lockfile
+                              Warmed with    pnpm test packages/core && pnpm exec tsc --noEmit
+                              Packages       node_modules, */*/node_modules
+                              Kept folders   ~/pnpm-store, ~/.cache/shop, /tmp/shop-media, /tmp/shop-compiled, ~/.cache/shop-types
+                              Rebuilt after  pnpm-lock.yaml, package.json, patches/*
+
+                              Tools          node 22.23.2
+                              From Ubuntu    ffmpeg, jq, fonts-liberation
+                              Script         shop.sh
+                              Not sent       .codex/, /dump.json
+                              Variables      CI, REGION
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open shop.toml   tab next screen   q quit
+"
+`;
+
+exports[`laptop at 180 by 50 1`] = `
+"
+
+
+    Accounts                › This laptop
+    work      suggestion
+                              Routing        on
+    Projects                  Ran locally    nothing that a setting could change
+    engine    work
+    shop      work            Waiting        20 cents a minute   for the suggestions
+                              Output         last 200 lines, for a week
+  › This laptop               Check          every 15 minutes   last at 16:15
+
+    Also ran                  Config file    ~/.config/heatpipe/config.toml
+    ledger, reel              Record         ~/.local/state/heatpipe
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ↑↓ choose   e open config.toml   tab next screen   q quit
+"
+`;

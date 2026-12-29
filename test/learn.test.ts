@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Past, PastMachine, RunRow } from "../src/laptop/db.ts";
-import { allBusy, factsOf, learnIdle, learnSize, pausesOf, winsOf } from "../src/status/learn.ts";
+import { allBusy, factsOf, learnIdle, learnSize, pausesOf, stayedFor, winsOf } from "../src/status/learn.ts";
 import { DAY, HOUR, MINUTE, pastOf, SECOND } from "./fleet.ts";
 
 /** A Friday. */
@@ -253,7 +253,7 @@ test("the facts: this month at this pace, the longest run, and what a setting co
   expect(got.month.byEnd).toBeCloseTo(12 + 1.2 * (16 + (7 + 40 / 60) / 24), 2);
   expect([got.month.limit, got.month.reachedAt]).toEqual([50, null]);
   expect(got.longest).toEqual({ ms: 42 * MINUTE, limit: 6 * HOUR });
-  expect(got.kept).toEqual([
+  expect(stayedFor(p, NOW)).toEqual([
     {
       reason: "DATABASE_URL is set, but isn't listed under env in the project's configuration",
       project: "shop",
@@ -265,7 +265,7 @@ test("the facts: this month at this pace, the longest run, and what a setting co
   const spent = factsOf(past({}), { account: "work", now: NOW, spent: 51, limit: 50, maxRunHours: 6 });
   expect(spent.month).toEqual({ byEnd: 51, limit: 50, reachedAt: NOW });
   const none = factsOf(past({}), { account: "work", now: NOW, spent: 0, limit: 50, maxRunHours: 6 });
-  expect(none).toEqual({ month: { byEnd: 0, limit: 50, reachedAt: null }, longest: null, kept: [] });
+  expect(none).toEqual({ month: { byEnd: 0, limit: 50, reachedAt: null }, longest: null });
 });
 
 test("how often all cores were busy", () => {

@@ -8,10 +8,11 @@ import { openDb, type Past, type RunRow } from "../laptop/db.ts";
 import type { Down } from "../laptop/keeper.ts";
 import type { Status } from "../laptop/messages.ts";
 import { readOutput } from "../laptop/output.ts";
-import { configDir, stateRoot } from "../laptop/places.ts";
+import { configDir, shareDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
 import { degrees } from "./laptop.ts";
 import { gist } from "./past.ts";
+import { readSetup, type Setup } from "./setup.ts";
 import { clean, cut } from "./sheet.ts";
 
 /** Where the page has everything from. */
@@ -25,8 +26,8 @@ export type Source = {
   degrees(): number | null;
   /** What a minute of waiting counts as, in dollars. It fails if config.toml says something odd. */
   waitingCosts(): Promise<number>;
-  /** Where config.toml is, or null if there is none yet. */
-  config(): string | null;
+  /** What is written down, and what the record has about it. */
+  setup(): Promise<Setup>;
   /** Opens a file in a window of its own, and says what came of it. */
   open(file: string): Promise<string>;
   /** Has a run stopped, and says what is being done about it. */
@@ -92,11 +93,8 @@ export function fromDaemon(): Source {
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),
     degrees,
     waitingCosts: () => readWaitingCosts(configDir()),
-    config() {
-      const file = path.join(configDir(), "config.toml");
-      return existsSync(file) ? file : null;
-    },
-    open: openFile,
+    setup: () => readSetup({ db, configDir: configDir(), stateRoot: stateRoot(), share: shareDir() }),
+    open: async (file) => (existsSync(file) ? openFile(file) : `${tilde(file)} no longer exists.`),
     stop: stopCommand,
     down: (name, force) => deleteMachine({ name, force }),
     leave() {

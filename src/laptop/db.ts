@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Holds, Load } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import type { Box } from "./box.ts";
-import type { CloudAccount } from "./config.ts";
+import type { CloudAccount, Place } from "./config.ts";
 import type { Guess } from "./decide.ts";
 import type { MachineEntry } from "./rules.ts";
 
@@ -138,6 +138,7 @@ export function openDb(stateRoot: string) {
   db.run("create table if not exists broken (project text primary key, base text not null, error text not null)");
   addColumn("broken", "at", "integer not null default 0");
 
+  db.run("create table if not exists places (project text primary key, root text not null, origin text)");
   db.run("create table if not exists boxes (account text primary key, box text not null)");
 
   type Row = { entry: string };
@@ -411,6 +412,21 @@ export function openDb(stateRoot: string) {
     /** True the first time for this text, whichever process asks. */
     sayOnce: (what: string): boolean =>
       db.query("insert or ignore into said (what) values ($what)").run({ what }).changes > 0,
+    /** The folder a project was last run in: its own heatpipe.toml is there, if it has one. */
+    ranIn(project: string, { root, origin }: Place): void {
+      const is = "select 1 from places where project = $project and root = $root and origin is $origin";
+      if (db.query(is).get({ project, root, origin })) return; // (as nearly always, and a write takes a moment)
+      db.query("insert or replace into places (project, root, origin) values ($project, $root, $origin)").run({
+        ...{ project, root, origin },
+      });
+    },
+    projectPlaces: (): Map<string, Place> =>
+      new Map(
+        db
+          .query<Place & { project: string }, []>("select project, root, origin from places order by project")
+          .all()
+          .map(({ project, root, origin }) => [project, { root, origin }]),
+      ),
     /** Bases that couldn't be built, and when. When main or the configuration changes it is another base. */
     broken: (): BrokenRow[] =>
       db

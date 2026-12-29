@@ -1,8 +1,18 @@
+import { type Account, isCloud, type Listed } from "../laptop/config.ts";
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
 import { GOING, type Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
-import { allBusy, type Facts, factsOf, type Learned, type LearnedSize, learnIdle, learnSize } from "./learn.ts";
-import { needsOf } from "./needs.ts";
+import {
+  allBusy,
+  type Facts,
+  factsOf,
+  type Learned,
+  type LearnedSize,
+  learnIdle,
+  learnSize,
+  stayedFor,
+} from "./learn.ts";
+import { needsOf, watcherTrouble } from "./needs.ts";
 import {
   busyHours,
   type Command,
@@ -10,6 +20,7 @@ import {
   dayStarts,
   days,
   heaviest,
+  isShell,
   keyOf,
   type Life,
   lives,
@@ -23,6 +34,7 @@ import {
   typicalStart,
   work,
 } from "./past.ts";
+import type { Setup } from "./setup.ts";
 import type { View } from "./view.ts";
 
 // What each screen shows, put together from what the daemon says and what the record has. No drawing in here.
@@ -322,16 +334,8 @@ export function historyView(
   };
 }
 
-export type SettingsView = {
-  /** The daemon has said what is set. */
-  isHeard: boolean;
-  /** Of those that can be asked, the one that is used most. Null: there is none. */
-  account: string | null;
-  /** Why another one can't be asked. */
-  trouble: string | null;
-  isOneOfSeveral: boolean;
-  /** Of a minute, in dollars. */
-  waitingCosts: number;
+/** What the record says of an account's settings. */
+export type Suits = {
   idleMinutes: number;
   size: string | null;
   maxRunHours: number | null;
@@ -339,30 +343,174 @@ export type SettingsView = {
   sizes: LearnedSize | null;
   /** In how many of the minutes in which something ran all cores were busy, from 0 to 1. */
   allBusy: number | null;
-  facts: Facts | null;
+  facts: Facts;
 };
-export function settingsView(s: Status | null, p: Past, waitingCosts: number, now: number): SettingsView {
-  const all = (s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : [a]));
+/** Of each cloud account, by its name. `most`: the one that is used most. */
+export type Suiting = { of: Map<string, Suits>; most: string | null };
+type Heard = Exclude<Status["accounts"][number], { error: string }>;
+const heardOf = (s: Status | null): Heard[] => (s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : [a]));
+
+export function suitsOf(s: Status | null, p: Past, waitingCosts: number, now: number): Suiting {
   const accountOf = new Map(p.machines.map((m) => [m.name, m.account]));
   const runs = Map.groupBy(p.runs, (r) => accountOf.get(r.machine) ?? "");
-  const its = (name: string) => runs.get(name)?.length ?? 0;
-  const a = all.toSorted((x, y) => its(y.account) - its(x.account))[0];
-  const broken = (s?.accounts ?? []).flatMap((x) => ("error" in x ? [`${x.account}: ${x.error}`] : []))[0];
-  const { idleMinutes = 10, maxRunHours = null, sizes = [] } = a ?? {};
-  const view = {
-    ...{ isHeard: s !== null, account: a?.account ?? null, trouble: broken ?? null },
-    ...{ isOneOfSeveral: (s?.accounts.length ?? 0) > 1, waitingCosts, idleMinutes, maxRunHours },
-  };
-  if (!a) return { ...view, size: null, idle: null, sizes: null, allBusy: null, facts: null };
-  const newest = p.machines.findLast((m) => m.account === a.account);
-  const size = a.size ?? newest?.size ?? null;
-  const of = { account: a.account, now, waitingCosts };
-  const price = sizes.find((x) => x.slug === size)?.price ?? newest?.price ?? 0;
-  const learnedSize = size === null ? null : learnSize(p, { ...of, size, sizes });
+  const its = (a: Heard) => runs.get(a.account)?.length ?? 0;
+  const all = heardOf(s);
+  const of = all.map((a): [string, Suits] => {
+    const { idleMinutes = 10, maxRunHours = null, sizes = [] } = a;
+    const newest = p.machines.findLast((m) => m.account === a.account);
+    const size = a.size ?? newest?.size ?? null;
+    const about = { account: a.account, now, waitingCosts };
+    const price = sizes.find((x) => x.slug === size)?.price ?? newest?.price ?? 0;
+    const learned = size === null ? null : learnSize(p, { ...about, size, sizes });
+    return [
+      a.account,
+      {
+        ...{ idleMinutes, size, maxRunHours, sizes: learned },
+        idle: learnIdle(p, { ...about, idleMinutes, price, maxRunHours: maxRunHours ?? undefined }),
+        allBusy: learned && allBusy(p, { ...about, cpus: learned.cpus }),
+        facts: factsOf(p, { ...about, spent: a.spent, limit: a.limit, maxRunHours: maxRunHours ?? 0 }),
+      },
+    ];
+  });
+  return { of: new Map(of), most: all.toSorted((x, y) => its(y) - its(x))[0]?.account ?? null };
+}
+
+/** How often a rule's commands ran in one place, and how long one takes that goes well. */
+export type Side = { runs: number; typical: number | null };
+export type ProjectUse = { runs: number; failed: number; rules: Map<string, { away: Side; here: Side }> };
+/** What came of what is set, as the record has it. */
+export type Used = {
+  /** By the projects' keys, over 30 days. The ones that ran most come first. */
+  projects: Map<string, ProjectUse>;
+  /** By the accounts' names: this month's machines, and for how long they were up together, in ms. */
+  accounts: Map<string, { machines: number; up: number }>;
+  stayed: ReturnType<typeof stayedFor>;
+};
+export function usedOf(p: Past, now: number): Used {
+  const since = dayStarts(now, 30)[0]!;
+  const runs = p.runs.filter((r) => r.at >= since && !isShell(r));
+  const side = (list: RunRow[]): Side => ({
+    runs: list.length,
+    typical: median(list.filter((r) => r.code === 0 && r.endedAt !== null).map((r) => r.endedAt! - r.at)),
+  });
+  const projects = [...Map.groupBy(runs, (r) => r.project)].map(([key, list]): [string, ProjectUse] => {
+    const away = onMachines(list);
+    const rules = Map.groupBy(
+      list.filter((r) => r.rule !== null),
+      (r) => r.rule!,
+    );
+    return [
+      key,
+      {
+        ...{ runs: away.length, failed: away.filter((r) => r.code !== null && r.code !== 0).length },
+        rules: new Map(
+          [...rules].map(([rule, its]) => {
+            const [there, here] = [onMachines(its), its.filter((r) => r.machine === HERE)];
+            return [rule, { away: side(there), here: side(here) }];
+          }),
+        ),
+      },
+    ];
+  });
+  const month = monthStart(now);
+  const machines = p.machines.filter((m) => (m.goneAt ?? now) > month);
   return {
-    ...{ ...view, size, sizes: learnedSize },
-    idle: learnIdle(p, { ...of, idleMinutes, price, maxRunHours: maxRunHours ?? undefined }),
-    allBusy: learnedSize && allBusy(p, { ...of, cpus: learnedSize.cpus }),
-    facts: factsOf(p, { ...of, spent: a.spent, limit: a.limit, maxRunHours: maxRunHours ?? 0 }),
+    projects: new Map(projects.toSorted(([, a], [, b]) => b.runs - a.runs)),
+    accounts: new Map(
+      [...Map.groupBy(machines, (m) => m.account)].map(([name, list]) => {
+        const up = list.reduce((sum, m) => sum + (m.goneAt ?? now) - Math.max(month, m.madeAt), 0);
+        return [name, { machines: list.length, up }];
+      }),
+    ),
+    stayed: stayedFor(p, now),
   };
+}
+
+export type AccountView = {
+  id: string;
+  name: string;
+  /** As config.toml has it. Null: it isn't in there any more, or that can't be read. */
+  written: Account | null;
+  /** What the daemon says of a cloud account. Null: nothing yet, or that it can't be asked, and then `trouble` says why. */
+  heard: Heard | null;
+  trouble: string[];
+  suits: Suits | null;
+  hasSuggestion: boolean;
+  /** One's own machine, if there is a connection or was one. */
+  own: Status["hands"][number] | null;
+  /** The projects that may use it, and what they go to when it is away. */
+  projects: string[];
+  next: string[];
+  /** What was allowed one at a time. */
+  allowed: string[];
+  /** Whose bases are there: in the saved image, or on one's own machine. */
+  holds: string[];
+  month: { machines: number; up: number };
+  /** The file its token is in, if it isn't in the keychain. */
+  tokenFile: string | null;
+};
+export type ProjectView = Listed & {
+  id: string;
+  use: ProjectUse | null;
+  /** Where its base is: in the saved image, or on this machine. */
+  preparedIn: { image: number } | { machine: string } | null;
+  /** Why its base couldn't be built. */
+  broken: string | null;
+  needsYou: boolean;
+};
+export type ConfigView = {
+  accounts: AccountView[];
+  projects: ProjectView[];
+  /** Projects that ran without a configuration of their own, as far as is known. */
+  others: string[];
+  setup: Setup;
+  stayed: Used["stayed"];
+  /** The one that is shown when nothing is chosen. */
+  first: string;
+};
+export const LAPTOP = "laptop";
+export function configView(s: Status | null, setup: Setup, suiting: Suiting, used: Used): ConfigView {
+  const written = setup.accounts ?? [];
+  // Those that aren't in config.toml any more are still looked after while something of theirs is there. (What the daemon says of
+  // config.toml itself is said of the laptop.)
+  const left = (s?.accounts ?? []).map((a) => a.account).filter((n) => !written.some((a) => a.name === n));
+  const names = [...written.map((a) => a.name), ...left.filter((n) => n !== "config.toml")];
+  const isBetter = (l: Learned<unknown> | null | undefined) => l?.advice.is === "better";
+  const accounts = names.map((name): AccountView => {
+    const its = written.find((a) => a.name === name) ?? null;
+    const said = s?.accounts.find((a) => a.account === name);
+    const heard = said && !("error" in said) ? said : null;
+    const own = its && !isCloud(its) ? s?.hands.find((h) => h.name === `host:${name}:${its.host}`) : null;
+    const suits = suiting.of.get(name) ?? null;
+    const projects = setup.projects.filter((p) => p.accounts.includes(name));
+    const holds = own ? Object.keys(own.use?.holds.bases ?? {}) : (setup.images[name] ?? []);
+    const watcher = heard && watcherTrouble(heard);
+    return {
+      ...{ id: `account:${name}`, name, written: its, heard, suits, own: own ?? null },
+      trouble: said && "error" in said ? [said.error] : [...(heard?.needsYou ?? []), ...(watcher ? [watcher] : [])],
+      hasSuggestion: isBetter(suits?.idle) || isBetter(suits?.sizes),
+      projects: projects.map((p) => p.name),
+      next: [...new Set(projects.flatMap((p) => p.accounts.slice(p.accounts.indexOf(name) + 1, p.accounts.indexOf(name) + 2)))], // biome-ignore format: a line
+      allowed: setup.allowed.filter((a) => a.account === name).map((a) => ("repo" in a ? a.repo : a.folder)),
+      holds: holds.map(projectName),
+      month: used.accounts.get(name) ?? { machines: 0, up: 0 },
+      tokenFile: setup.tokens[name] ?? null,
+    };
+  });
+  const projects = setup.projects.map((p): ProjectView => {
+    const broken = s?.broken.find((b) => b.project === p.key)?.error ?? null;
+    const machine = accounts.find((a) => a.own && p.accounts.includes(a.name) && a.own.use?.holds.bases[p.key ?? ""]);
+    const cloud = accounts.find((a) => p.accounts.includes(a.name) && setup.images[a.name]?.includes(p.key ?? ""));
+    const image = cloud?.heard?.image?.madeAt;
+    return {
+      ...p,
+      ...{ id: `project:${p.file}`, use: used.projects.get(p.key ?? "") ?? null, broken },
+      preparedIn: image !== undefined ? { image } : machine ? { machine: machine.name } : null,
+      needsYou: p.mistake !== null || broken !== null || (setup.accounts !== null && p.accounts.length === 0),
+    };
+  });
+  const known = new Set(setup.projects.map((p) => p.key));
+  const others = [...used.projects.keys()].filter((key) => !known.has(key)).map(projectName);
+  const most = accounts.find((a) => a.name === suiting.most) ?? accounts[0];
+  return { accounts, projects, others: [...new Set(others)], setup, stayed: used.stayed, first: most?.id ?? LAPTOP };
 }

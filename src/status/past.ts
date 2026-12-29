@@ -445,12 +445,12 @@ function slower(groups: Group[]): Sentence | null {
   };
 }
 
-/** Whether another idle time would suit better is worked out in one place, for Settings, and only said here. */
+/** Whether another idle time would suit better is worked out in one place, for Config, and only said here. */
 function idleTime(share: number, idle: Learned<number> | null): Sentence {
   const { advice, now } = idle ?? {};
   const rest =
     advice?.is === "better"
-      ? `${advice.value} min instead of ${now} would suit you better, see Settings`
+      ? `${advice.value} min instead of ${now} would suit you better, see Config`
       : advice?.is === "fits"
         ? `an idle time of ${now} min suits you`
         : "";

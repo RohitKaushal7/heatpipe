@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -7,9 +7,14 @@ import { run } from "../shared/proc.ts";
 // heatpipe's part of the user's systemd: the daemon, so that it belongs to no terminal and no agent, and the check every 15
 // minutes. Where there is no systemd the commands start the daemon themselves, and there is no check.
 
-type Places = { units: string; systemctl: string | null };
+type Places = {
+  units: string;
+  systemctl: string | null /** Where systemd notes when a timer last went off. */;
+  stamps?: string;
+};
 const places = (): Places => ({
   units: path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), ".config"), "systemd/user"),
+  stamps: path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "systemd/timers"),
   systemctl: Bun.which("systemctl"),
 });
 
@@ -75,6 +80,13 @@ export async function removeService(o: Places = places()): Promise<void> {
 /** Whether systemd would start this very program. */
 export const isInstalled = (program: string, o: Places = places()): boolean =>
   Object.entries(unitsFor(program)).every(([name, text]) => readUnit(o, name) === text);
+
+/** The check: null if there is none, and when it last ran, if systemd says so. */
+export function checkOf(o: Places = places()): { at: number | null } | null {
+  if (readUnit(o, "heatpipe-check.timer") === null) return null;
+  const stamp = o.stamps && statSync(path.join(o.stamps, "stamp-heatpipe-check.timer"), { throwIfNoEntry: false });
+  return { at: stamp ? stamp.mtimeMs : null };
+}
 
 /** Has systemd start the daemon. False if it can't. */
 export async function startService(program: string, o: Places = places()): Promise<boolean> {

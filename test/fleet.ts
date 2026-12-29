@@ -1,6 +1,8 @@
+import type { CloudAccount, Listed, ProjectConfig } from "../src/laptop/config.ts";
 import type { MinuteRow, Past, PastMachine, RunRow } from "../src/laptop/db.ts";
 import type { Status, Waiting } from "../src/laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../src/shared/protocol.ts";
+import type { Setup } from "../src/status/setup.ts";
 
 // Made-up machines and runs in the shape the daemon and the record have them, for the tests of the screens and for pictures of them.
 // Everything is worked out from `now`, so a drawing is the same each time.
@@ -259,3 +261,40 @@ export function pastOf(boxes: Box[], now: number, n = 30): Past {
   ];
   return { machines, runs: [...runs, ...statusOf(boxes, now).running], minutes, routing: [], images };
 }
+
+const HOME = process.env.HOME ?? "";
+export const WORK: CloudAccount = {
+  ...{ name: "work", owners: ["acme"], folders: [`${HOME}/films`], cloud: "digitalocean", region: "blr1" },
+  ...{ size: "c-16", monthlyLimit: 50, idleMinutes: 10, maxRunHours: 6 },
+};
+export const PLAIN: ProjectConfig = {
+  ...{ name: "", exclude: [], env: [], branch: "main", base: null, tools: null, route: null, file: null },
+};
+/** A project with everything that can be written down about one. */
+export const SHOP: ProjectConfig = {
+  ...{ ...PLAIN, name: "shop", exclude: [".codex/", "/dump.json"], env: ["CI", "REGION"] },
+  base: {
+    ...{ install: "pnpm install --frozen-lockfile", warm: "pnpm test packages/core && pnpm exec tsc --noEmit" },
+    ...{ packages: ["node_modules", "*/*/node_modules"], deps: ["pnpm-lock.yaml", "package.json", "patches/*"] },
+    kept: ["~/pnpm-store", "~/.cache/shop", "/tmp/shop-media", "/tmp/shop-compiled", "~/.cache/shop-types"],
+  },
+  tools: { versions: { node: "22.23.2" }, apt: ["ffmpeg", "jq", "fonts-liberation"], script: "echo hello" },
+  route: {
+    ...{ commands: ["pnpm test", "tsc", "node --test", "pnpm lint"], renders: ["ffmpeg"], needs: [], brings: [] },
+    ...{ hereUnder: 20_000, alwaysHereUnder: 5000, maxSend: 10_000_000 },
+  },
+};
+const PROJECTS = `${HOME}/.config/heatpipe/projects`;
+export const listed = (name: string, o: Partial<Listed> = {}): Listed => ({
+  ...{ name, key: `${name}-0123abcd`, file: `${PROJECTS}/${name}.toml`, accounts: ["work"], script: null },
+  ...{ place: { root: "", origin: `github.com/acme/${name}` }, project: { ...PLAIN, name }, mistake: null },
+  ...o,
+});
+/** What is written down for them. */
+export const setupOf = (now: number, o: Partial<Setup> = {}): Setup => ({
+  ...{ file: `${HOME}/.config/heatpipe/config.toml`, accounts: [WORK], mistake: null, allowed: [], tokens: {} },
+  projects: [listed("engine"), listed("shop", { project: SHOP, script: "shop.sh" })],
+  ...{ images: { work: ["shop-0123abcd"] }, routing: "on", keepsOutput: true, check: { at: now - 5 * MINUTE } },
+  record: `${HOME}/.local/state/heatpipe`,
+  ...o,
+});

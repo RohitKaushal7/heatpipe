@@ -221,7 +221,7 @@ function daily(n: number, pattern: [number, number][], o: { up: number } & Parti
   return p;
 }
 
-test("it says what idle time costs, and leaves what would suit better to Settings", () => {
+test("it says what idle time costs, and leaves what would suit better to Config", () => {
   // Each day a minute to start, 10 min of runs, a pause of 8 and the last 10 min: 29 min, 18 of them idle.
   const pattern: [number, number][] = [
     [0, 5],
@@ -232,7 +232,7 @@ test("it says what idle time costs, and leaves what would suit better to Setting
   const lead = "62% of the bill is idle time";
   const learned = (advice: Advice<number>): Learned<number> => ({ now: 10, options: [], days: 7, advice });
   for (const [advice, rest] of [
-    [{ is: "better", value: 20, sure: "likely" }, "20 min instead of 10 would suit you better, see Settings"],
+    [{ is: "better", value: 20, sure: "likely" }, "20 min instead of 10 would suit you better, see Config"],
     [{ is: "fits", from: 7, to: 15 }, "an idle time of 10 min suits you"],
     [{ is: "learning", days: 3 }, ""],
   ] as [Advice<number>, string][])
@@ -252,7 +252,7 @@ test("the bill has the saved images in it", () => {
   expect(share).toBeLessThan(50);
 });
 
-test("whether a smaller machine would do is for Settings to say", () => {
+test("whether a smaller machine would do is for Config to say", () => {
   const p = daily(7, [[0, 9], [9, 10], [19, 9]], { up: 30, price: 1 }); // biome-ignore format: a line of runs
   p.minutes = p.machines.flatMap((m) =>
     Array.from({ length: 28 }, (_, i) => ({

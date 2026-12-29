@@ -38,7 +38,7 @@ test.concurrent("it opens, goes round its screens and leaves the terminal as it 
   t.type("\t");
   await t.until(/ {18}▔{7}/);
   t.type("\t");
-  await t.until("there is none yet"); // (Settings, without an account)
+  await t.until("heatpipe init sets one up"); // (Config, without an account)
   t.type("\t");
   await t.until("Nothing has run yet");
   t.type("q");
@@ -46,15 +46,15 @@ test.concurrent("it opens, goes round its screens and leaves the terminal as it 
   expect(isGivenBack(t.bytes())).toBe(true);
 }, 20_000);
 
-test.concurrent("a mistake in waiting_costs is said on Settings, and goes when it is put right", async () => {
+test.concurrent("a mistake in waiting_costs is said on Config, and goes when it is put right", async () => {
   const l = await laptop({ config: 'waiting_costs = "much"\n' });
   const t = inWindow(["bun", CLI, "status"], { cols: 123, rows: 38, env: l.env, cwd: await tempDir() });
   open.push(t);
   await t.until("Machines");
   t.type("4");
-  expect(await t.until("waiting_costs should be")).toMatch(/days {3}waiting_costs should be dollars, from 0 to 10/);
+  expect(await t.until("waiting_costs should be")).toMatch(/Waiting +waiting_costs should be dollars, from 0 to 10/);
   await Bun.write(path.join(l.configDir, "config.toml"), "waiting_costs = 0.5\n");
-  await t.until("a minute of waiting counts as 50 cents", 15_000);
+  await t.until("50 cents a minute", 15_000);
   t.type("q");
   expect(await t.ends()).toBe(0);
 }, 30_000);
@@ -161,16 +161,20 @@ test.concurrent("once the page is left for a shell, Ctrl-C and signals end the p
   );
 }, 30_000);
 
-test.concurrent("e on Settings opens the config file, and the page stays", async () => {
+test.concurrent("e on Config opens the file of what is chosen, and the page stays", async () => {
   const { t, until, said } = await made("acts");
   await t.until("3 runs on 1 machine");
   t.type("e");
   t.type("4");
-  await t.until("/there/config.toml");
+  await t.until(/› work .*DigitalOcean, blr1/);
   expect(await said()).toEqual([]);
   t.type("e");
   await until("open /there/config.toml");
   await t.until("config.toml is opened.");
+  t.type("j");
+  await t.until("/there/projects/shop.toml");
+  t.type("e");
+  await until("open /there/projects/shop.toml");
   t.type("1");
   await t.until("3 runs on 1 machine");
   t.type("q");

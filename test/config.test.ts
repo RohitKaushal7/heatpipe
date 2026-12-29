@@ -7,6 +7,7 @@ import {
   addOwnAccount,
   allowedOn,
   type CloudAccount,
+  listProjects,
   NoAccountError,
   type Resolved,
   readAccounts,
@@ -535,4 +536,62 @@ test("an account at Oracle: what init writes is read back the same, and a size o
   }
   const without = await tempDir({ "config.toml": text.replace(/^disk = .*\n/m, "") });
   expect((await readAccounts(without))[0]).not.toHaveProperty("disk");
+});
+
+test("all projects are listed as they are written down, with where they may go and what is wrong with one", async () => {
+  const folder = path.join(scratch, "films");
+  const carried = await tempDir({ "heatpipe.toml": '[route]\ncommands = ["go test"]\n' });
+  const asks = await tempDir({ "heatpipe.toml": 'env = ["SECRET"]\n' });
+  const dir = await tempDir({
+    "config.toml": `
+[accounts.desk]
+host = "desk"
+owners = ["acme"]
+[accounts.work]
+host = "work"
+owners = ["Acme"]
+folders = ["${scratch}"]
+`,
+    "projects/shop.toml": 'repo = "git@github.com:Acme/shop.git"\n[tools]\nnode = "22"\nscript = "shop.sh"\n',
+    "projects/shop.sh": "echo hello\n",
+    "projects/films.toml": `name = "my films"\nfolder = "${folder}"\n`,
+    "projects/other.toml": 'repo = "github.com/stranger/other"\n',
+    "projects/broken.toml": 'repo = "github.com/acme/broken"\nexcluded = []\n',
+    "projects/torn.toml": "repo = \n",
+    "projects/nothing.toml": "exclude = []\n",
+    "projects/notes.txt": "not one",
+  });
+  const known = new Map([
+    ["tool-11111111", { root: carried, origin: "github.com/acme/tool" }],
+    ["asks-22222222", { root: asks, origin: "github.com/acme/asks" }],
+    ["gone-33333333", { root: "/no/such/folder", origin: "github.com/acme/gone" }],
+    ["plain-44444444", { root: await tempDir(), origin: "github.com/acme/plain" }],
+  ]);
+  const all = await listProjects(dir, known);
+  const of = (name: string) => all.find((p) => p.name === name)!;
+  // The folder's own file comes last. What has none isn't there.
+  expect(all.map((p) => p.name)).toEqual(["broken", "my-films", "nothing", "other", "shop", "torn", "asks", "tool"]);
+  // The key is the one that the record has.
+  const repo = await repoOf("https://github.com/acme/shop");
+  expect(of("shop").key).toBe((await resolveProject(repo, configDir)).key);
+  expect(of("shop")).toMatchObject({ accounts: ["desk", "work"], script: "shop.sh", mistake: null });
+  expect(of("shop").project!.tools!.versions).toEqual({ node: "22" });
+  expect(of("shop").place).toEqual({ root: "", origin: "github.com/acme/shop" });
+  expect(of("my-films")).toMatchObject({ accounts: ["work"], place: { root: folder, origin: null } });
+  expect(of("other")).toMatchObject({ accounts: [], mistake: null });
+  expect(of("tool")).toMatchObject({ accounts: ["desk", "work"], file: path.join(carried, "heatpipe.toml") });
+  expect(of("tool").project!.route!.commands).toEqual(["go test"]);
+  // One that can't be read doesn't hide the others, and says why without its folder, which is shown anyway.
+  expect(of("broken").mistake).toMatch(/^"excluded" isn't a setting/);
+  expect(of("torn").mistake).toBeString();
+  expect(of("nothing").mistake).toContain("neither a repo nor a folder");
+  expect(of("asks").mistake).toContain("env");
+  expect(JSON.stringify(all)).not.toContain("not one");
+});
+
+test("the list of projects survives a config.toml that can't be read, and none at all", async () => {
+  const files = { "projects/shop.toml": 'repo = "github.com/acme/shop"\n' };
+  const got = await listProjects(await tempDir({ ...files, "config.toml": "[accounts" }));
+  expect(got).toMatchObject([{ name: "shop", accounts: [], mistake: null }]);
+  expect(await listProjects(await tempDir())).toEqual([]);
 });

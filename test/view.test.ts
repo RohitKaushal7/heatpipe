@@ -14,13 +14,8 @@ const RUNS = [row(6, { run: "a" }), row(7, { run: "b" }), row(12, { run: "c" })]
 const MACHINES = ["one", "two", "three"].map((machine, i) => row(6 + i, { machine }));
 
 test("the numbers open the screens, and Tab goes round", () => {
-  expect(["1", "2", "3", "4"].map((k) => after([k]).screen)).toEqual(["now", "machines", "history", "settings"]);
-  expect([1, 2, 3, 4].map((n) => after(Array(n).fill("tab")).screen)).toEqual([
-    "machines",
-    "history",
-    "settings",
-    "now",
-  ]);
+  expect(["1", "2", "3", "4"].map((k) => after([k]).screen)).toEqual(["now", "machines", "history", "config"]);
+  expect([1, 2, 3, 4].map((n) => after(Array(n).fill("tab")).screen)).toEqual(["machines", "history", "config", "now"]);
   expect(after(["2"]).openedAt).toBe(NOW);
   expect(after(["1"]).openedAt).toBe(NOW - 5000); // (it was open)
   expect(press(firstView(NOW), key("q"), [], NOW).act).toEqual({ quit: true });
@@ -99,14 +94,14 @@ const frameOf = (
 test("the frame names the screens, the open one in bold, and what the month has cost", () => {
   for (const size of SIZES) {
     const { s, spots } = frameOf([month()], { screen: "machines" }, size);
-    expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Settings {3,}\$20\.81 of \$50 this month {4}$/);
+    expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Config {3,}\$20\.81 of \$50 this month {4}$/);
     const at = s.find("Machines")!;
     expect([s.at(at.x, at.y).bold, s.at(4, 1).bold]).toEqual([true, false]);
     expect(spots.map((x) => x.is)).toEqual([
       { tab: "now" },
       { tab: "machines" },
       { tab: "history" },
-      { tab: "settings" },
+      { tab: "config" },
     ]);
     expect(press(firstView(NOW), { click: { x: at.x + 7, y: 1 } }, spots, NOW).view.screen).toBe("machines");
   }
@@ -133,7 +128,7 @@ test("the money never lies over the screens' names, however long an account is c
           month({ account: "play", spent: 1, limit: 90 }),
         ];
         drawFrame(s, firstView(NOW), list, silence);
-        expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Settings {3}.*\$120\.81 of \$200/);
+        expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Config {3}.*\$120\.81 of \$200/);
         if (silence) expect(s.lines()[1]).toMatch(/asking the daemon again|no answer/);
       }
 });
@@ -208,13 +203,27 @@ test("a question takes the place of the keys, and so does an answer, for a while
   expect(foot({ said: { ...goesOn, text: "x".repeat(200) } })).toHaveLength(76);
 });
 
-test("e, or a click on it, opens the config file, on Settings alone", () => {
-  const link: Spot[] = [{ x: 19, y: 12, w: 30, h: 1, is: { open: true } }];
+test("e, or a click on it, opens the file that is shown, on Config alone", () => {
+  const link: Spot[] = [{ x: 19, y: 12, w: 30, h: 1, is: { open: "/there/shop.toml" } }];
   const on = (screen: View["screen"]) => ({ ...firstView(NOW), screen });
-  expect(press(on("settings"), key("e"), link, NOW).act).toEqual({ open: true });
-  expect(press(on("settings"), { click: { x: 25, y: 12 } }, link, NOW).act).toEqual({ open: true });
-  expect(press(on("settings"), { click: { x: 5, y: 12 } }, link, NOW).act).toBeNull();
-  expect(press(on("settings"), key("e"), [], NOW).act).toBeNull(); // (there is none)
+  const opens = { open: "/there/shop.toml" };
+  expect(press(on("config"), key("e"), link, NOW).act).toEqual(opens);
+  expect(press(on("config"), { click: { x: 25, y: 12 } }, link, NOW).act).toEqual(opens);
+  expect(press(on("config"), { click: { x: 5, y: 12 } }, link, NOW).act).toBeNull();
+  expect(press(on("config"), key("e"), [], NOW).act).toBeNull(); // (there is none)
   for (const screen of ["now", "machines", "history"] as const)
-    expect(press(on(screen), key("e"), [], NOW).act).toBeNull();
+    expect(press(on(screen), key("e"), link, NOW).act).toBeNull();
+});
+
+test("on Config the arrows go through the list from the one that is shown, and a click chooses", () => {
+  const list = (isOn: string): Spot[] =>
+    ["account:work", "project:shop", "laptop"].map((setup, i) => ({ x: 2, y: 4 + i, w: 20, h: 1, is: { setup, isOn: setup === isOn } })); // biome-ignore format: a line
+  const v = { ...firstView(NOW), screen: "config" as const };
+  const to = (from: string, name: string) => press(v, key(name), list(from), NOW).view.setup;
+  expect([to("account:work", "down"), to("project:shop", "j"), to("laptop", "down")]).toEqual(["project:shop", "laptop", "laptop"]); // biome-ignore format: a line
+  expect([to("account:work", "up"), to("laptop", "k")]).toEqual(["account:work", "project:shop"]);
+  expect(press(v, { click: { x: 5, y: 6 } }, list("account:work"), NOW).view.setup).toBe("laptop");
+  // One that is gone by now: from where the page is instead.
+  expect(press({ ...v, setup: "project:gone" }, key("down"), list("account:work"), NOW).view.setup).toBe("project:shop"); // biome-ignore format: a line
+  expect(press(v, key("down"), [], NOW).view.setup).toBeNull();
 });
