@@ -50,19 +50,23 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   /** `as`: what is known about it from where it stands. */
   async function take(word: string, as: "in" | "out" | null): Promise<void> {
     if (!word || word === "-" || word === "/dev/null" || /^[a-z][a-z0-9+.-]*:\/\//i.test(word)) return;
-    const p = await placeOf(path.resolve(o.cwd, word));
+    const file = path.resolve(o.cwd, word);
+    const s = await stat(file).catch(() => null);
+    if (/^\/(dev|proc)\//.test(file) || (s && !s.isFile() && !s.isDirectory()))
+      return refuse(`${word} is no file that could be sent`); // (as what a shell gives for <(…))
+    const p = await placeOf(file);
     if (!p) return as === "out" ? refuse(`there is no folder for ${word}`) : undefined;
     const looksLikeOne = word.includes("/") || /\.[a-z]\w{0,5}$/i.test(word);
     if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
     const isOut = as === "out" || !p.isThere;
     if (p.at === o.root) return;
     if (isIn(p.at, o.root)) {
-      const file = path.relative(o.root, p.at);
-      if (isPackage(file)) return;
+      const own = path.relative(o.root, p.at);
+      if (isPackage(own)) return;
       if (isOut) return add(named.outs, p.at);
-      if (looksSecret(file) && !(await isTracked(o.root, file)))
-        return refuse(`${file} looks like a secret, and those stay on the laptop`);
-      return add(named.inside, file);
+      if (looksSecret(own) && !(await isTracked(o.root, own)))
+        return refuse(`${own} looks like a secret, and those stay on the laptop`);
+      return add(named.inside, own);
     }
     const folder = p.isFolder ? p.at : path.dirname(p.at);
     const isListed = o.accountFolders.some((f) => isIn(folder, f));

@@ -229,3 +229,15 @@ test("ignored files that a command could miss there are named, but not packages,
   expect(await ignoredBut(dir, but)).toEqual([".env.local", "src/client.gen.ts"]);
   expect(await ignoredBut(await tempDir({ "a.txt": "" }), but)).toEqual([]); // (without git there is nothing to ignore)
 });
+
+test("what a shell gives in place of a file, as <(…), keeps the command here, and so does a named pipe", async () => {
+  const file = path.resolve(import.meta.dir, "../src/laptop/named.ts");
+  const dir = await tempDir({
+    "ask.ts": `import { whatItNames } from ${JSON.stringify(file)};
+const o = { cwd: process.cwd(), root: process.cwd(), accountFolders: ["/"], packages: [], isFfmpeg: false };
+console.log((await whatItNames(process.argv.slice(1), o)).refused);`,
+  });
+  const said = (script: string) => sh(dir, "bash", "-c", script);
+  expect(said(`'${process.execPath}' ask.ts <(echo x)`)).toContain("/dev/fd/");
+  expect(said(`mkfifo pipe; '${process.execPath}' ask.ts pipe`)).toContain("pipe");
+});
