@@ -1,0 +1,153 @@
+---
+
+name: heatpipe
+description: A terminal page on which you see work leave the laptop and warm up a machine
+colors:
+page: "#000000"
+ground-a: "#08060b"
+ground-b: "#0f0c14"
+chosen: "#17111f"
+hairline: "#2e2438"
+spine: "#5b4a78"
+wire: "#46365f"
+ink: "#f4eee6"
+soft: "#a59aa3"
+dim: "#867c8c"
+heat-1: "#160a3a"
+heat-2: "#4a0e76"
+heat-3: "#9e1c70"
+heat-4: "#de3e3e"
+heat-5: "#fa801a"
+heat-6: "#ffcc3e"
+heat-7: "#fffae0"
+cold: "#5aa9d6"
+idle: "#54329a"
+memory: "#9a93c9"
+good: "#8fbfa6"
+bad: "#ff6b5e"
+components:
+row-chosen:
+backgroundColor: "{colors.chosen}"
+textColor: "{colors.ink}"
+day-odd:
+backgroundColor: "{colors.ground-a}"
+textColor: "{colors.soft}"
+day-even:
+backgroundColor: "{colors.ground-b}"
+textColor: "{colors.soft}"
+---
+
+# Design System: heatpipe
+
+## Overview
+
+**Creative North Star: "See the heat move"**
+
+heatpipe takes heat off a laptop, and its page shows just that: work travels along a thin line and warms the cores of the machine it
+lands on, the way a thermal camera would see it. The wow is in understanding at a glance what runs where, never in the rendering.
+
+It lives in a terminal, made of ordinary letters and block characters, so that it looks the same over SSH, in tmux and in an editor's
+terminal. It is calm: most of it is black, and the brightest thing is always where the most work is.
+
+**Key Characteristics:**
+
+- Heat is the measure. Colour says how much, not which.
+- What belongs together is next to each other. No boxes.
+- One axis for a page: time on Now, days on History.
+- Quick and light: under 8% of one core while it moves.
+
+It covers `heatpipe status`. Everything else heatpipe prints is plain text without colour, because agents read it too.
+
+## Colors
+
+A thermal camera's scale on black, and a few cool colours for what isn't heat.
+
+### Primary
+
+- **Heat** (`heat-1` to `heat-7`, blended in between): load, from nothing to all of it. The stops are at 12, 28, 45, 60, 75, 88 and 100%.
+
+### Secondary
+
+- **Cold** (`cold`): a cold start, and whatever waits for one.
+- **Idle** (`idle`): a machine that is paid for while nothing runs.
+- **Memory** (`memory`): memory, always and only.
+
+### Neutral
+
+- **Ink**, **soft**, **dim**: what to read first, second and last. Titles and totals are ink and bold.
+- **Ground a** and **b**: take turns behind days, or behind weeks when there are thirty days. Hardly there.
+- **Chosen**: behind a chosen row, together with a `›` in front of it.
+- **Hairline**: between sections, and at each minute or every four hours. **Spine**: holds a machine and its commands together. **Wire**: the
+  line from the laptop when nothing goes through it.
+- **Good** and **bad**: how a command ended, and whether it got faster or slower.
+
+### Named Rules
+
+**The Heat Rule.** The heat scale is only ever used for load, or for how long something took against its usual time. An accent that isn't heat
+has one of the cool colours.
+
+**The Barely There Rule.** A background is found when looked for and not noticed otherwise. If someone asks what a lighter patch means, it is
+too light.
+
+## Typography
+
+The terminal's own font in its own size. Hierarchy comes from weight, from ink, soft and dim, and from place. No large letters made of blocks.
+
+## Layout
+
+- **Proximity first.** A name, its type and its state are side by side. A label is one letter away from what it labels, a legend beside its
+  own chart, a number right after its line.
+- **Parents above children.** A machine heads its commands; they hang from it on a thin line, and share its columns. The machine's totals are
+  bold, the commands' shares beneath them aren't.
+- **Shared axes.** Whatever is above one another happened at the same time, or on the same day.
+- **Rhythm.** No blank line inside a group, one or two between groups, a hairline between sections. A column of days breaks its ground
+  between sections: the same day, another question.
+- **Small windows** give up the least important first: older finished commands, then the lines over time, then the sentences. Nothing
+  overlaps at any size. Under 80 by 24 the page is plain text.
+
+## Elevation & Depth
+
+Flat. There is no depth, only the two grounds and the chosen row, all within a few percent of black.
+
+## Shapes
+
+Whole and partial blocks for amounts, a small square for each core, thin box-drawing lines for what connects. Corners are round only on the laptop
+and where a line ends. A bigger machine is a wider block of cores.
+
+## Components
+
+### Machine
+
+Its name in bold, type and state after it, its cores in two lines, processor and memory over time with the current numbers after them. When
+there are many, one line each, with all machines on one scale.
+
+### Command
+
+A dot that breathes while it runs, a ring while it waits, `✓` or `✗` when it is over. Then the command, its project, its load over time and
+its numbers.
+
+### Choosing
+
+What is chosen keeps its colours, and everything else steps back to the cool end of the scale. A row also gets `›` and the chosen ground; a day
+gets a bold date and no other ground.
+
+### Keys
+
+On the last line, the key in ink and what it does in dim. Only keys that do something now.
+
+## Do's and Don'ts
+
+### Do:
+
+- **Do** let the brightest spot be where the most work is.
+- **Do** say in words what a chart shows when there is something to say, with numbers worked out from the record.
+- **Do** keep every text at 4.5 to 1 or better on the ground it lies on.
+- **Do** draw seldom what hardly changes.
+
+### Don't:
+
+- **Don't** draw boxes around things.
+- **Don't** use 3D, images made of pixels, or anything oversized.
+- **Don't** show what is chosen with a light background.
+- **Don't** put a panel behind details that only belong to a chosen row; repeat its `›` instead.
+- **Don't** make a person match a machine's code in one place with the same code in another to know what belongs together.
