@@ -19,7 +19,7 @@ The laptop, a line to each machine, and under each machine what runs on it or wa
 | `waits for the machine`      | one is starting. `for the packages`: a base is being built. `on its way`: the folder is being sent         |
 | `on laptop`                  | a heavy command that stayed, with the reason                                                               |
 | `44 h of work moved off it`  | processor time on machines since the first of the month                                                    |
-| `61°`                        | the laptop's processor, where the system says                                                              |
+| `61°`                        | the laptop's processor, where the system says. Over 70 the line under it is red                            |
 
 A command is named by what it is about: `bash -c export A=1; time pnpm test` is `pnpm test` here, and so is `mise exec -- pnpm test`. As it was
 typed, it is above its output, as far as the window is wide.

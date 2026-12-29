@@ -17,6 +17,8 @@ const STEP = 5 * SECOND;
 
 /** Where the wire leaves the laptop and where it forks, where the groups hang, and where they begin. */
 const [OUT, FORK, SPINE, LEFT] = [16, 21, 26, 28];
+/** Over so many degrees the laptop stands on a red line. */
+const HOT = 70;
 /** The widest a machine's cores get. */
 const BLOCK = 24;
 /** The lines that the finished ones should have, or the output that is open. */
@@ -458,7 +460,7 @@ function drawLaptop(
   const mid = heads[Math.floor((heads.length - 1) / 2)] ?? at.top;
   const lines = ["╭─────────╮", "│         │", "╰─────────╯"];
   for (const [i, line] of lines.entries()) s.text(line, 5, mid - 1 + i, C.dim);
-  s.text("▔".repeat(13), 4, mid + 2, C.dim);
+  s.text("▔".repeat(13), 4, mid + 2, n.degrees !== null && n.degrees > HOT ? C.bad : C.dim);
   if (n.degrees !== null) s.text(`${n.degrees}°`, n.degrees > 99 ? 8 : 9, mid, C.ink, { bold: true });
   s.text("this laptop", 5, mid + 3, C.soft);
   let end = mid + 4;

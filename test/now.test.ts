@@ -401,6 +401,23 @@ test("more runs than there is room for: each machine is there, and says how many
   expect(draw(boxes, { size: [80, 24] }).s.toString()).toMatch(/and \d+ more machines/);
 });
 
+test("the bar under the laptop is red when it is over 70 degrees, and as always otherwise", () => {
+  for (const [degrees, color] of [
+    [null, C.dim],
+    [47, C.dim],
+    [70, C.dim],
+    [71, C.bad],
+    [96, C.bad],
+  ] as const)
+    for (const boxes of [FLEETS.none, FLEETS.three]) {
+      const s = testSheet(...WIDE);
+      const n = nowView(statusOf(boxes, NOW), pastOf(boxes, NOW), NOW, degrees);
+      drawNow(s, firstView(NOW - 60_000), n, null, NOW);
+      const bar = s.find("▔".repeat(13))!;
+      expect([bar.x, s.at(bar.x, bar.y).fg, s.at(bar.x + 12, bar.y).fg]).toEqual([4, color, color]);
+    }
+});
+
 test("the laptop's own heat is the processor's, or none where nobody says", () => {
   const files: Record<string, string> = {
     "0/type": "acpitz\n",

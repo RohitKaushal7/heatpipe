@@ -79,7 +79,7 @@ A thermal camera's scale on black, and a few cool colours for what isn't heat.
 - **Chosen**: behind a chosen row, together with a `›` in front of it.
 - **Hairline**: between sections, and at each minute or every four hours. **Spine**: holds a machine and its commands together. **Wire**: the
   line from the laptop when nothing goes through it.
-- **Good** and **bad**: how a command ended, and whether it got faster or slower.
+- **Good** and **bad**: how a command ended, and whether it got faster or slower. Bad is also a laptop over 70 degrees, and whatever needs the person.
 
 ### Named Rules
 
