@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 
-const HOOK = path.join(homedir(), ".local/share/heatpipe/hook.sh");
+const HOOK = path.join(process.env.HEATPIPE_SHARE || path.join(homedir(), ".local/share/heatpipe"), "hook.sh");
 const [first, second] = process.argv.slice(2);
 if (!first) throw new Error("Which commands? A file with one a line.");
 

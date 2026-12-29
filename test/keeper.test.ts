@@ -171,6 +171,16 @@ test("three commands at once get one machine, and each is told once what it wait
   expect([s.creates(), s.said.length]).toEqual([1, 3]); // (it is there: nothing to say)
 });
 
+test("a new daemon that only has to reach the machine again doesn't speak of starting one", async () => {
+  const s = await start();
+  const m = await s.need();
+  s.said.length = 0;
+  s.keeper = s.build();
+  s.slow.reach = 3000;
+  expect((await s.need()).name).toBe(m.name);
+  expect(s.said).toEqual([]);
+});
+
 test("10 minutes without use: it is closed, deleted, and counted", async () => {
   const s = await start();
   const m = await s.need();

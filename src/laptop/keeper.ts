@@ -492,7 +492,9 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
             .catch(() => {});
         }
         const now = making;
-        if (!told) o.say(now ? await now.line : "starting a machine, which takes about 40 s");
+        // (one that was up is only being reached again, by a new daemon, which takes a moment)
+        if (!told && (now || e!.state !== "up"))
+          o.say(now ? await now.line : "starting a machine, which takes about 40 s");
         told = true;
         if (now) await now.done;
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
