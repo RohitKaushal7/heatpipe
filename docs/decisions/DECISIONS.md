@@ -130,3 +130,12 @@ more.
 29 Dec 2026, active. The machine forgets a run's output as soon as the command on the laptop has it, and an agent's terminal is often gone when a person
 wants to know what went wrong. So `heatpipe run` keeps the last 200 lines on the laptop, for this user alone. Output can hold secrets, which is
 why it isn't kept for longer, why shells are left out, and why `keep_output = false` turns it off.
+
+## D-18: Settings are suggested by replaying the record
+
+29 Dec 2026, active. `heatpipe status` goes through the last 30 days again with each other idle time and machine size, and suggests what would have come
+to less. A rule for each setting would have been simpler, but can't weigh money against waiting; a model that predicts the next command could save
+more, but needs weeks of data, is hard to explain, and only pays off if heatpipe changes settings by itself. Waiting has a price, 20 cents a minute
+unless `waiting_costs` says otherwise, because by money alone the shortest idle time always wins: a cold start costs under a cent. How sure a
+suggestion is comes from mixing the days anew, and since every mix of one day agrees, nothing is suggested with fewer than 7. A bigger machine is
+never suggested, because the record can't say how much faster it would have been.

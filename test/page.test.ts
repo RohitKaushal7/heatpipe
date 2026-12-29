@@ -46,6 +46,21 @@ test.concurrent("it opens, goes round its screens and leaves the terminal as it 
   expect(isGivenBack(t.bytes())).toBe(true);
 }, 20_000);
 
+test.concurrent("a mistake in waiting_costs is said on Settings, and goes when it is put right", async () => {
+  const l = await laptop({ config: 'waiting_costs = "much"\n' });
+  const t = inWindow(["bun", CLI, "status"], { cols: 123, rows: 38, env: l.env, cwd: await tempDir() });
+  open.push(t);
+  await t.until("Machines");
+  t.type("4");
+  expect(await t.until("waiting_costs should be")).toMatch(
+    /days {3}waiting_costs should be a number of dollars from 0/,
+  );
+  await Bun.write(path.join(l.configDir, "config.toml"), "waiting_costs = 0.5\n");
+  await t.until("a minute of waiting counts as 50 cents", 15_000);
+  t.type("q");
+  expect(await t.ends()).toBe(0);
+}, 30_000);
+
 test.concurrent("Ctrl-C and signals leave it as cleanly", async () => {
   const ways: [(t: ReturnType<typeof inWindow>) => void, number][] = [
     [(t) => t.type("\x03"), 130],

@@ -47,15 +47,38 @@ One column for each day, from its date down through its busy hours and its cost 
   known once they are gone.
 - What ran on the laptop is in none of these numbers, and a `heatpipe shell` isn't among the commands.
 
-The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. "Going after 5 min instead of 10
-saves $5.90" takes away what the additional cold starts would cost. "More than 8 cores were busy 7% of the time" counts every minute in which
-that was so at any moment, so the advice to take a smaller machine errs on the careful side.
+The sentences at the end are worked out from the record, and there are none with fewer than 20 runs. What History says of the idle time is
+what Settings says.
+
+## Settings
+
+Which idle time and which machine size would suit the way you work. It only suggests: it shows the line for `config.toml`, and nothing changes
+until you write it there. Everything is worked out on the laptop, from the record.
+
+**How.** The last 30 days are gone through again with each other value: what the machines would have cost, and how long somebody would have
+waited for them. Both together have to come to less, with a minute of waiting at 20 cents, or at what `waiting_costs` at the top of
+`config.toml` says. So a suggestion can cost more money and save waiting, or the other way round, and the line below it says both, for a month.
+
+- **Idle time.** A pause goes from the end of the last run to when a command asked again, which for a cold start is when its machine was made.
+  One that was started for a command that then stayed on the laptop counts as well. A machine that went for another reason, as when the laptop
+  left, would have gone then with any idle time.
+- **Machine size.** A smaller one is out if a single minute needed more than 90% of its memory. A minute with more cores in use at some moment
+  than it has counts as slower by the most that could be. So this errs towards the machine you have.
+
+**How sure.** The days are mixed anew a thousand times, some twice and some left out. "Sure" is what wins in 95% of the mixes, "likely" in 80%. Below
+that, or if it is about less than 5% or $1 a month, it says "fits you". With fewer than 7 days it says "learning".
+
+**What it can't know.** Whether a bigger machine would be faster: it only says if all cores are busy a lot. What changes if you change two things
+at once: each is judged as if the other stays. And after you go to a smaller machine, only its own minutes and those of larger ones count.
+
+Below that are three things that need no such calculation: what the month comes to at this pace, the longest run against the longest that is
+allowed, and why heavy commands stayed on the laptop, if a line in the project's configuration could change it.
 
 ## Keys
 
 |                     |                                                                                         |
 | ------------------- | --------------------------------------------------------------------------------------- |
-| `1` `2` `3`, `tab`  | the screens                                                                             |
+| `1` to `4`, `tab`   | the screens                                                                             |
 | `↑` `↓`, or a click | choose a run, a machine or a command                                                    |
 | `↵`                 | what the chosen run has printed, also while it prints                                   |
 | `x`                 | stop it, as Ctrl-C where it was started: it ends in its own way, with its own exit code |
@@ -84,5 +107,6 @@ All of it is on the laptop, in heatpipe's state folder, which only you can read.
 | Now, three machines at work | 75 ms         | 4.2%        | 76 MB  |
 | nothing running             | 43 ms         | 1.5%        | 64 MB  |
 | Machines, History           | 30 to 45 ms   | 1.5%        | 75 MB  |
+| Settings                    | 30 ms         | 0.7%        | 71 MB  |
 
 No other command loads it.

@@ -53,7 +53,7 @@ terminal. It is calm: most of it is black, and the brightest thing is always whe
 
 - Heat is the measure. Colour says how much, not which.
 - What belongs together is next to each other. No boxes.
-- One axis for a page: time on Now, how long a machine was up on Machines, days on History.
+- One axis for a page: time on Now, how long a machine was up on Machines, days on History, dollars a month on Settings.
 - Quick and light: under 8% of one core while it moves.
 
 It covers `heatpipe status`. Everything else heatpipe prints is plain text without colour, because agents read it too.

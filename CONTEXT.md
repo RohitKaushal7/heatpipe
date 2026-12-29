@@ -29,4 +29,7 @@
 - **Patience**: for how long a caught command waits for a machine that is ready.
 - **Load**: how busy a machine is, or what one run uses of it: cores and memory, measured on the machine once a second.
 - **Cold start**: the time from asking the cloud for a machine until its runner answers.
+- **Pause**: from when nothing runs any more until a command asks for a machine again.
+- **Replay**: going through the record again with another value of a setting, to see what it would have come to.
+- **Suggestion**: a value that comes to less in the replay, with how sure that is. heatpipe never acts on it.
 - **Account**: a cloud account or a machine of one's own, and the projects allowed to use it.

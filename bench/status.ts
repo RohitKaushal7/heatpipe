@@ -94,6 +94,7 @@ const all = [
   await measure("Now, no machine", IDLE, "1"),
   await measure("Machines", WARM, "2"),
   await measure("History, 30 days", WARM, "3r"),
+  await measure("Settings", WARM, "4"),
 ];
 console.table(all);
 process.exit(0);

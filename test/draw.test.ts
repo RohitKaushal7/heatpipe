@@ -93,6 +93,27 @@ test("every screen says when the daemon doesn't answer, and nothing on it looks 
     }
 });
 
+test("what Settings and History say is worked out once, not at every drawing or answer of the daemon", () => {
+  const x = shown([]);
+  const some = x.past.runs;
+  x.past.runs = Array.from({ length: 20_000 }, (_, i) => ({ ...some[i % some.length]!, id: `x${i}` }));
+  const d = makeDrawer();
+  const look = (screen: Screen, o: Partial<Shown> = {}) => {
+    const s = testSheet(123, 38);
+    const start = performance.now();
+    d.draw(s, { ...firstView(NOW - 60_000), screen }, { ...x, ...o }, NOW);
+    return { took: performance.now() - start, text: s.toString() };
+  };
+  const first = look("settings");
+  look("history");
+  // (the best of a few: whatever else the laptop does at that moment isn't meant)
+  const again = Array.from({ length: 5 }, () => look("settings", { status: statusOf([], NOW) }));
+  expect(Math.min(...again.map((a) => a.took))).toBeLessThan(first.took / 4);
+  expect(again[0]!.text).toBe(first.text);
+  // What is set, or the value of waiting, changes it at once.
+  expect(look("settings", { waitingCosts: 0.01 }).text).not.toBe(first.text);
+});
+
 test("the output that is shown is the chosen run's", () => {
   const d = makeDrawer();
   const v = { ...firstView(NOW), run: "7be2f4", open: true };
