@@ -8,6 +8,7 @@ import type { ProjectDirs } from "./dirs.ts";
 import type { Running } from "./exec.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { dropRunDir, MismatchError, RUNS } from "./layer.ts";
+import { dropCgroup, type Loads, makeLoad, runCgroup } from "./load.ts";
 import { InstallError, type Known, type Ran, runIn, runRequest } from "./run.ts";
 import type { Store } from "./store.ts";
 import { ToolsError } from "./tools.ts";
@@ -17,6 +18,7 @@ type Work = (
   say: (msg: ToLaptop, body?: Uint8Array) => Promise<void>,
   onStart: (r: Running, isCommand: boolean) => void,
   gone: AbortSignal,
+  cgroup: string | null,
 ) => Promise<Ran>;
 type Laptop = Pick<Wire<unknown, ToLaptop>, "send" | "raw">;
 export type Place = { project: ProjectDirs; store: Store; base: BaseInfo | null };
@@ -60,6 +62,7 @@ export class Run {
     readonly dir: string,
     readonly how: { maxMs: number; tty: Size | null; keep: boolean },
     work: Work,
+    readonly loads: Loads,
   ) {
     this.#cut.promise.catch(() => {});
     this.#journal = openJournal(path.join(dir, "journal"));
@@ -74,6 +77,7 @@ export class Run {
       return this.#say(msg, bytes);
     };
     let last: ToLaptop;
+    let cgroup: string | null = null;
     try {
       // From here, because an install before the command can hang too.
       clock = setTimeout(() => {
@@ -88,13 +92,19 @@ export class Run {
         this.#command = r;
         for (const what of this.#early.splice(0)) what(r);
       };
-      this.#working = work(say, onStart, this.#gone.signal);
+      cgroup = await runCgroup(this.id);
+      if (cgroup) this.loads.follow(this.id, cgroup);
+      this.#working = work(say, onStart, this.#gone.signal, cgroup);
       this.#ran = await Promise.race([this.#working, this.#cut.promise]);
       last = { t: "exit", ...this.#ran.ended };
     } catch (e) {
       last = { t: "error", ...reasonFor(e as Error) };
     }
     clearTimeout(clock);
+    const used = this.loads.end(this.id);
+    if (cgroup) void Promise.allSettled([this.#working]).then(() => dropCgroup(cgroup!));
+    // (a command that was over before anyone looked has no memory to speak of)
+    if (last.t === "exit" && used) last = { ...last, cpuMs: used.cpuMs, ram: used.ram || undefined };
     if (this.#stopped) last = { t: "error", ...this.#stopped, ran: this.#ran !== null };
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();
@@ -241,7 +251,10 @@ export class Runs {
   #usedAt = performance.now();
   /** The machine is about to go, by whose word, and since when. */
   #closed: { by: "daemon" | "check" | "itself"; at: number } | null = null;
-  constructor(readonly root = RUNS) {}
+  constructor(
+    readonly root = RUNS,
+    readonly loads = makeLoad(),
+  ) {}
 
   get inUse(): boolean {
     return this.#all.size > 0;
@@ -278,7 +291,7 @@ export class Runs {
     if (this.#all.has(id)) throw new Error(`There is a run ${id} already.`);
     const dir = path.join(this.root, id);
     mkdirSync(dir, { recursive: true });
-    const run = new Run(id, project, dir, how, work(dir));
+    const run = new Run(id, project, dir, how, work(dir), this.loads);
     this.#all.set(id, run);
     return run;
   }
@@ -289,7 +302,8 @@ export class Runs {
       id,
       project.key,
       { maxMs, tty, keep },
-      (dir) => (say, onStart, gone) => runRequest(dir, project, store, base, req, body, say, onStart, gone),
+      (dir) => (say, onStart, gone, cgroup) =>
+        runRequest(dir, project, store, base, req, body, say, onStart, gone, cgroup),
     );
   }
   /** A command in the folder that a failed run left. */
@@ -301,11 +315,11 @@ export class Runs {
       throw new Error(
         `There is no folder of a run ${into} here. One is held for an hour after a run with --keep has failed.`,
       );
-    return this.#add(id, kept.project, { maxMs, tty, keep: false }, () => async (say, onStart) => {
+    return this.#add(id, kept.project, { maxMs, tty, keep: false }, () => async (say, onStart, _, cgroup) => {
       kept.visitors++;
       try {
         await say({ t: "started", ms: { apply: 0, verify: 0 } });
-        const ended = await runIn({ ...enter, env: { ...enter.env, ...env }, argv, tty }, say, onStart);
+        const ended = await runIn({ ...enter, env: { ...enter.env, ...env }, argv, tty, cgroup }, say, onStart);
         return { ended, enter, sendFiles: async () => {} };
       } finally {
         kept.visitors--;

@@ -31,6 +31,8 @@ export type Enter = {
   tty?: Size | null;
   /** Starts here instead: the laptop's own path of the folder. */
   at?: string;
+  /** Where the kernel counts what it uses. */
+  cgroup?: string | null;
 };
 /** Written at every start of the runner, so that they are this version's. Last in PATH: one the project brought itself counts. */
 export async function writeStandIns(): Promise<void> {
@@ -61,7 +63,9 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
   // would leave a command running for good.
   const tied = ["setpriv", "--pdeathsig", "KILL"];
   // Ctrl-C is for the command alone (enter.sh turns it back on): unshare would end by it too, and hide the command's exit code.
-  const deaf = ["sh", "-c", 'trap "" INT TERM; exec "$@"', "sh"];
+  // It also joins the run's cgroup, before anything of the run exists, so that all of it is counted.
+  const join = '[ -z "$HP_CGROUP" ] || echo 0 2>/dev/null > "$HP_CGROUP/cgroup.procs"; unset HP_CGROUP';
+  const deaf = ["sh", "-c", `trap "" INT TERM; ${join}; exec "$@"`, "sh"];
   // The runner is the last thing the kernel should end when memory runs out; what it runs is as any other program.
   const plain = ["choom", "-n", "0", "--"];
   const spaces = ["unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc"];
@@ -97,6 +101,7 @@ export function enterCommand(e: Enter): { cmd: string[]; env: Record<string, str
       HP_CWD: e.cwd,
       HP_SCRATCH: e.scratch,
       HP_AT: e.at ?? "",
+      HP_CGROUP: e.cgroup ?? "",
       HP_TTY: e.tty ? "1" : "",
     },
   };

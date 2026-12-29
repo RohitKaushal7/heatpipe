@@ -59,8 +59,8 @@ export function tunnel(m: Machine): Promise<Tunnel> {
     await installRunner(m);
     return openTunnel(m, path.join(await tempDir(), "s"));
   };
-  if (!tunnels.has(m.host)) tunnels.set(m.host, open());
-  return tunnels.get(m.host)!;
+  if (!tunnels.has(m.sshConfig)) tunnels.set(m.sshConfig, open()); // (every test machine has the same name)
+  return tunnels.get(m.sshConfig)!;
 }
 /** Talks to the runner about a project. A runner that is just starting again is waited for. */
 export async function link(m: Machine, project: { key: string; name: string }): Promise<ProjectLink> {

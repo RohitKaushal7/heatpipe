@@ -54,5 +54,5 @@ test("what they say to each other is what this number stands for", async () => {
   const hash = new Bun.CryptoHasher("sha256").update(said).digest("hex").slice(0, 12);
   // It changed? If the version before can't work with that, raise SPEAKS. A new field that may be missing needs no new number,
   // unless something goes wrong without a word when the other side doesn't know it. Then put the new hash here.
-  expect([SPEAKS, hash]).toEqual([2, "80d164b9866f"]);
+  expect([SPEAKS, hash]).toEqual([2, "6acb48b84e33"]);
 });

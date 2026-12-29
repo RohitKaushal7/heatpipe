@@ -38,6 +38,7 @@ export async function runRequest(
   onStart: (r: Running, isCommand: boolean) => void,
   /** Aborted when nobody wants it any more. */
   gone: AbortSignal,
+  cgroup: string | null,
 ): Promise<Ran> {
   const folders = [req.folder, ...req.withs];
   let from = 0;
@@ -71,6 +72,7 @@ export async function runRequest(
       ...(req.folder.laptopPath === home ? [] : [[home, req.folder.laptopPath] as [string, string]]),
     ],
     env: { ...tools, ...req.env },
+    cgroup,
   };
 
   if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {

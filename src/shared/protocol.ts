@@ -89,6 +89,24 @@ export type Changes = {
   left: { path: string; why: "ignored" | "starts something" | "too large"; bytes?: number }[];
 };
 
+/** How busy a machine is. Cores are counted in cores: 2.5 is two and a half of them. */
+export type Load = {
+  /** Of each core over the last second, 0 to 1. */
+  cores: number[];
+  /** Bytes in use, and there are. */
+  ram: number;
+  ramOf: number;
+  /** The last 150 s in steps of 5, the newest last: cores in use, and bytes. */
+  recent: [cores: number, ram: number][];
+  /** The last hour's whole minutes, the newest last. `n` counts from the machine's start, also when the runner is started again.
+   * `most` and `ram` are the most there was in it. */
+  minutes: { n: number; cores: number; most: number; ram: number }[];
+  /** How long ago the newest of them ended, in ms. */
+  minutesAgo: number;
+};
+/** What one run has of it. `on`: the cores its threads are on now. `recent` is in the steps of the machine's. */
+export type RunLoad = { cores: number; ram: number; recent: number[]; on: number[] };
+
 /** closing: the machine is about to go and takes nothing new. Ask for another. */
 export type ErrorCode =
   "archive" | "mismatch" | "install" | "base" | "tools" | "time" | "disk" | "closing" | "internal";
@@ -103,8 +121,9 @@ export type Use = {
   /** Since the last use, in ms; 0 while in use. */
   idleFor: number;
   building: boolean;
-  runs: { id: string; project: string; state: "running" | "waiting" | "kept"; for: number }[];
+  runs: { id: string; project: string; state: "running" | "waiting" | "kept"; for: number; load?: RunLoad }[];
   holds: Holds;
+  load?: Load;
 };
 /** `runner` names the process that answers. One that was started again knows nothing of the runs before it. */
 export type Hello = { t: "hello"; runner: string; have: Have; base: BaseInfo | null };
@@ -114,7 +133,8 @@ export type ToLaptop =
   | { t: "base"; info: BaseInfo }
   | { t: "started"; ms: { apply: number; verify: number } }
   | { t: "out"; stream: 1 | 2 }
-  | { t: "exit"; code: number; signal: string | null; ms: number }
+  /** `cpuMs` and `ram`: all the CPU time it used, and the most memory it had. */
+  | { t: "exit"; code: number; signal: string | null; ms: number; cpuMs?: number; ram?: number }
   /** `ran`: the command had started, so there may be something to bring back, and to hold. */
   | { t: "error"; code: ErrorCode; message: string; ran?: boolean }
   /** To `attach`: how much of stdin has arrived here. The laptop goes on from there. */

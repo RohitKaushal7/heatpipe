@@ -42,6 +42,7 @@ async function use(): Promise<Use> {
     project: r.project,
     state: r.state,
     for: Date.now() - r.since,
+    load: runs.loads.run(r.id),
   }));
   const [bases, machine, projects] = await Promise.all([
     currentBases(),
@@ -57,6 +58,7 @@ async function use(): Promise<Use> {
     building: isBuilding(),
     runs: list,
     holds,
+    load: runs.loads.machine(),
   };
 }
 
@@ -215,4 +217,5 @@ const alive = () => writeFile(path.join(path.dirname(RUNNER_SOCKET), "alive"), "
 await alive();
 setInterval(() => void alive().catch(console.error), 20_000); // (off.sh looks at its age)
 setInterval(() => void lookAround().catch(console.error), 250);
+setInterval(() => runs.loads.tick(), 1000);
 serveWires<ToMachine, ToLaptop>(RUNNER_SOCKET, (w) => void session(w).catch(console.error));

@@ -1,0 +1,208 @@
+import { expect, test } from "bun:test";
+import { makeLoad } from "../src/machine/load.ts";
+
+/** A machine whose files say what a test wants, and whose time passes when it says so. */
+function machine(o: { up?: number; cores?: number } = {}) {
+  let up = o.up ?? 1000;
+  const cores = Array.from({ length: o.cores ?? 1 }, () => ({ busy: 100, idle: 100, wait: 0 }));
+  const files = new Map<string, string>();
+  const memory = (total: number, free: number) =>
+    files.set("/proc/meminfo", `MemTotal: ${total} kB\nMemFree: 1 kB\nMemAvailable: ${free} kB\nBuffers: 5 kB\n`);
+  const write = () => {
+    const line = (name: string, c: (typeof cores)[number]) => `${name} ${c.busy} 0 0 ${c.idle} ${c.wait} 0 0 0 0 0`;
+    const all = cores.reduce((a, c) => ({ busy: a.busy + c.busy, idle: a.idle + c.idle, wait: a.wait + c.wait }));
+    files.set("/proc/stat", [line("cpu ", all), ...cores.map((c, i) => line(`cpu${i}`, c)), "intr 5", ""].join("\n"));
+    files.set("/proc/uptime", `${up.toFixed(2)} 5.00\n`);
+  };
+  memory(1000, 400);
+  write();
+  return {
+    ...{ files, cores, memory },
+    load: () => makeLoad({ read: (f) => files.get(f) ?? null }, () => up * 1000),
+    /** So many seconds go by, with each core this busy, from 0 to 1. */
+    pass(seconds: number, ...busy: number[]) {
+      up += seconds;
+      for (const [i, c] of cores.entries()) {
+        c.busy += Math.round(100 * seconds * (busy[i] ?? 0));
+        c.idle += Math.round(100 * seconds * (1 - (busy[i] ?? 0)));
+      }
+      write();
+    },
+    /** What a run used up to now, its processes with the pages they have, and its threads with where they are. */
+    run(usec: number, processes: Record<number, [resident: number, shared: number]>, threads: [string, number][] = []) {
+      files.set("/cg/cpu.stat", `usage_usec ${usec}\nuser_usec 1\nsystem_usec 1\n`);
+      files.set(
+        "/cg/cgroup.procs",
+        Object.keys(processes)
+          .map((p) => `${p}\n`)
+          .join(""),
+      );
+      for (const [pid, [resident, shared]] of Object.entries(processes))
+        files.set(`/proc/${pid}/statm`, `99999 ${resident} ${shared} 5 0 7 0\n`);
+      files.set("/cg/cgroup.threads", threads.map((_, i) => `${7000 + i}\n`).join(""));
+      for (const [i, [state, core]] of threads.entries()) {
+        // (a program can have spaces and brackets in its name)
+        const rest = [state, ...Array(35).fill(1), core, 0, 0];
+        files.set(`/proc/${7000 + i}/stat`, `${7000 + i} (a) b (c) ${rest.join(" ")}\n`);
+      }
+    },
+  };
+}
+
+test("a core's share is what it did since the last look", () => {
+  const m = machine({ cores: 2 });
+  m.files.set("/proc/stat", "cpu 200 0 0 200\ncpu0 100 0 0 100\ncpu1 100 0 0 100\n");
+  const load = m.load();
+  load.tick();
+  expect(load.machine()).toBeUndefined();
+  m.pass(1);
+  m.files.set("/proc/stat", "cpu 250 0 0 350\ncpu0 150 0 0 150\ncpu1 100 0 0 200\n");
+  load.tick();
+  expect(load.machine()!.cores).toEqual([0.5, 0]);
+});
+
+test("a core that waits for the disk is idle", () => {
+  const m = machine();
+  const load = m.load();
+  load.tick();
+  m.cores[0]!.wait += 75;
+  m.pass(0.25, 1);
+  load.tick();
+  expect(load.machine()!.cores).toEqual([0.25]);
+});
+
+test("memory in use is what isn't available", () => {
+  const m = machine();
+  const load = m.load();
+  load.tick();
+  m.pass(1);
+  load.tick();
+  expect(load.machine()).toMatchObject({ ram: 614_400, ramOf: 1_024_000 });
+});
+
+test("the last 150 s come in steps of 5, the newest last", () => {
+  const m = machine({ up: 1000, cores: 2 });
+  const load = m.load();
+  for (let i = 0; i < 200; i++) {
+    load.tick();
+    m.pass(1, i < 190 ? 0.5 : 1, i < 190 ? 0 : 1);
+  }
+  load.tick();
+  const { recent } = load.machine()!;
+  expect(recent.length).toBe(30);
+  expect(recent[0]).toEqual([0.5, 614_400]);
+  expect(recent.at(-1)).toEqual([2, 614_400]);
+});
+
+test("a minute keeps its average and its most, by the machine's own count", () => {
+  const m = machine({ up: 119, cores: 2 });
+  const load = m.load();
+  load.tick();
+  for (let up = 120; up <= 181; up++) {
+    if (up === 150) m.memory(1000, 100);
+    if (up === 151) m.memory(1000, 400);
+    m.pass(1, up <= 149 ? 1 : 0, up === 130 ? 1 : 0);
+    load.tick();
+  }
+  const { minutes, minutesAgo } = load.machine()!;
+  expect(minutes).toEqual([{ n: 2, cores: expect.any(Number), most: 2, ram: 921_600 }]);
+  expect(minutes[0]!.cores).toBeCloseTo(31 / 60, 1);
+  expect(minutesAgo).toBe(1000);
+  // The runner is started again: its first minute isn't a whole one, and the next has the number it would have had.
+  const next = m.load();
+  for (let up = 182; up <= 301; up++) {
+    next.tick();
+    m.pass(1);
+  }
+  next.tick();
+  expect(next.machine()!.minutes.map((x) => x.n)).toEqual([4]);
+  expect(next.machine()!.minutesAgo).toBe(1000);
+});
+
+test("minutes are kept for an hour", () => {
+  const m = machine({ up: 0 });
+  const load = m.load();
+  for (let i = 0; i < 70 * 60; i += 10) {
+    load.tick();
+    m.pass(10);
+  }
+  load.tick();
+  const { minutes } = load.machine()!;
+  expect([minutes.length, minutes.at(-1)!.n]).toEqual([60, 69]);
+});
+
+test("a run's cores, memory and places", () => {
+  const m = machine({ cores: 4 });
+  const load = m.load();
+  m.run(1_000_000, { 11: [500, 100] });
+  load.follow("a", "/cg");
+  load.tick();
+  m.pass(1);
+  m.run(3_500_000, { 11: [500, 100], 12: [50, 50], 13: [1000, 200] }, [
+    ["R", 3],
+    ["S", 1],
+    ["R", 0],
+    ["R", 3],
+  ]);
+  load.tick();
+  expect(load.run("a")).toEqual({ cores: 2.5, ram: 1200 * 4096, recent: [2.5], on: [0, 3] });
+  expect(load.run("b")).toBeUndefined();
+});
+
+test("a run that has ended gives all it used, and the most memory it had", () => {
+  const m = machine();
+  const load = m.load();
+  m.run(0, { 11: [100, 0] });
+  load.follow("a", "/cg");
+  for (const [usec, pages] of [
+    [500_000, 900],
+    [700_000, 200],
+  ] as const) {
+    m.pass(1);
+    m.run(usec, { 11: [pages, 0] });
+    load.tick();
+  }
+  m.run(1_234_567, {});
+  expect(load.end("a")).toEqual({ cpuMs: 1235, ram: 900 * 4096 });
+  expect(load.end("a")).toBeNull();
+  expect(load.run("a")).toBeUndefined();
+});
+
+test("one without a cgroup gives null", () => {
+  const load = machine().load();
+  load.tick();
+  expect(load.end("a")).toBeNull();
+  load.follow("b", "/nowhere");
+  load.tick();
+  expect(load.run("b")).toBeUndefined();
+  expect(load.end("b")).toBeNull();
+});
+
+test("a process that goes while it is read is left out", () => {
+  const m = machine();
+  const load = m.load();
+  m.run(0, {});
+  load.follow("a", "/cg");
+  m.pass(1);
+  m.run(100_000, { 11: [100, 0], 12: [300, 0] }, [
+    ["R", 0],
+    ["R", 0],
+  ]);
+  m.files.delete("/proc/12/statm");
+  m.files.delete("/proc/7000/stat");
+  load.tick();
+  expect(load.run("a")).toEqual({ cores: 0.1, ram: 100 * 4096, recent: [0.1], on: [0] });
+});
+
+test("a machine that doesn't say how busy it is has no load, and no NaN", () => {
+  const m = machine();
+  const load = m.load();
+  load.tick();
+  load.tick(); // (twice in the same moment)
+  expect(load.machine()?.cores ?? [0]).toEqual([0]);
+  m.files.clear();
+  const none = m.load();
+  none.tick();
+  none.tick();
+  expect(none.machine()).toBeUndefined();
+});
