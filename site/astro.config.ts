@@ -15,6 +15,8 @@ const pathsForBrowsers = {
 
 export default defineConfig({
   output: "static",
+  // (its default takes the space out between two words when a tag begins on the next line)
+  compressHTML: true,
   devToolbar: { enabled: false },
   markdown: { shikiConfig: { theme: "css-variables" } },
   vite: {

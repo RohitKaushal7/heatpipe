@@ -1,0 +1,204 @@
+---
+import { MINUTES } from "../agents/model.ts";
+import { FIRST, MOST, pictureOf, slowness } from "../agents/picture.ts";
+
+const first = pictureOf(FIRST);
+const names = ["Laptop alone", "With heatpipe"];
+const ticks = [0, 3, 6, 9, 12, 15];
+const ramp = [1, 1.5, 2.2, 3, 4].map(slowness).join(", ");
+---
+
+<section id="agents" class="part">
+  <div class="grid items-end gap-x-[clamp(32px,5vw,80px)] gap-y-6 md:grid-cols-[1.62fr_1fr]">
+    <h2 class="title-large">
+      <span class="inline-flex items-baseline gap-[.12em] whitespace-nowrap">
+        <button type="button" class="step js-only" data-fewer aria-label="One agent fewer">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"></path></svg>
+        </button>
+        <b class="min-w-[.62em] text-center font-semibold text-glow tabular-nums" data-count>{FIRST}</b>
+        <button type="button" class="step js-only" data-more aria-label="One agent more">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6 2v8"></path></svg>
+        </button>
+      </span>
+      <span data-who>{first.who}</span>,<br />one laptop
+    </h2>
+    <p class="text-[clamp(17px,1.35vw,20px)] text-soft">
+      Each edits for a minute, runs something heavy, and waits for it. On one laptop they wait for each other.
+      <b class="font-semibold text-ink" data-sums aria-live="polite">{first.sums}</b>
+    </p>
+  </div>
+
+  <div class="relative mt-[clamp(32px,4vw,60px)]" data-plots>
+    {
+      first.sides.map((s, i) => (
+        <div class:list={["panel", i === 0 && "mb-11 max-md:mb-9"]} data-panel>
+          <div class="max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-x-2.5">
+            <h3 class="text-[clamp(17px,1.4vw,20px)] leading-tight font-semibold tracking-[-.01em]">{names[i]}</h3>
+            <p
+              class="text-[clamp(30px,4.4vw,66px)] leading-none font-semibold tracking-[-.04em] tabular-nums max-md:-order-1 md:mt-2.5"
+              data-waiting
+            >
+              {s.waiting}
+            </p>
+            <p class="text-[clamp(13px,1.05vw,15px)] leading-[1.35] text-soft max-md:mt-1 max-md:w-full md:mt-1.5" data-done>
+              {s.done}
+            </p>
+          </div>
+          <div class="plot">
+            {ticks.map((m) => <i class="absolute inset-y-0 w-px bg-ground-b" style={`left:${(m / MINUTES) * 100}%`} />)}
+            <div class="bars reveal" style={`--row:${100 / FIRST}%`} data-bars>
+              {Array.from({ length: MOST }, (_, a) => (
+                <i class="absolute inset-x-0 h-px bg-wire" style={s.lines[a] && `top:${s.lines[a]}`} hidden={a >= FIRST} data-row />
+              ))}
+              {s.bars.map((b) => (
+                <i
+                  class="bar"
+                  style={`left:${b.left};width:${b.width};top:${b.top};background:${b.color}`}
+                  data-key={b.key}
+                  data-says={b.says}
+                />
+              ))}
+            </div>
+            <div class="reveal relative mt-5 h-[17px]">
+              <svg class="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 179 54" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id={`t${i}`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="54" y2="0">
+                    <stop offset="0" stop-color="var(--idle)" />
+                    <stop offset=".4" stop-color="var(--heat-45)" />
+                    <stop offset=".7" stop-color="var(--heat-60)" />
+                    <stop offset="1" stop-color="var(--heat-88)" />
+                  </linearGradient>
+                </defs>
+                <path d={s.line} fill="none" stroke={`url(#t${i})`} stroke-width="2.5" vector-effect="non-scaling-stroke" data-line />
+              </svg>
+            </div>
+            <p class="absolute right-0 bottom-[21px] text-[13px] leading-none text-soft" data-degrees>
+              {s.degrees}
+            </p>
+          </div>
+        </div>
+      ))
+    }
+    <div class="panel" aria-hidden="true">
+      <span class="max-md:hidden"></span>
+      <div class="relative h-8 font-mono text-[13px] leading-8 text-dim">
+        {
+          ticks.map((m, i) => (
+            <span
+              class:list={["absolute whitespace-nowrap", i === 0 ? "" : i === 5 ? "-translate-x-full" : "-translate-x-1/2", i % 2 === 1 && i < 5 && "max-sm:hidden"]}
+              style={`left:${(m / MINUTES) * 100}%`}
+            >
+              {m === 0 ? "0" : `${m} min`}
+            </span>
+          ))
+        }
+      </div>
+    </div>
+    <p class="tip" data-tip hidden></p>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-baseline gap-x-7 gap-y-1.5 text-sm text-soft">
+    <span>as fast as usual<i class="mx-2.5 inline-block h-[9px] w-[120px] rounded-full" style={`background:linear-gradient(90deg, ${ramp})`}></i>4 times slower</span>
+    <span><i class="mr-2.5 inline-block h-[9px] w-[18px] rounded-[2px] bg-cold"></i>waits for the machine to start</span>
+    <details>
+      <summary class="cursor-pointer underline decoration-spine underline-offset-4">A model, not a measurement</summary>
+      <p class="mt-2 max-w-[88ch]">
+        An 8-core laptop that slows down when hot, a 16-core machine whose cores are a quarter slower one by one, a 45 s cold start. Each agent edits
+        for a minute or so, then runs tests, a type check or a render, and waits for it.
+      </p>
+    </details>
+  </div>
+</section>
+
+<script>
+  import "../agents/chart.ts";
+</script>
+
+<style>
+  .step {
+    display: inline-grid;
+    place-items: center;
+    align-self: center;
+    width: max(44px, 0.5em);
+    height: max(44px, 0.5em);
+    border-radius: 99px;
+    background: #1f1729;
+    cursor: pointer;
+    transition:
+      background 0.2s,
+      color 0.2s,
+      scale 0.2s;
+  }
+  .step svg {
+    width: 44%;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    fill: none;
+  }
+  .step:hover {
+    background: var(--heat-88);
+    color: var(--chosen);
+  }
+  .step:active {
+    scale: 0.94;
+  }
+  .step[aria-disabled="true"] {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+  .panel {
+    display: grid;
+    grid-template-columns: clamp(110px, 15vw, 220px) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .plot {
+    position: relative;
+  }
+  .bars {
+    position: relative;
+    height: clamp(150px, 13.5vw, 208px);
+  }
+  /* (the plot is made by the build and by the browser) */
+  .bars :global(.bar) {
+    position: absolute;
+    height: min(34px, calc(var(--row) * 0.72));
+    min-width: 2px;
+    border-right: 1px solid var(--page);
+    border-radius: 3px;
+    translate: 0 -50%;
+    transition-property: left, width, top, height, background, opacity;
+    transition-duration: 0.7s;
+    transition-timing-function: var(--ease-settle);
+  }
+  .bars :global(.new) {
+    height: 0;
+    opacity: 0;
+  }
+  [data-plots]:global(.before) .reveal {
+    clip-path: inset(-20px 100% -20px 0);
+  }
+  [data-plots]:global(.goes) .reveal {
+    clip-path: inset(-20px 0 -20px 0);
+    transition: clip-path 2.4s cubic-bezier(0.3, 0.6, 0.4, 1);
+  }
+  .tip {
+    position: absolute;
+    z-index: 2;
+    max-width: min(340px, calc(100% - 16px));
+    padding: 8px 13px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--chosen);
+    font-size: 14px;
+    line-height: 1.4;
+    translate: -50% -100%;
+    pointer-events: none;
+  }
+  @media (width < 48rem) {
+    .panel {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 14px;
+    }
+  }
+</style>

@@ -1,0 +1,82 @@
+---
+import { getCollection } from "astro:content";
+import type { MarkdownHeading } from "astro";
+import Nav from "../../components/Nav.astro";
+import { byOrder, FIRST, pageOf, publish, slugOf } from "../../docs/links.ts";
+import Page from "../../layouts/Page.astro";
+
+export async function getStaticPaths() {
+  const docs = (await getCollection("docs")).toSorted((a, b) => byOrder(a.id, b.id));
+  const files = docs.map((d) => d.id);
+  const menu = docs.map((d) => {
+    const title = d.body?.match(/^# (.+)$/m)?.[1] ?? d.id;
+    return { file: d.id, title: d.id === FIRST ? "Start here" : title.split(":")[0]! };
+  });
+  return docs.map((d, i) => {
+    if (!d.rendered) throw new Error(`${d.id} has no text`);
+    const headings = (d.rendered.metadata?.headings ?? []) as MarkdownHeading[];
+    const parts = headings.filter((h) => h.depth === 2);
+    const about =
+      d.body
+        ?.match(/^(?!#|\||```|- )\S.*(?:\n\S.*)*/m)?.[0]
+        .replace(/\s+/g, " ")
+        .replace(/[`*]|\]\([^)]*\)|\[/g, "") ?? "";
+    const props = {
+      file: d.id,
+      title: menu[i]!.title,
+      html: publish(d.rendered.html, d.id, files),
+      menu,
+      parts,
+      about,
+    };
+    return { params: { page: slugOf(d.id) }, props };
+  });
+}
+const { file, title, html, menu, parts, about } = Astro.props;
+const at = menu.findIndex((m) => m.file === file);
+const next = menu[at + 1];
+---
+
+<Page title={`${title} · heatpipe`} description={about.length > 160 ? `${about.slice(0, 157).replace(/\s\S*$/, "")}…` : about}>
+  <Nav />
+  <div class="grid gap-x-gap gap-y-10 px-gutter pt-8 pb-28 md:pt-14 lg:grid-cols-[210px_minmax(0,1fr)]">
+    <nav class="self-start text-base lg:sticky lg:top-10" aria-label="Docs">
+      <ul class="flex flex-wrap gap-x-6 gap-y-2 lg:block lg:space-y-2.5">
+        {
+          menu.map((m) => (
+            <li>
+              <a
+                class:list={["plain", m.file === file ? "font-semibold text-ink" : "text-soft hover:text-ink"]}
+                href={pageOf(m.file)}
+                aria-current={m.file === file ? "page" : undefined}
+              >
+                {m.title}
+              </a>
+              {m.file === file && parts.length > 1 && (
+                <ul class="mt-2.5 mb-4 space-y-1.5 text-[15px] max-lg:hidden">
+                  {parts.map((h) => (
+                    <li>
+                      <a class="plain block leading-snug text-dim hover:text-ink" href={`#${h.slug}`}>
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <main id="main" class="min-w-0">
+      <article class="prose" set:html={html} />
+      {
+        next && (
+          <p class="mt-20 max-w-[72ch] border-t border-hairline pt-6 text-soft">
+            Next: <a class="text-ink" href={pageOf(next.file)}>{next.title}</a>
+          </p>
+        )
+      }
+    </main>
+  </div>
+</Page>

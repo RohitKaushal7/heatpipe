@@ -32,7 +32,8 @@ const STAND_INS = new Set([
   ...[...SHOP.commands, ...SHOP.renders].map((rule) => rule.split(" ")[0]!),
 ]);
 /** Variables that go along whatever they are set to, or that heatpipe leaves out without a word. */
-const NEVER_ASKED = /^(TZ|LANG|LC_\w+|TERM|COLUMNS|LINES|CI|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|GIT_\w*|HUSKY\w*)$/;
+const NEVER_ASKED =
+  /^(TZ|LANG|LC_\w+|TERM|COLUMNS|LINES|CI|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|GIT_\w*|HUSKY\w*)$/;
 const NO_RULE = `here: none of ${SHOP.name}'s rules is about it, or it is one that always stays here`;
 const HERE = "It runs on your laptop";
 const THERE = "It runs on the machine";
@@ -56,7 +57,8 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   };
   const pass = (answer: string) => rows.push({ question: QUESTIONS[rows.length]!, answer });
 
-  if (argv.length === 0) return end(false, "Type a command, and heatpipe says where it would run", [], "Nothing to run yet");
+  if (argv.length === 0)
+    return end(false, "Type a command, and heatpipe says where it would run", [], "Nothing to run yet");
   if (/[;&|`]|\$\(/.test(text))
     return end(false, "In a shell, each part of such a line is looked at by itself", [], "Try them one by one");
   const isTerminal = o.isTerminal ?? true;
@@ -68,12 +70,14 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
     // The same without what makes it stay, to tell one from the other.
     const calm = argv.filter((w) => !/^(--(watch(All)?|help|version)(=.*)?|-[wvh])$/.test(w));
     const isOne = matchRule(calm, ROUTE) !== null;
-    if (isOne) return end(false, "It is, but not in this form: it would go on for ever, or only print a line", [NO_RULE]);
+    if (isOne)
+      return end(false, "It is, but not in this form: it would go on for ever, or only print a line", [NO_RULE]);
     if (isCaught) return end(false, `No, so the real ${program} starts at once`, [NO_RULE]);
     return end(false, `No. Nothing on it starts with ${program}, so heatpipe never even sees it`, [NO_RULE]);
   }
   const rule = `rule: ${match.rule}, in ${SHOP.config}`;
-  if (set.includes("HEATPIPE=off")) return end(false, "HEATPIPE=off says not to ask", ["here: HEATPIPE=off is set", rule]);
+  if (set.includes("HEATPIPE=off"))
+    return end(false, "HEATPIPE=off says not to ask", ["here: HEATPIPE=off is set", rule]);
   const isAsTyped = plainForm(argv).join(" ") === argv.join(" ");
   pass(isAsTyped ? `Yes: ${match.rule}` : `Yes. It is another way to type ${match.rule}`);
 
@@ -105,8 +109,9 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
       rule,
     ]);
   const seconds = verdict.patience / 1000;
-  return end(true, `No, so one is started. If it isn't ready within ${seconds} s, the command runs on your laptop after all`, [
-    `on the machine, if one is ready within ${seconds} s, else here: none is up, and ${why}`,
-    rule,
-  ]);
+  return end(
+    true,
+    `No, so one is started. If it isn't ready within ${seconds} s, the command runs on your laptop after all`,
+    [`on the machine, if one is ready within ${seconds} s, else here: none is up, and ${why}`, rule],
+  );
 }

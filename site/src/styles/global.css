@@ -133,3 +133,123 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* What does nothing without a script isn't there without one. */
+html:not(.js) .js-only {
+  display: none !important;
+}
+
+/* The docs. Their text comes from Markdown, so it can't carry classes. */
+.prose {
+  & > * {
+    max-width: 72ch;
+  }
+  & h1 {
+    font-size: clamp(34px, 4vw, 54px);
+    font-weight: 600;
+    letter-spacing: -0.032em;
+    line-height: 1.05;
+    text-wrap: balance;
+    max-width: 22ch;
+  }
+  & h2 {
+    margin-top: 2.2em;
+    font-size: clamp(24px, 2vw, 29px);
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 1.15;
+  }
+  & h3 {
+    margin-top: 1.9em;
+    font-size: 19px;
+    font-weight: 600;
+  }
+  & :is(p, ul, ol, .wide, pre) {
+    margin-top: 1.05em;
+  }
+  & :is(h2, h3) + * {
+    margin-top: 0.75em;
+  }
+  & ul {
+    list-style: "–  ";
+    padding-left: 1.1em;
+  }
+  & ol {
+    list-style: decimal;
+    padding-left: 1.4em;
+  }
+  & li + li {
+    margin-top: 0.45em;
+  }
+  & li::marker {
+    color: var(--dim);
+  }
+  & strong {
+    font-weight: 600;
+  }
+  & :not(pre) > code {
+    padding: 0.12em 0.36em;
+    border-radius: 5px;
+    background: var(--chosen);
+    font-size: 0.88em;
+    overflow-wrap: anywhere;
+  }
+  & a code {
+    text-decoration: inherit;
+  }
+  & pre {
+    max-width: 100%;
+    padding: 18px 20px;
+    border-radius: 10px;
+    background: var(--ground-b) !important;
+    font-size: 14.5px;
+    line-height: 1.7;
+    overflow-x: auto;
+  }
+  & .wide {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  & table {
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  & :is(th, td) {
+    padding: 11px 26px 11px 0;
+    border-top: 1px solid var(--hairline);
+    text-align: left;
+    vertical-align: baseline;
+  }
+  & thead td {
+    border-top: 0;
+  }
+  & td:last-child {
+    min-width: 220px;
+  }
+  & td code {
+    white-space: nowrap;
+  }
+  & th {
+    border-top: 0;
+    font-weight: 600;
+  }
+  /* (a table whose head is empty has none) */
+  & thead:not(:has(th)) {
+    display: none;
+  }
+}
+:root {
+  --astro-code-foreground: var(--ink);
+  --astro-code-background: transparent;
+  --astro-code-token-comment: var(--dim);
+  --astro-code-token-constant: #cdb8ff;
+  --astro-code-token-string: #e9d8c4;
+  --astro-code-token-string-expression: #e9d8c4;
+  --astro-code-token-keyword: var(--color-laptop);
+  --astro-code-token-function: var(--ink);
+  --astro-code-token-parameter: var(--ink);
+  --astro-code-token-punctuation: var(--soft);
+  --astro-code-token-link: var(--ink);
+}

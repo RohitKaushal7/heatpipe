@@ -1,6 +1,6 @@
 ---
-import mono from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
 import sans from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url";
+import mono from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
 import favicon from "../../../brand/favicon.svg?url";
 import { C, heat } from "../../../src/status/colors.ts";
 import "../styles/global.css";
@@ -33,6 +33,7 @@ const colors = [
     <link rel="icon" type="image/svg+xml" href={favicon} />
     <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
     <link rel="preload" as="font" type="font/woff2" href={mono} crossorigin />
+    <script is:inline>document.documentElement.classList.add("js");</script>
     <style is:inline set:html={`:root{${colors}}`} />
   </head>
   <body>

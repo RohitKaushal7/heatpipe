@@ -1,12 +1,18 @@
 import { beforeAll, expect, test } from "bun:test";
+import { exists } from "node:fs/promises";
 import nodePath from "node:path";
+import { MINUTES, simulate } from "../site/src/agents/model.ts";
+import { MOST, pictureOf } from "../site/src/agents/picture.ts";
+import { type Box, sceneOf } from "../site/src/camera/scene.ts";
+import { REPO } from "../site/src/data/project.ts";
+import { linkFrom } from "../site/src/docs/links.ts";
 import { ask } from "../site/src/routing/ask.ts";
 import { basename, normalize } from "../site/src/routing/paths.ts";
 import { SHOP } from "../site/src/routing/shop.ts";
 import { resolveProject } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
-import { matchRule } from "../src/laptop/heavy.ts";
 import { detectProject } from "../src/laptop/detect.ts";
+import { matchRule } from "../src/laptop/heavy.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 // What the website says about routing is what heatpipe does.
@@ -52,7 +58,14 @@ async function why(line: string, ms: number | null): Promise<string[]> {
   const match = matchRule(argv, route);
   if (ms !== null && match) {
     const db = openDb(state);
-    const it = { project: p.key, command: line, rule: match.rule, key: match.key, because: "short" as const, reason: "" };
+    const it = {
+      project: p.key,
+      command: line,
+      rule: match.rule,
+      key: match.key,
+      because: "short" as const,
+      reason: "",
+    };
     db.ranHere({ ...it, at: 1_000_000, endedAt: 1_000_000 + ms, code: 0 });
   }
   const env: Record<string, string> = {
@@ -102,13 +115,31 @@ for (const [line, ms] of LINES)
 test("with a machine up it goes there, but for what is quick", async () => {
   const code = await Bun.file(nodePath.resolve(import.meta.dir, "../src/commands/route.ts")).text();
   const up = ask("pnpm test", { ms: 90_000, up: true });
-  expect(up).toMatchObject({ there: true, why: ["on the machine: one is up", expect.stringContaining("rule: pnpm test")] });
+  expect(up).toMatchObject({
+    there: true,
+    why: ["on the machine: one is up", expect.stringContaining("rule: pnpm test")],
+  });
   expect(code).toContain(`tell("${up.why[0]}")`);
   expect(ask("pnpm test", { ms: 2_000, up: true })).toMatchObject({ there: false });
 });
 
 test("whatever is typed gets an answer", () => {
-  for (const line of ["", "   ", "=", "'", '"pnpm test', "pnpm", "--", "A=1", "< x", "pnpm test && rm x", "é ü 🙂", "x".repeat(5000), "$(x)", "\\"])
+  for (const line of [
+    "",
+    "   ",
+    "=",
+    "'",
+    '"pnpm test',
+    "pnpm",
+    "--",
+    "A=1",
+    "< x",
+    "pnpm test && rm x",
+    "é ü 🙂",
+    "x".repeat(5000),
+    "$(x)",
+    "\\",
+  ])
     for (const up of [true, false]) {
       const a = ask(line, { ms: null, up });
       expect(a.rows.length).toBeGreaterThan(0);
@@ -117,8 +148,89 @@ test("whatever is typed gets an answer", () => {
 });
 
 test("paths come out as Node has them", () => {
-  for (const p of ["a/b/../c", "./x", "/a//b/", "node_modules/.bin/../typescript/bin/tsc", "..", "../../a", "", ".", "/", "a/", "/../a"]) {
+  for (const p of [
+    "a/b/../c",
+    "./x",
+    "/a//b/",
+    "node_modules/.bin/../typescript/bin/tsc",
+    "..",
+    "../../a",
+    "",
+    ".",
+    "/",
+    "a/",
+    "/../a",
+  ]) {
     expect([p, normalize(p)]).toEqual([p, nodePath.posix.normalize(p)]);
     expect([p, basename(p)]).toEqual([p, nodePath.posix.basename(p)]);
   }
+});
+
+test("the agents: a machine gets more done, nobody runs two things at once, and all of it fits in the time", () => {
+  for (let n = 1; n <= MOST; n++) {
+    const [alone, helped] = [simulate(n, false), simulate(n, true)];
+    expect(helped.done).toBeGreaterThan(alone.done);
+    expect(helped.waiting).toBeLessThan(alone.waiting);
+    for (const runs of [...alone.runs, ...helped.runs]) {
+      let end = 0;
+      for (const r of runs) {
+        expect(r.from).toBeGreaterThanOrEqual(end);
+        expect(r.begins).toBeGreaterThanOrEqual(r.from);
+        expect(r.to).toBeGreaterThanOrEqual(r.begins);
+        end = r.to;
+      }
+      expect(end).toBeLessThanOrEqual(MINUTES * 60);
+    }
+    for (const s of pictureOf(n).sides) expect(new Set(s.bars.map((b) => b.key)).size).toBe(s.bars.length);
+  }
+});
+
+test("every link in the docs leads to a page, or to a file on GitHub that is in the repo", async () => {
+  const top = nodePath.dirname(import.meta.dir);
+  const pages = ["README.md", ...new Bun.Glob("docs/*.md").scanSync(top)];
+  for (const file of pages) {
+    const text = await Bun.file(`${top}/${file}`).text();
+    for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const to = linkFrom(file, href!, pages);
+      if (/^https?:/.test(href!)) expect(to).toBe(href!);
+      else if (to.startsWith(`${REPO}/blob/main/`)) {
+        const target = to.slice(`${REPO}/blob/main/`.length).split("#")[0]!;
+        expect([file, href, await exists(`${top}/${target}`)]).toEqual([file, href, true]);
+      } else expect([file, href, to]).toEqual([file, href, expect.stringMatching(/^(\/docs(\/[\w-]+)?)?(#.+)?$/)]);
+    }
+  }
+  expect(linkFrom("docs/routing.md", "machines.md#the-watcher", pages)).toBe("/docs/machines#the-watcher");
+  expect(linkFrom("docs/routing.md", "../README.md", pages)).toBe("/docs");
+  expect(linkFrom("docs/status.md", "../DESIGN.md", pages)).toBe(`${REPO}/blob/main/DESIGN.md`);
+  expect(linkFrom("README.md", "examples", pages)).toBe(`${REPO}/blob/main/examples`);
+});
+
+test("the picture: nothing is cut off or lies on something else, in any window", () => {
+  const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (let w = 320; w <= 2560; w += 20)
+    for (const h of [680, 740, 844, 900, 1080, 1440]) {
+      // As the page has it: 5vw at the sides, and the text as high as it is about at that width.
+      const gutter = Math.min(72, Math.max(20, w * 0.05));
+      const [switchEnds, textEnds] =
+        w < 760 ? [w < 400 ? 372 : 340, w < 400 ? 400 : 372] : [400 + w * 0.05, 400 + w * 0.05];
+      const s = sceneOf(w, h, { gutter, switchEnds, textEnds });
+      const at = `${w} by ${h}`;
+      const machine = { ...s.manifold, y: s.cores[0]!.y, h: s.manifold.y + s.manifold.h - s.cores[0]!.y };
+      expect([at, s.core > 14, s.deck.y >= textEnds, s.deck.y < h]).toEqual([at, true, true, true]);
+      expect([at, meets(machine, s.deck), machine.x + machine.w <= w]).toEqual([at, false, true]);
+      const laptopSays = { ...s.laptopSays, w: s.isTall ? 82 : 100, h: s.isTall ? 40 : 52 };
+      expect([at, meets(laptopSays, s.deck), meets(laptopSays, machine)]).toEqual([at, false, false]);
+      for (const pipe of s.pipes)
+        for (const [x, y] of pipe) if (x > w || y < machine.y) throw new Error(`${at}: a pipe`);
+      if (s.isTall) expect([at, s.machineSays.y + 36 < s.laptopSays.y]).toEqual([at, true]);
+      if (!s.jobs) continue;
+      const jobs = { ...s.jobs, w: s.isTall ? 120 : 225, h: 80 };
+      expect([at, meets(jobs, machine), meets(jobs, s.deck), jobs.x + jobs.w <= w, jobs.y + 80 <= h]).toEqual([
+        at,
+        false,
+        false,
+        true,
+        true,
+      ]);
+    }
 });
