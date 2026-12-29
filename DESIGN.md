@@ -101,6 +101,8 @@ A base with six cores above it: the laptop below, cool, and its work spread over
 | `logo-on-dark.svg`, `logo-on-light.svg` | with the name                                                                            |
 
 It is drawn on a grid of 14: cores of 4 with 1 between them, a base of 14 by 4. So it is sharpest at 14 pixels and its multiples.
+Where icons have another size, as 12 in a desktop's bar, it takes that size and its gaps are redrawn to fall on whole pixels. It is never larger than the
+icons beside it: a square this full looks larger than it is.
 Beside the name it is as tall as the `h`, and its base stands on the line that the letters stand on. The name is always small letters, in
 JetBrains Mono Bold.
 
