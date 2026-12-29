@@ -207,7 +207,7 @@ test("a Docker that hangs holds up a command for a while, and not for ever", asy
     const [two, other] = [await laptop({ config: account("one", a!) + account("two", b!), times }), await repo()];
     expect((await two.heatpipe(other, WHICH)).stdout).toBe("b\n");
     // Well again, it gets its commands back.
-    await a!.sh("pkill -x sleep; cd /usr/local/bin; cp docker-real docker");
+    await a!.sh("cd /usr/local/bin; cp docker-real docker-new; mv docker-new docker; pkill -x sleep");
     let last = "";
     for (let i = 0; i < 30 && last !== "a\n"; i++, await Bun.sleep(300))
       last = (await two.heatpipe(other, WHICH)).stdout;

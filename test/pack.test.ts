@@ -3,7 +3,15 @@ import { rm, truncate } from "node:fs/promises";
 import path from "node:path";
 import { LargePackError, makePack, packCommit } from "../src/laptop/pack.ts";
 import { takeSnapshot } from "../src/laptop/snapshot.ts";
-import { applyTree, fingerprint, makeRepoView, openStore, type Store, tidyStore } from "../src/machine/store.ts";
+import {
+  applyTree,
+  fingerprint,
+  hasManyPacks,
+  makeRepoView,
+  openStore,
+  type Store,
+  tidyStore,
+} from "../src/machine/store.ts";
 import type { GitCtx } from "../src/shared/git.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
@@ -287,9 +295,9 @@ test("a store with many packs is put together, and nothing in it is lost, whatev
   const objects = () => git("cat-file", "--batch-check", "--batch-all-objects").split("\n").sort();
   const packs = () => git("count-objects", "-v").match(/^packs: (\d+)/m)![1];
   const before = objects();
-  expect(await tidyStore(m.store.gitDir, 100)).toBe(false);
+  expect([await hasManyPacks(m.store.gitDir, 13), await hasManyPacks(m.store.gitDir, 12)]).toEqual([false, true]);
   expect(packs()).toBe("12");
-  expect(await tidyStore(m.store.gitDir, 10)).toBe(true);
+  await tidyStore(m.store.gitDir);
   expect(packs()).toBe("1");
   expect(objects()).toEqual(before);
   // It takes new ones as before, and every copy there ever was can still be made.

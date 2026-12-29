@@ -130,12 +130,17 @@ test("a base that a power cut has damaged goes, and the project gets a new one",
   for (const which of ["*.kept.sqfs", "*.index", "*.sqfs"]) {
     await d.sh(`truncate -s 0 ${bases}/${which}`);
     await docker("restart", "-t", "2", d.name);
-    // At once without it, as far as its packages are concerned; and right from the next one on, which may already be this one.
+    // At once without it; and with a new one as soon as the laptop has heard that this one is gone, which takes a word or two.
     expect([which, await l.heatpipe(project, ["run", "--", "cat", "p.txt"])]).toMatchObject([
       which,
       { code: 0, stdout: "p\n" },
     ]);
-    expect([which, await l.heatpipe(project, see)]).toMatchObject([which, { code: 0, stdout: "p\nx\nwarm\n" }]);
+    let last = "";
+    for (let i = 0; i < 20 && !last.includes("warm"); i++, await Bun.sleep(200)) {
+      last = (await l.heatpipe(project, see)).stdout;
+      expect([which, last]).toEqual([which, expect.stringMatching(/^p\nx\n(warm\n)?$/)]);
+    }
+    expect([which, last]).toEqual([which, "p\nx\nwarm\n"]);
   }
   await rm(file);
 }, 120_000);

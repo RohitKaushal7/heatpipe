@@ -96,6 +96,7 @@ test("close is agreed to only when nothing is in use, and then a new command is 
   const d = await patiently(() => daemon(socket));
   const l = await link(hand, newProject());
   await start(l, ["sleep", "0.5"]);
+  await hear(l, "started"); // (what is said on two connections can arrive the other way round)
   expect(await d.close_()).toBe(false);
   await hear(l, "exit");
   expect(await d.close_()).toBe(false); // (the result is still wanted)

@@ -6,14 +6,14 @@ import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
 import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
-import { dropUnused, markUsed } from "./clean.ts";
+import { dropProject, findUnused, markUsed } from "./clean.ts";
 import { isBox, PROJECTS, projectDirs } from "./dirs.ts";
 import { writeStandIns } from "./enter.ts";
 import type { Running } from "./exec.ts";
 import { sweepRuns } from "./layer.ts";
 import { ClosingError, type Place, type Run, Runs, reasonFor, spell } from "./runs.ts";
 import { prepareSave, setupHere, updateSystem } from "./saving.ts";
-import { forgetStore, openStore, tidyStore } from "./store.ts";
+import { forgetStore, hasManyPacks, openStore, tidyStore } from "./store.ts";
 import { setupsHere } from "./tools.ts";
 
 // The machine's side of heatpipe: a system service that listens on a socket file. SSH brings the laptop's connections to it.
@@ -101,17 +101,28 @@ let cleanedAt = Number.NEGATIVE_INFINITY;
 async function cleanUp(): Promise<void> {
   if (performance.now() - cleanedAt < times().clean || runs.inUse || runs.closing || isBuilding()) return;
   cleanedAt = performance.now();
+  const full = async () => {
+    const all = await readdir(PROJECTS).catch(() => []);
+    const many = await Promise.all(all.map((key) => hasManyPacks(storeOf(path.join(PROJECTS, key)))));
+    return all.filter((_, i) => many[i]);
+  };
+  if ((await findUnused(PROJECTS)).length + (await full()).length === 0) return;
+  if (runs.inUse || runs.closing || isBuilding()) {
+    cleanedAt = Number.NEGATIVE_INFINITY; // (somebody was quicker: at the next look)
+    return;
+  }
   runs.close("itself"); // (so that no command comes in between; one that does asks again)
   try {
-    for (const key of await dropUnused(PROJECTS)) {
+    for (const key of await findUnused(PROJECTS)) {
+      await dropProject(PROJECTS, key);
       console.log(`${key} wasn't used for a long time, so it is gone`);
       forgetStore(storeOf(path.join(PROJECTS, key)));
       // A laptop keeps one ready for its next command, which would go by what was here.
       for (const [w, its] of opened) if (its === key) w.close();
     }
-    for (const key of await readdir(PROJECTS).catch(() => [])) await tidyStore(storeOf(path.join(PROJECTS, key)));
+    for (const key of await full()) await tidyStore(storeOf(path.join(PROJECTS, key)));
   } finally {
-    runs.reopen();
+    runs.reopen("itself"); // (a laptop may have closed it meanwhile, to put another runner here)
   }
 }
 

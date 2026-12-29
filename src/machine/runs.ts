@@ -280,8 +280,9 @@ export class Runs {
   close(by: "daemon" | "check" | "itself"): void {
     this.#closed = { by, at: performance.now() };
   }
-  reopen(): void {
-    this.#closed = null;
+  /** `by`: only if it was closed by that. Somebody else may have closed it since. */
+  reopen(by?: "daemon" | "check" | "itself"): void {
+    if (!by || this.#closed?.by === by) this.#closed = null;
   }
   /** What the daemon says about it every few seconds. */
   daemonIsClosing(yes: boolean): void {

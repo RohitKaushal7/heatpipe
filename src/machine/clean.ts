@@ -10,32 +10,31 @@ const markOf = (dir: string) => path.join(dir, "used-at");
 /** Notes that a project was used, in its folder on the machine. */
 export const markUsed = (dir: string, now = Date.now()): Promise<void> => writeFile(markOf(dir), `${now}\n`);
 
-/** Removes every project that nothing has used for 30 days, and names them. Nothing may be running. */
-export async function dropUnused(projects: string, now = Date.now()): Promise<string[]> {
-  const gone: string[] = [];
+/** Every project that nothing has used for 30 days. */
+export async function findUnused(projects: string, now = Date.now()): Promise<string[]> {
+  const old: string[] = [];
   for (const key of await readdir(projects).catch(() => [])) {
     if (key.startsWith(".")) continue;
     const dir = path.join(projects, key);
     const is = await stat(dir);
     if (!is.isDirectory()) continue;
-    const noted = Number.parseInt(
-      await Bun.file(markOf(dir))
-        .text()
-        .catch(() => ""),
-      10,
-    );
-    if (now - (noted || is.mtimeMs) < times().unused) continue;
-    for (const at of [path.join("/run/heatpipe/kept", key), path.join("/run/heatpipe/bases", key)]) {
-      const mounts = (await Bun.file("/proc/mounts").text())
-        .split("\n")
-        .map((l) => l.split(" ")[1] ?? "")
-        .filter((m) => m.startsWith(`${at}/`));
-      for (const m of mounts.reverse()) await run(["umount", "-l", m], { allowFail: true });
-      await run(["rm", "-rf", "--one-file-system", at], { allowFail: true });
-    }
-    // --one-file-system: should something be mounted still, what it shows isn't to be deleted.
-    await run(["rm", "-rf", "--one-file-system", dir]);
-    gone.push(key);
+    const text = await Bun.file(markOf(dir))
+      .text()
+      .catch(() => "");
+    if (now - (Number.parseInt(text, 10) || is.mtimeMs) >= times().unused) old.push(key);
   }
-  return gone;
+  return old;
+}
+/** Removes a project with all it has here. Nothing of it may be running. */
+export async function dropProject(projects: string, key: string): Promise<void> {
+  for (const at of [path.join("/run/heatpipe/kept", key), path.join("/run/heatpipe/bases", key)]) {
+    const mounts = (await Bun.file("/proc/mounts").text())
+      .split("\n")
+      .map((l) => l.split(" ")[1] ?? "")
+      .filter((m) => m.startsWith(`${at}/`));
+    for (const m of mounts.reverse()) await run(["umount", "-l", m], { allowFail: true });
+    await run(["rm", "-rf", "--one-file-system", at], { allowFail: true });
+  }
+  // --one-file-system: should something be mounted still, what it shows isn't to be deleted.
+  await run(["rm", "-rf", "--one-file-system", path.join(projects, key)]);
 }

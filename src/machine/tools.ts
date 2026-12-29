@@ -3,7 +3,7 @@ import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { Setup } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
-import { HOME, isBox, type ProjectDirs } from "./dirs.ts";
+import { HOME, type ProjectDirs } from "./dirs.ts";
 import { PATH } from "./enter.ts";
 
 const LIB = "/usr/local/lib/heatpipe";
@@ -60,10 +60,6 @@ async function install(names: string[], log: (line: string) => void): Promise<Re
 }
 
 let turn: Promise<unknown> = Promise.resolve();
-/** Whether heatpipe may change this system: it made it, as a machine in a cloud or as a container. */
-const isOurs = async () =>
-  (await isBox()) || (await run(["sh", path.join(LIB, "off.sh"), "ours"], { allowFail: true })).code === 0;
-const told = new Set<string>();
 const markOf = (p: ProjectDirs) => path.join(p.dir, "setup-key");
 
 /** Installs a project's system packages and runs its script, as root, once for each version of them. One at a time: they may be
@@ -89,12 +85,6 @@ export function ensureSetup(
     const what = [setup.apt.length > 0 && `its system packages (${setup.apt.join(", ")})`, setup.script && "its script"]
       .filter(Boolean)
       .join(" and ");
-    if (!(await isOurs())) {
-      const once = `${p.key} ${setup.key}`;
-      if (!told.has(once)) log(`you made this machine yourself, so heatpipe leaves ${what} for you to set up`);
-      told.add(once);
-      return;
-    }
     log(`setting up ${p.name}: ${what}`);
     if (setup.apt.length > 0) await apt(setup.apt);
     if (setup.script) await script(setup.script, gone);
@@ -121,7 +111,7 @@ function speaks(name: string): Promise<boolean> {
       };
       if (/^(C|POSIX)(\.utf-?8)?$/i.test(name) || (await has())) return true;
       const [, language] = name.match(/^([a-z]{2,3}(?:_[A-Z]{2})?)\.utf-?8$/i) ?? [];
-      if (!language || !(await isOurs())) return false;
+      if (!language) return false;
       await run(["localedef", "-i", language, "-f", "UTF-8", `${language}.UTF-8`], { allowFail: true });
       return has();
     })().catch(() => false);

@@ -14,4 +14,15 @@ test("a run is known from the moment it arrives: a command that connects again a
   await starting;
   expect(() => runs.start("abcdef", place, request, new Uint8Array())).toThrow("already");
   expect(() => runs.start("../evil", place, request, new Uint8Array())).toThrow("name");
+  await runs.drop("abcdef"); // (which closes its files)
+});
+
+test("only who closed a machine opens it again", async () => {
+  const runs = new Runs(await tempDir());
+  runs.close("itself");
+  runs.close("daemon");
+  runs.reopen("itself");
+  expect(runs.closing).toBe(true);
+  runs.reopen("daemon");
+  expect(runs.closing).toBe(false);
 });

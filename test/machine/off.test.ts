@@ -57,7 +57,7 @@ test("told to go off by a daemon that is done with it, it goes, though the conne
   expect(went).toEqual([true, true, true, true, true]);
 }, 60_000);
 
-test("a machine made by hand never switches off", async () => {
+test("a container on somebody's own machine never switches off", async () => {
   await hand.sh("mkdir -p /run/heatpipe && touch -d '1 hour ago' /run/heatpipe/alive");
   expect(await hand.sh(`${OFF} ours; echo $?`)).toBe("1");
   await hand.sh(`${OFF} now; ${OFF} check; true`);
@@ -138,10 +138,18 @@ test.concurrent("only SSH comes in, and commands can't reach the metadata or pri
   expect((await ssh(m, "echo hello")).stdout.toString()).toContain("104"); // (h)
 }, 90_000);
 
-test("setup.sh on a machine made by hand sets no firewall, no switch, and leaves Ubuntu's updates alone", async () => {
+test.concurrent("setup.sh on a machine that isn't ours, nor a container of ours, sets no firewall", async () => {
+  const m = await droplet({ name: "somebodys-server" });
+  await m.sh(
+    "systemctl disable -q --now heatpipe-firewall 2>/dev/null; nft flush ruleset; sh /usr/local/lib/heatpipe/setup.sh",
+  );
+  expect(await m.sh("nft list ruleset")).toBe("");
+  expect(await m.sh("systemctl is-active heatpipe-firewall || true")).toBe("inactive");
+}, 60_000);
+
+test("setup.sh in heatpipe's container on somebody's own machine: a firewall, and no switch", async () => {
   await hand.sh("sh /usr/local/lib/heatpipe/setup.sh");
-  expect(await hand.sh("nft list ruleset")).toBe("");
-  expect(await hand.sh("systemctl is-active heatpipe-off.timer heatpipe-firewall || true")).toBe("inactive\ninactive");
+  expect(await hand.sh("systemctl is-active heatpipe-off.timer heatpipe-firewall || true")).toBe("inactive\nactive");
 }, 60_000);
 
 test.concurrent("a saved machine starts with its data, and with a new name and host key", async () => {

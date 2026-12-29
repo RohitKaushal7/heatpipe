@@ -29,7 +29,8 @@ test("the image heatpipe makes from plain Ubuntu works, and making it leaves not
   const l = await laptop({ config: onDesk(), env: { ...env, HEATPIPE_BOX_IMAGE: "" } });
   const dir = await repo();
   const r = await l.heatpipe(dir, ["run", "--", "sh", "-c", "cat a.txt; id -un; nproc"]);
-  expect([r.code, r.stdout, r.stderr]).toEqual([0, "a\nhp\n2\n", ""]);
+  const told = "heatpipe: setting up heatpipe on desk, which takes a minute or two\n";
+  expect([r.code, r.stdout, r.stderr]).toEqual([0, "a\nhp\n2\n", told]);
   const units =
     "systemctl is-active heatpipe-runner heatpipe-firewall; systemctl is-active ssh.service; ss -Hltn | wc -l; true";
   expect(await d.sh(units)).toBe("active\nactive\ninactive\n0");

@@ -137,18 +137,16 @@ test.concurrent("a script that fails ends the run with its last lines, and is tr
   expect((await s.l.heatpipe(s.dir, ["run", "--", "echo", "now"])).stdout).toBe("now\n");
 }, 60_000);
 
-test.concurrent("on a machine made by hand neither runs, and what is missing is said once", async () => {
+test.concurrent("on a machine of one's own they run in the container, once", async () => {
   const l = await own("", {
-    "projects/hand.toml": 'repo = "github.com/acme/hand"\n[tools]\napt = ["ffmpeg", "jq"]\nscript = "hand.tools.sh"\n',
-    "projects/hand.tools.sh": "touch /usr/local/share/never\n",
+    "projects/hand.toml": 'repo = "github.com/acme/hand"\n[tools]\nscript = "hand.tools.sh"\n',
+    "projects/hand.tools.sh": "echo x >> /usr/local/share/once\n",
   });
   const dir = await repo({ "a.txt": "a\n" }, "hand");
   const first = await l.heatpipe(dir, ["run", "--", "cat", "a.txt"]);
-  expect([first.code, first.stdout]).toEqual([0, "a\n"]);
-  expect(first.stderr).toContain("ffmpeg, jq");
-  expect(first.stderr).toContain("script");
+  expect(first).toMatchObject({ code: 0, stdout: "a\n", stderr: expect.stringContaining("its script") });
   expect((await l.heatpipe(dir, ["run", "--", "true"])).stderr).toBe("");
-  expect(await hand.sh("ls /usr/local/share/never 2>&1 | grep -c 'No such'")).toBe("1");
+  expect(await hand.sh("cat /usr/local/share/once")).toBe("x");
 }, 30_000);
 
 test.concurrent("a setup script that hangs ends with its run, and the next one isn't held up", async () => {
@@ -190,7 +188,7 @@ test.concurrent("the laptop's time zone and language, and C.UTF-8 for a language
   expect(await said({ TZ: "Asia/Kolkata", LANG: "en_US.UTF-8" })).toEqual(["IST", "en_US.UTF-8", "0", "abB"]);
   expect(await said({ TZ: "UTC", LANG: "xx_YY.UTF-8" })).toEqual(["UTC", "C.UTF-8", "0", "Bab"]);
   expect((await said({ TZ: "UTC", LANG: "C" }))[1]).toBe("C.UTF-8");
-  expect((await said({ TZ: "UTC", LANG: "de_DE.UTF-8" }, await own()))[1]).toBe("C.UTF-8"); // (no language is made on your own)
+  expect((await said({ TZ: "UTC", LANG: "de_DE.UTF-8" }, await own()))[1]).toBe("de_DE.UTF-8"); // (on your own too)
 }, 60_000);
 
 test.concurrent("ffmpeg is a tool with a version like the others", async () => {

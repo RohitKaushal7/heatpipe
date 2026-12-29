@@ -1,12 +1,17 @@
 import { expect, test } from "bun:test";
 import { mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { dropUnused, markUsed } from "../src/machine/clean.ts";
+import { dropProject, findUnused, markUsed } from "../src/machine/clean.ts";
 import { tempDir } from "./fixtures.ts";
 
 const DAY = 24 * 3_600_000;
 const NOW = Date.parse("2027-01-31T12:00:00Z");
 
+async function dropUnused(root: string, now: number): Promise<string[]> {
+  const old = await findUnused(root, now);
+  for (const key of old) await dropProject(root, key);
+  return old;
+}
 /** A project's folder that was last used so many days before now. Null: from before that was noted, made that long ago. */
 async function project(root: string, key: string, days: number, o: { noted?: boolean } = {}) {
   const dir = path.join(root, key);
