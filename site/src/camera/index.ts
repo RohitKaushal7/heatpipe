@@ -50,10 +50,12 @@ function fit(): void {
   if (width < 200 || height < 200) return;
   const ends = (s: string) => find(s).getBoundingClientRect().bottom - top;
   const gutter = find("[data-text]").getBoundingClientRect().left;
+  const lineEnds = find("[data-last]").getBoundingClientRect().right;
   scene = sceneOf(Math.round(width), Math.round(height), {
     gutter,
     switchEnds: ends("[data-switch]"),
     textEnds: ends("[data-text]"),
+    lineEnds,
   });
   warmth = new Warmth(scene);
   warmth.settle(work);

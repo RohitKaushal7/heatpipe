@@ -3,7 +3,7 @@ import { exists } from "node:fs/promises";
 import nodePath from "node:path";
 import { MINUTES, simulate } from "../site/src/agents/model.ts";
 import { MOST, pictureOf } from "../site/src/agents/picture.ts";
-import { type Box, sceneOf } from "../site/src/camera/scene.ts";
+import { type Box, sceneOf, type Taken } from "../site/src/camera/scene.ts";
 import { REPO } from "../site/src/data/project.ts";
 import { linkFrom } from "../site/src/docs/links.ts";
 import { ask } from "../site/src/routing/ask.ts";
@@ -283,32 +283,57 @@ test("every link in the docs leads to a page, or to a file on GitHub that is in 
   expect(linkFrom("README.md", "examples", pages)).toBe(`${REPO}/blob/main/examples`);
 });
 
-test("the picture: nothing is cut off or lies on something else, in any window", () => {
+/** Where the page's text is, as Hero.astro's classes put it there. `seen`: the height of the window. */
+function textAt(w: number, seen: number): Taken {
+  const between = (least: number, x: number, most: number) => Math.min(most, Math.max(least, x));
+  const gutter = between(20, w * 0.05, 72);
+  if (w < 760) {
+    const [switchEnds, textEnds] = w < 400 ? [372, 400] : [340, 372];
+    return { gutter, switchEnds, textEnds, lineEnds: gutter + 70 };
+  }
+  const width = Math.min(800, w - 2 * gutter - w * 0.31);
+  const title = between(44, Math.min(w * 0.061, seen * 0.105), 96);
+  const text = between(17, w * 0.0135, 20);
+  const titleLines = width > 12.7 * title ? 1 : width > 6.55 * title ? 2 : 3;
+  const textLines = Math.ceil(84 / Math.min(28.2, width / text));
+  const textEnds = between(88, seen * 0.115, 150) + titleLines * title * 1.02 + 22 + textLines * text * 1.5 + 28 + 46;
+  return { gutter, switchEnds: textEnds, textEnds, lineEnds: gutter + 384 };
+}
+
+test("the picture: all of the keyboard is seen, and nothing is cut off or lies on something else, in any window", () => {
   const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   for (let w = 320; w <= 2560; w += 20)
-    for (const h of [680, 740, 844, 900, 1080, 1440]) {
-      // As the page has it: 5vw at the sides, and the text as high as it is about at that width.
-      const gutter = Math.min(72, Math.max(20, w * 0.05));
-      const [switchEnds, textEnds] =
-        w < 760 ? [w < 400 ? 372 : 340, w < 400 ? 400 : 372] : [400 + w * 0.05, 400 + w * 0.05];
-      const s = sceneOf(w, h, { gutter, switchEnds, textEnds });
-      const at = `${w} by ${h}`;
+    for (const seen of [560, 640, 700, 740, 782, 844, 900, 1000, 1080, 1300, 1440]) {
+      const h = Math.max(w >= 760 && w < 900 ? 760 : 680, seen);
+      const text = textAt(w, seen);
+      const s = sceneOf(w, h, text);
+      const wrong = (what: string) => {
+        throw new Error(`${w} by ${seen}: ${what}`);
+      };
       const machine = { ...s.manifold, y: s.cores[0]!.y, h: s.manifold.y + s.manifold.h - s.cores[0]!.y };
-      expect([at, s.core > 14, s.deck.y >= textEnds, s.deck.y < h]).toEqual([at, true, true, true]);
-      expect([at, meets(machine, s.deck), machine.x + machine.w <= w]).toEqual([at, false, true]);
       const laptopSays = { ...s.laptopSays, w: s.isTall ? 82 : 100, h: s.isTall ? 40 : 52 };
-      expect([at, meets(laptopSays, s.deck), meets(laptopSays, machine)]).toEqual([at, false, false]);
-      for (const pipe of s.pipes)
-        for (const [x, y] of pipe) if (x > w || y < machine.y) throw new Error(`${at}: a pipe`);
-      if (s.isTall) expect([at, s.machineSays.y + 36 < s.laptopSays.y]).toEqual([at, true]);
-      if (!s.jobs) continue;
-      const jobs = { ...s.jobs, w: s.isTall ? 120 : 225, h: 80 };
-      expect([at, meets(jobs, machine), meets(jobs, s.deck), jobs.x + jobs.w <= w, jobs.y + 80 <= h]).toEqual([
-        at,
-        false,
-        false,
-        true,
-        true,
-      ]);
+      const jobs = s.jobs && { ...s.jobs, w: s.isTall ? 120 : 225, h: 80 };
+      // The last line of the text, with the switch in it.
+      const line = { x: text.gutter, y: text.textEnds - 46, w: text.lineEnds - text.gutter, h: 46 };
+      if (s.core < 14) wrong("the machine is too small to see");
+      if (s.deck.y < text.textEnds) wrong("the keyboard is on the text");
+      if (!s.isTall && s.deck.y + s.deck.h > h - 8) wrong("the keyboard is cut off below");
+      if (!s.isTall && s.keys.some((k) => k.x < 0 || k.x + k.w > w)) wrong("the keyboard is cut off at a side");
+      if (machine.x + machine.w > w || meets(machine, s.deck)) wrong("the machine");
+      if (meets(laptopSays, s.deck) || meets(laptopSays, machine)) wrong("the laptop's temperature");
+      if (!s.isTall && meets(laptopSays, line)) wrong("the laptop's temperature is on the switch");
+      if (s.isTall && s.machineSays.y + 36 > s.laptopSays.y) wrong("the machine's name");
+      if (jobs && (meets(jobs, machine) || meets(jobs, s.deck))) wrong("the commands");
+      if (jobs && (jobs.x + jobs.w > w || jobs.y + jobs.h > h)) wrong("the commands are cut off");
+      for (const [x, y] of s.pipes.flat()) {
+        const pipe = { x: x - s.pipeWidth / 2, y: y - s.pipeWidth / 2, w: s.pipeWidth, h: s.pipeWidth };
+        if (pipe.x + pipe.w > w) wrong("a pipe is cut off");
+        if (y < s.manifold.y) wrong("a pipe goes into the cores");
+        if (jobs && meets(jobs, pipe)) wrong("the commands are on a pipe");
+        if (meets(laptopSays, pipe)) wrong("the laptop's temperature is on a pipe");
+      }
     }
+  // What a browser with its bars leaves of a 1440 by 900 screen.
+  const s = sceneOf(1440, 782, textAt(1440, 782));
+  expect([s.pitch > 48, s.jobs !== null]).toEqual([true, true]);
 });
