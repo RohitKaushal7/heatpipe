@@ -86,7 +86,7 @@ test("a branch older than the base gives git's same answers", async () => {
   await m.store.add(pack, s.commit);
   await applyTree(m.ctx, `${base}^{tree}`, s.tree);
   expect(await fingerprint(m.ctx)).toBe(s.tree);
-  await makeRepoView(m.store, m.ctx, s);
+  await makeRepoView(m.store, m.ctx, { ...s, ...pack });
   await expectSameAnswers(dir, m.dir);
   const old = sh(dir, "git", "rev-parse", "HEAD~2:history.txt"); // from before the fork: nothing on the machine needs it
   expect(() => sh(m.store.gitDir, "git", "cat-file", "-e", old)).toThrow();
@@ -112,22 +112,80 @@ test("a branch that merged main in gives git's same answers", async () => {
   const m = await machine();
   const base = await giveBase(m.store, dir, "main");
   const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
-  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  const pack = await makePack(s, await m.store.have());
+  await m.store.add(pack, s.commit);
   await applyTree(m.ctx, null, `${base}^{tree}`);
   await applyTree(m.ctx, `${base}^{tree}`, s.tree);
   expect(await fingerprint(m.ctx)).toBe(s.tree);
-  await makeRepoView(m.store, m.ctx, s);
+  await makeRepoView(m.store, m.ctx, { ...s, ...pack });
   await expectSameAnswers(dir, m.dir);
 });
+
+test("a branch that merged main in sends nothing from before either place it left main", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "b.txt": "b\n", "history.txt": "never needed\n" });
+  const on = async (branch: string, files: Record<string, string>) => {
+    sh(dir, "git", "checkout", "-q", branch);
+    await write(dir, files);
+    sh(dir, "git", "commit", "-qam", `on ${branch}`);
+  };
+  sh(dir, "git", "branch", "feat");
+  await on("main", { "history.txt": "changed\n" });
+  sh(dir, "git", "branch", "-f", "feat", "main");
+  await on("feat", { "a.txt": "feat\n" });
+  await on("main", { "b.txt": "main\n" });
+  sh(dir, "git", "checkout", "-q", "feat");
+  sh(dir, "git", "merge", "-q", "--no-edit", "main");
+  sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+  const m = await machine();
+  const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const pack = await makePack(s, await m.store.have());
+  await m.store.add(pack, s.commit);
+  await applyTree(m.ctx, null, s.tree);
+  await makeRepoView(m.store, m.ctx, { ...s, ...pack });
+  await expectSameAnswers(dir, m.dir);
+  expect(sh(m.dir, "git", "log", "--format=%s", "origin/main..HEAD")).toBe(
+    sh(dir, "git", "log", "--format=%s", "origin/main..HEAD"),
+  );
+  const old = sh(dir, "git", "rev-parse", "main~2:history.txt");
+  expect(() => sh(m.store.gitDir, "git", "cat-file", "-e", old)).toThrow();
+});
+
+for (const edited of [false, true])
+  test(`a branch that ran before origin/main was known knows its merge base afterwards${edited ? ", edited since" : ""}`, async () => {
+    const dir = await tempRepo({ "a.txt": "a\n", "big.txt": big });
+    sh(dir, "git", "checkout", "-q", "-b", "feat");
+    for (const text of ["one\n", "two\n", "three\n"]) {
+      await write(dir, { "a.txt": text });
+      sh(dir, "git", "commit", "-qam", text.trim());
+    }
+    const m = await machine();
+    const stateRoot = await tempDir();
+    const go = async () => {
+      const s = await takeSnapshot(dir, { stateRoot });
+      const pack = await makePack(s, await m.store.have());
+      await m.store.add(pack, s.commit);
+      return { s, pack };
+    };
+    await go();
+    sh(dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+    if (edited) await write(dir, { "a.txt": "four\n" });
+    const { s, pack } = await go();
+    await applyTree(m.ctx, null, s.tree);
+    await makeRepoView(m.store, m.ctx, { ...s, ...pack });
+    await expectSameAnswers(dir, m.dir);
+    expect(sh(m.dir, "git", "log", "--format=%s", "origin/main..HEAD")).toBe("three\ntwo\none");
+    expect((await go()).pack.bytes.length).toBe(0); // (once is enough)
+  });
 
 test("a detached HEAD stays detached, and a repo with no remote works", async () => {
   const dir = await tempRepo({ "a.txt": "a\n" });
   sh(dir, "git", "checkout", "-q", "--detach");
   const m = await machine();
   const s = await takeSnapshot(dir, { stateRoot: await tempDir() });
-  await m.store.add(await makePack(s, await m.store.have()), s.commit);
+  const pack = await makePack(s, await m.store.have());
+  await m.store.add(pack, s.commit);
   await applyTree(m.ctx, null, s.tree);
-  await makeRepoView(m.store, m.ctx, s);
+  await makeRepoView(m.store, m.ctx, { ...s, ...pack });
   for (const q of [
     ["rev-parse", "--abbrev-ref", "HEAD"],
     ["rev-parse", "HEAD"],

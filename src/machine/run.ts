@@ -41,7 +41,7 @@ export async function runRequest(
   const folders = [req.folder, ...req.withs];
   let from = 0;
   for (const f of folders) {
-    await store.add({ bytes: body.subarray(from, from + f.packBytes), shallow: f.shallow }, f.commit);
+    await store.add({ bytes: body.subarray(from, from + f.packBytes), shallow: f.shallow, whole: f.whole }, f.commit);
     from += f.packBytes;
   }
   const [layer, ...others] = await Promise.all(

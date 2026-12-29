@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Have, Pack } from "../laptop/pack.ts";
 import type { Snapshot } from "../laptop/snapshot.ts";
@@ -49,6 +49,7 @@ async function makeStore(dir: string): Promise<Store> {
     },
     async add(pack, commit) {
       if (pack.bytes.length > 0) await git({ gitDir: dir }, ["index-pack", "--stdin", "--fix-thin"], pack.bytes);
+      for (const c of pack.whole) await rm(path.join(cuts, c), { force: true });
       for (const c of pack.shallow) await writeFile(path.join(cuts, c), "");
       const mark = path.join(held, commit);
       await writeFile(mark, "");
@@ -69,7 +70,7 @@ export async function fingerprint(ctx: GitCtx): Promise<string> {
   return git(ctx, ["write-tree"]);
 }
 
-export type View = Pick<Snapshot, "head" | "branch" | "mergeBase" | "mainName">;
+export type View = Pick<Snapshot, "head" | "branch" | "mergeBase" | "mainName"> & Pick<Pack, "shallow">;
 
 /** Gives the folder a .git that answers as the laptop's does: the same HEAD and branch, the same uncommitted changes, and
  * origin's main branch at the merge base, where history is cut. Written by hand: `git init` and friends would be six processes. */
@@ -82,13 +83,20 @@ export async function makeRepoView(store: Store, ctx: GitCtx, view: View): Promi
   // The files come out of a packed base, where only their size and whole seconds are kept.
   await put(
     "config",
-    "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\ttrustctime = false\n\tcheckStat = minimal\n",
+    "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\ttrustctime = false\n\tcheckStat = minimal\n[advice]\n\tgraftFileDeprecated = false\n",
   );
   await put("objects/info/alternates", `${path.join(store.gitDir, "objects")}\n`);
   await mkdir(path.join(dir, "refs", "heads"), { recursive: true });
   await put("HEAD", view.branch || !view.head ? `ref: refs/heads/${view.branch ?? "main"}\n` : `${view.head}\n`);
   if (!view.head) return;
-  await put("shallow", (await store.have()).shallow.map((c) => `${c}\n`).join(""));
+  // A branch that merged main in left it at several places. They are all behind the merge base, which git can't see when it is
+  // cut off there, and would count them as the branch's own. So they are named as its parents.
+  const at = view.mergeBase;
+  const cuts = (await store.have()).shallow;
+  const behind = at && cuts.includes(at) ? view.shallow.filter((c) => c !== at) : [];
+  if (behind.length > 0) await put("info/grafts", `${[at, ...behind].join(" ")}\n`);
+  const left = behind.length > 0 ? cuts.filter((c) => c !== at) : cuts;
+  await put("shallow", left.map((c) => `${c}\n`).join(""));
   if (view.mergeBase) await put(`refs/remotes/origin/${view.mainName}`, `${view.mergeBase}\n`);
   if (view.branch) await put(`refs/heads/${view.branch}`, `${view.head}\n`);
   // Reading HEAD into the index this way keeps the files' saved times, so the first `git status` has nothing to re-read.

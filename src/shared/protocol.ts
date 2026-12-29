@@ -41,7 +41,9 @@ export type SentFolder = Pick<Snapshot, "tree" | "commit" | "head" | "branch" | 
   mainName: string;
   /** Its path on the laptop, where the command can also find it. */
   laptopPath: string;
+  /** Of its pack: where history is cut off, and where it no longer is. */
   shallow: string[];
+  whole: string[];
   packBytes: number;
 };
 /** Of a terminal, in characters. */

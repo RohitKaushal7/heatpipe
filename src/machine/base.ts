@@ -113,7 +113,7 @@ async function build(
   const work = path.join(p.dir, `building-${crypto.randomUUID().slice(0, 8)}`);
   const root = path.join(work, "root");
   const ctx: GitCtx = { gitDir: store.gitDir, workTree: root, index: path.join(work, "index"), machine: true };
-  const pack = { bytes: body, shallow: [req.commit] };
+  const pack = { bytes: body, shallow: [req.commit], whole: [] };
   await mkdir(root, { recursive: true });
   try {
     if (req.source.kind === "archive") {
@@ -188,7 +188,8 @@ async function prepare(
   gone: AbortSignal,
 ): Promise<void> {
   const root = ctx.workTree!;
-  await makeRepoView(store, ctx, { head: req.commit, branch: "main", mergeBase: req.commit, mainName: "main" });
+  const { commit } = req;
+  await makeRepoView(store, ctx, { head: commit, branch: "main", mergeBase: commit, mainName: "main", shallow: [commit] });
   await run(["chown", "-R", "hp:hp", root]);
   await makeScratch(path.join(work, "scratch"));
   await rm(path.join(p.dir, "kept", id), { recursive: true, force: true });

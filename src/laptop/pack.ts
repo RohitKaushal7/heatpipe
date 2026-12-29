@@ -6,8 +6,10 @@ export type Have = { commits: string[]; shallow: string[] };
 export type Pack = {
   /** Empty when the machine lacks nothing. */
   bytes: Uint8Array;
-  /** Commits whose parents aren't in the pack. */
+  /** Where the commit's history is cut off: these commits' parents aren't in the pack. */
   shallow: string[];
+  /** Commits at which the machine's history was cut off, and with this pack no longer is. */
+  whole: string[];
 };
 
 /** 50 MB: minutes on a slow uplink, so it should be meant. */
@@ -40,21 +42,42 @@ async function known(ctx: GitCtx, commits: string[]): Promise<string[]> {
   return lines.filter((l) => l.startsWith("commit ")).map((l) => l.slice("commit ".length));
 }
 
-/** A pack of `commit` and everything under it that the machine lacks, with history cut at `cutAt`.
+/** The commits from `cutAt` up to this one, and where they leave what came before. A branch that merged main in leaves it at
+ * several places. */
+async function between(ctx: GitCtx, commit: string, cutAt: string): Promise<{ own: Set<string>; edges: string[] }> {
+  const lines = (await git(ctx, ["rev-list", "--boundary", commit, `^${cutAt}`])).split("\n").filter(Boolean);
+  const edges = lines.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
+  return { own: new Set(lines.filter((l) => !l.startsWith("-"))), edges: edges.length > 0 ? edges : [cutAt] };
+}
+
+/** A pack of `commit` and everything under it that the machine lacks, with history cut where it leaves `cutAt` and what is
+ * before that.
  *
  * The cuts matter both ways: without them git takes a commit the machine holds to mean all of its history too, and packs
  * changes against files the machine never had. */
 export async function packCommit(ctx: GitCtx, commit: string, o: { cutAt: string | null; have: Have }): Promise<Pack> {
-  if (o.have.commits.includes(commit)) return { bytes: new Uint8Array(), shallow: [] };
-  const [commits, shallow] = await Promise.all([known(ctx, o.have.commits), known(ctx, o.have.shallow)]);
-  const cuts = new Set([...(o.cutAt ? [o.cutAt] : []), ...shallow]);
-  const ask = [...[...cuts].map((c) => `--shallow ${c}`), commit, ...commits.map((c) => `^${c}`)];
+  const { cutAt, have } = o;
+  const held = have.commits.includes(commit);
+  if (held && have.shallow.every((c) => c === cutAt))
+    return { bytes: new Uint8Array(), shallow: cutAt ? [cutAt] : [], whole: [] };
+  const [commits, shallow, { own, edges }] = await Promise.all([
+    known(ctx, have.commits),
+    known(ctx, have.shallow),
+    cutAt ? between(ctx, commit, cutAt) : { own: new Set<string>(), edges: [] },
+  ]);
+  // Cut in the middle of what is to be there: it came from before origin's main branch was known here.
+  const whole = shallow.filter((c) => own.has(c));
+  if (held && whole.length === 0) return { bytes: new Uint8Array(), shallow: edges, whole };
+  const cuts = new Set([...edges, ...shallow.filter((c) => !own.has(c))]);
+  // To git, a commit that is held has all of its history there, which isn't so then. One that is itself a cut has none to have.
+  const has = whole.length === 0 ? commits : commits.filter((c) => cuts.has(c));
+  const ask = [...[...cuts].map((c) => `--shallow ${c}`), commit, ...has.map((c) => `^${c}`)];
   const bytes = await gitBytes(
     ctx,
     ["pack-objects", "--revs", "--shallow", "--thin", "--delta-base-offset", "--stdout", "-q"],
     `${ask.join("\n")}\n`,
   );
-  return { bytes, shallow: o.cutAt ? [o.cutAt] : [] };
+  return { bytes, shallow: edges, whole };
 }
 
 export async function makePack(s: Snapshot, have: Have, o: { maxBytes?: number } = {}): Promise<Pack> {

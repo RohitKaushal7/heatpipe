@@ -69,11 +69,11 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
   const packs = await Promise.all(all.map((s) => makePack(s, have, { maxBytes: r.maxBytes })));
   const folders = all.map((s, i): SentFolder => {
     const { tree, commit, head, branch, mergeBase, isRepo, mainName, ignoreText, root } = s;
-    const { bytes, shallow } = packs[i]!;
+    const { bytes, shallow, whole } = packs[i]!;
     const packBytes = bytes.length;
     return {
       ...{ tree, commit, head, branch, mergeBase, isRepo, mainName, ignoreText },
-      ...{ laptopPath: root, shallow, packBytes },
+      ...{ laptopPath: root, shallow, whole, packBytes },
     };
   });
   const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs, tty = null, keep = false } = r;
