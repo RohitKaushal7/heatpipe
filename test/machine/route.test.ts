@@ -89,6 +89,7 @@ test.concurrent("a short command runs here while a machine starts, and the next 
   expect(last(s)).toMatchObject({ machine: "here", because: "short", rule: "bun heavy.ts", code: 3 });
   expect(await isUp(s)).toBe(true);
   expect(await go(s, "bun heavy.ts 'echo x > out.txt'")).toEqual({ out: "there\n", err: "", code: 0 });
+  await until(() => last(s).code !== null); // (the daemon notes it a moment after the command is back)
   expect(last(s)).toMatchObject({ because: "ready", reason: "a machine was ready", rule: "bun heavy.ts", code: 0 });
   expect(await Bun.file(path.join(s.dir, "out.txt")).text()).toBe("x\n");
   expect(s.names().length).toBe(1);
