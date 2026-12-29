@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
+import { addAllowed } from "../../src/laptop/config.ts";
+import { write } from "../fixtures.ts";
 import { terminal } from "../terminal.ts";
 import { desk } from "./box.ts";
 import { closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
@@ -88,6 +90,27 @@ test("another laptop is offered the limits there are, and shares the container",
   await no.answer(/2 laptops have used it[\s\S]*Remove it\? \[y\/N\]/, "n");
   expect((await no.end()).code).toBe(1);
 }, 120_000);
+
+test("a project that was given to a cloud by name isn't tried out there: init says how it gets here", async () => {
+  const other = await laptop({ config: CLOUD, env: d.env, times: { here: 300 } });
+  await addAllowed(other.configDir, { repo: "github.com/acme/shop", account: "work" });
+  const t = terminal(other.env, dir, ["init", "--host", "desk"]);
+  await t.answer("Memory it may use, in GB: [1]", "");
+  await t.answer("CPUs it may use: [1]", "");
+  await t.answer("Whose projects may run there?", "");
+  await t.until('goes to "work" first. To have it run on desk and nowhere else: heatpipe allow desk', 60_000);
+  expect((await t.end()).code).toBe(125);
+  expect(t.seen()).not.toContain("The first command to run?");
+  // Another name for it in the configuration doesn't make heatpipe forget what it has where.
+  const file = path.join(other.configDir, "config.toml");
+  await write(other.configDir, {
+    "config.toml": (await Bun.file(file).text()).replace('host = "desk"', 'host = "blink"'),
+  });
+  const r = await other.heatpipe(dir, ["remove", "desk", "--force"]);
+  expect([r.code, r.stderr]).toEqual([125, expect.stringContaining('Set host = "desk" again')]);
+  expect(other.db().box("desk")?.host).toBe("desk");
+  expect(await d.exists()).toBe(true);
+}, 90_000);
 
 test("heatpipe down leaves it alone, and says what would take heatpipe off it", async () => {
   const r = await l.heatpipe(dir, ["down", "desk"]);

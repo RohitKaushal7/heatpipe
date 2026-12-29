@@ -1,4 +1,4 @@
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { readdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import { times } from "../shared/times.ts";
@@ -35,6 +35,16 @@ export async function dropProject(projects: string, key: string): Promise<void> 
     for (const m of mounts.reverse()) await run(["umount", "-l", m], { allowFail: true });
     await run(["rm", "-rf", "--one-file-system", at], { allowFail: true });
   }
-  // --one-file-system: should something be mounted still, what it shows isn't to be deleted.
-  await run(["rm", "-rf", "--one-file-system", path.join(projects, key)]);
+  // By another name first, so that one that is only half deleted is no project any more: its store would name commits it hasn't got.
+  const gone = path.join(projects, `${GONE}${key}-${crypto.randomUUID().slice(0, 8)}`);
+  await rename(path.join(projects, key), gone);
+  await sweep(gone);
+}
+const GONE = ".gone-";
+// --one-file-system: should something be mounted still, what it shows isn't to be deleted.
+const sweep = (dir: string) => run(["rm", "-rf", "--one-file-system", dir]);
+/** Finishes what was interrupted. */
+export async function sweepGone(projects: string): Promise<void> {
+  const all = await readdir(projects).catch(() => []);
+  for (const name of all.filter((n) => n.startsWith(GONE))) await sweep(path.join(projects, name));
 }

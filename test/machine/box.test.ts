@@ -127,8 +127,12 @@ test("a base that a power cut has damaged goes, and the project gets a new one",
   const see = ["run", "--", "bash", "-c", "cat p.txt node_modules/x ~/cache/w"];
   const bases = "/var/lib/heatpipe/projects/power-*/bases";
   expect(await l.heatpipe(project, see)).toMatchObject({ code: 0, stdout: "p\nx\nwarm\n" });
-  for (const which of ["*.kept.sqfs", "*.index", "*.sqfs"]) {
-    await d.sh(`truncate -s 0 ${bases}/${which}`);
+  const runner = "/var/lib/heatpipe/runner-*.js";
+  for (const file of ["*.kept.sqfs", "*.index", "*.sqfs", "current.json", "*.json"]
+    .map((f) => `${bases}/${f}`)
+    .concat(runner)) {
+    const which = path.basename(file);
+    await d.sh(`truncate -s 0 ${file}`);
     await docker("restart", "-t", "2", d.name);
     // At once without it; and with a new one as soon as the laptop has heard that this one is gone, which takes a word or two.
     expect([which, await l.heatpipe(project, ["run", "--", "cat", "p.txt"])]).toMatchObject([
@@ -256,7 +260,7 @@ test("an address that the machine has since its last start is out of reach from 
   await newDaemon();
   await docker("restart", "-t", "2", d.name);
   await write(d.bin, {
-    ip: '#!/bin/sh\necho "2: eth0    inet 198.51.100.8/24 scope global eth0"\necho "2: eth0    inet6 2001:db8:7::5/64 scope global"\n',
+    ip: '#!/bin/sh\necho "2: eth0    inet 198.51.100.8/24 scope global eth0"\necho "2: eth0    inet6 2001:db8:7::5/64 scope global"\necho "2: eth0    inet6 2001:db8:9::7/128 scope global"\n',
   });
   await executable(path.join(d.bin, "ip"));
   await d.sh(
@@ -265,9 +269,31 @@ test("an address that the machine has since its last start is out of reach from 
   const ask = "timeout 3 bash -c 'cat </dev/tcp/198.51.100.8/8099' 2>/dev/null || echo no";
   expect(await d.sh(ask)).toBe("hello");
   expect(await run("bash", "-c", ask)).toMatchObject({ code: 0, stdout: "no\n", stderr: "" });
-  // At home every other device has a public address of the same IPv6 network.
-  expect(await d.sh("nft list set inet heatpipe host6")).toContain("2001:db8:7::/64");
+  // Names are asked for where the container is told to, and nowhere else around: not at a name server at home, nor at the machine's own.
+  await d.sh(
+    `ip addr add 10.9.9.9/32 dev lo; systemd-run -q --unit=names bun -e 'for (const h of ["10.9.9.9", "198.51.100.8"]) require("net").createServer((s) => s.end("hello")).listen(53, h)'; sleep 0.5`,
+  );
+  for (const at of ["10.9.9.9", "198.51.100.8"]) {
+    const names = `timeout 3 bash -c 'cat </dev/tcp/${at}/53' 2>/dev/null || echo no`;
+    expect([at, await d.sh(names)]).toEqual([at, "hello"]);
+    expect([at, (await run("bash", "-c", names)).stdout]).toEqual([at, "no\n"]);
+  }
+  expect((await run("getent", "hosts", "github.com")).stdout).toContain("github.com");
+  // At home every other device has a public address of the same IPv6 network, also where each is given out by itself.
+  const six = await d.sh("nft list set inet heatpipe host6");
+  for (const net of ["2001:db8:7::/64", "2001:db8:9::/64"]) expect(six).toContain(net);
 }, 90_000);
+
+test("a machine whose addresses can't be read gets no commands", async () => {
+  const silent = "#!/bin/sh\nexit 1\n";
+  await write(d.env.HP_DESK, { ip: silent, hostname: silent });
+  await Promise.all(["ip", "hostname"].map((f) => executable(path.join(d.env.HP_DESK, f))));
+  try {
+    await expect(lookAtBox(d.account, null)).rejects.toThrow("addresses can't be read");
+  } finally {
+    await Promise.all(["ip", "hostname"].map((f) => rm(path.join(d.env.HP_DESK, f))));
+  }
+}, 30_000);
 
 test("Docker's warnings are no answer, and its silence isn't one either", async () => {
   await withDocker(`echo "WARNING: Error loading config file: /root/.docker/config.json" >&2\n${REAL}`, async () => {

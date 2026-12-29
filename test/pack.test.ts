@@ -297,6 +297,7 @@ test("a store with many packs is put together, and nothing in it is lost, whatev
   const before = objects();
   expect([await hasManyPacks(m.store.gitDir, 13), await hasManyPacks(m.store.gitDir, 12)]).toEqual([false, true]);
   expect(packs()).toBe("12");
+  await write(m.store.gitDir, { "objects/pack/multi-pack-index.lock": "" }); // (one that was interrupted left this)
   await tidyStore(m.store.gitDir);
   expect(packs()).toBe("1");
   expect(objects()).toEqual(before);

@@ -586,6 +586,7 @@ export async function runDaemon(): Promise<void> {
     const own = owns.get(c.name)!;
     const wasHere = c.wasUp && c.silentFor < 60_000;
     const patience = wasHere ? times().blip : times().reach;
+    if (!c.isUp && !isAway.has(c.name)) c.hurry(times().getIn);
     const before = c.failures;
     let since = performance.now();
     let left = false;
@@ -612,12 +613,17 @@ export async function runDaemon(): Promise<void> {
         if (c.isUp || settling > 0)
           since = now; // (it is there, and only has something to do first)
         else if (isAway.has(c.name)) return "";
-        // One that was here a moment ago may only be starting again.
-        else if (failed instanceof BoxError && !wasHere) return failed.message;
-        // (the first try goes by the record, which can be out of date)
-        else if (there && !wasHere && c.failures > before + 1) return `${failed?.message}.`;
-        else if (now - since > (there && !wasHere ? times().getIn : patience))
+        else if (failed instanceof BoxError && failed.isFinal) return failed.message;
+        // SSH itself lets nobody in. (The first try goes by the record, which can be out of date.)
+        else if (there && !wasHere && !(failed instanceof BoxError) && c.failures > before + 1)
+          return `${failed?.message}.`;
+        // It is there, but not ready: just starting, or busy, or the network is slow.
+        else if (now - since > (there ? Math.max(times().getIn, patience) : patience))
           return failed instanceof BoxError ? failed.message : `${a.host} doesn't answer.`;
+        else if (there && failed && now - since > 3000 && !told) {
+          told = true;
+          say(`waiting for ${a.host}: ${failed.message}`);
+        }
       }
       return null;
     };

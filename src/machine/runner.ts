@@ -6,7 +6,7 @@ import { times } from "../shared/times.ts";
 import { serveWires, type Wire } from "../shared/wire.ts";
 import { whatNow } from "./away.ts";
 import { ArchiveError, buildBase, currentBase, currentBases } from "./base.ts";
-import { dropProject, findUnused, markUsed } from "./clean.ts";
+import { dropProject, findUnused, markUsed, sweepGone } from "./clean.ts";
 import { isBox, PROJECTS, projectDirs } from "./dirs.ts";
 import { writeStandIns } from "./enter.ts";
 import type { Running } from "./exec.ts";
@@ -24,6 +24,7 @@ const version = path.basename(await realpath(process.argv[1]!)).replace(/^runner
 /** Tells this process from the next one. */
 const runner = crypto.randomUUID().slice(0, 8);
 
+const projectsHere = async () => (await readdir(PROJECTS).catch(() => [])).filter((key) => !key.startsWith("."));
 const storeOf = (projectDir: string) => path.join(projectDir, "store.git");
 async function open(msg: Extract<ToMachine, { t: "open" }>): Promise<Place & { hello: ToLaptop }> {
   const project = projectDirs(msg.project.key, msg.project.name);
@@ -47,11 +48,7 @@ async function use(): Promise<Use> {
     for: Date.now() - r.since,
     load: runs.loads.run(r.id),
   }));
-  const [bases, machine, projects] = await Promise.all([
-    currentBases(),
-    setupHere(),
-    readdir(PROJECTS).catch(() => []),
-  ]);
+  const [bases, machine, projects] = await Promise.all([currentBases(), setupHere(), projectsHere()]);
   const holds = { bases, setup: { ...(await setupsHere(projects)), ...machine, runner: version } };
   return {
     version,
@@ -102,10 +99,11 @@ async function cleanUp(): Promise<void> {
   if (performance.now() - cleanedAt < times().clean || runs.inUse || runs.closing || isBuilding()) return;
   cleanedAt = performance.now();
   const full = async () => {
-    const all = await readdir(PROJECTS).catch(() => []);
+    const all = await projectsHere();
     const many = await Promise.all(all.map((key) => hasManyPacks(storeOf(path.join(PROJECTS, key)))));
     return all.filter((_, i) => many[i]);
   };
+  await sweepGone(PROJECTS);
   if ((await findUnused(PROJECTS)).length + (await full()).length === 0) return;
   if (runs.inUse || runs.closing || isBuilding()) {
     cleanedAt = Number.NEGATIVE_INFINITY; // (somebody was quicker: at the next look)
@@ -120,7 +118,8 @@ async function cleanUp(): Promise<void> {
       // A laptop keeps one ready for its next command, which would go by what was here.
       for (const [w, its] of opened) if (its === key) w.close();
     }
-    for (const key of await full()) await tidyStore(storeOf(path.join(PROJECTS, key)));
+    // (one that can't be put together works as before, and is no reason to leave the others)
+    for (const key of await full()) await tidyStore(storeOf(path.join(PROJECTS, key))).catch(console.error);
   } finally {
     runs.reopen("itself"); // (a laptop may have closed it meanwhile, to put another runner here)
   }

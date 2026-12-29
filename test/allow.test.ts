@@ -70,6 +70,10 @@ test("a project that runs elsewhere can be given to one account alone, by its na
   await t.answer("Type acme/tool", "acme/tool");
   expect((await t.end()).code).toBe(0);
   expect(await names()).toEqual(["desk"]);
+  const back = terminal(s.env, dir, ["allow", "work"]);
+  await back.answer("Type acme/tool", "acme/tool");
+  expect((await back.end()).code).toBe(0);
+  expect(await names()).toEqual(["work"]);
 });
 
 test("what is asked for in secret isn't shown, however soon it is typed", async () => {

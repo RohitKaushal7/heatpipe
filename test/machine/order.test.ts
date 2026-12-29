@@ -24,7 +24,7 @@ afterAll(async () => {
   await host?.removeAll();
 });
 
-const TIMES = { here: 200, reach: 700, blip: 6000 };
+const TIMES = { here: 200, reach: 700, blip: 6000, getIn: 12_000 };
 const account = (name: string, m: Machine, o: { host?: string; ssh?: string } = {}) =>
   `[accounts.${name}]\nhost = "${o.host ?? m.host}"\nssh_config = "${o.ssh ?? m.sshConfig}"\nowners = ["acme"]\n`;
 const WHICH = ["run", "--", "cat", "/etc/which"];
@@ -90,12 +90,15 @@ test("one that answers but has no heatpipe on it says so, and the next one gets 
   await a!.sh("mv /usr/local/bin/docker /usr/local/bin/docker-away");
   try {
     const [l, dir] = [
-      await laptop({ config: account("one", a!) + account("two", b!), times: { ...TIMES, reach: 30_000 } }),
+      await laptop({
+        config: account("one", a!) + account("two", b!),
+        times: { ...TIMES, reach: 30_000, getIn: 30_000 },
+      }),
       await repo(),
     ];
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
-    expect(r.stderr).toMatch(/test-machine: .*docker.*not found.* So this goes to "two"\./);
+    expect(r.stderr).toMatch(/test-machine: Docker isn't installed there So this goes to "two"\./);
   } finally {
     await a!.sh("mv /usr/local/bin/docker-away /usr/local/bin/docker");
   }
@@ -160,11 +163,15 @@ test("a container that is only starting again keeps its commands", async () => {
   const waiting = l.heatpipe(dir, WHICH);
   await Bun.sleep(1500);
   await a!.sh("rm /run/docker-stopped");
-  expect(await waiting).toMatchObject({ code: 0, stdout: "a\n", stderr: "" });
+  const r = await waiting;
+  expect(r).toMatchObject({ code: 0, stdout: "a\n" });
+  expect(r.stderr).not.toContain("So this goes to");
 }, 60_000);
 
-test("one that stays stopped is left with its reason after those ten seconds", async () => {
-  const { l } = await breakable(account("second", b!));
+test("one that stays stopped is left with its reason after a while", async () => {
+  const { l } = await breakable(account("second", b!), (config) =>
+    laptop({ config, times: { ...TIMES, blip: 2000, getIn: 4000 } }),
+  );
   const dir = await repo();
   expect((await l.heatpipe(dir, WHICH)).stdout).toBe("a\n");
   await a!.sh("touch /run/docker-stopped");
@@ -174,7 +181,7 @@ test("one that stays stopped is left with its reason after those ten seconds", a
     const r = await l.heatpipe(dir, WHICH);
     expect(r).toMatchObject({ code: 0, stdout: "b\n" });
     expect(r.stderr).toMatch(/is stopped\. To start it there: docker start .* So this goes to "second"\./);
-    expect(performance.now() - start).toBeLessThan(TIMES.blip + 4000);
+    expect(performance.now() - start).toBeLessThan(8000);
   } finally {
     await a!.sh("rm /run/docker-stopped");
   }
@@ -216,3 +223,47 @@ test("a Docker that hangs holds up a command for a while, and not for ever", asy
     await a!.sh("cd /usr/local/bin; mv docker-real docker");
   }
 }, 90_000);
+
+test("one that has just been switched on keeps its commands: SSH is there before Docker", async () => {
+  await a!.sh("touch /run/docker-starting");
+  const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times: TIMES }), await repo()];
+  const waiting = l.heatpipe(dir, WHICH);
+  await Bun.sleep(5000);
+  await a!.sh("rm /run/docker-starting");
+  const r = await waiting;
+  expect(r).toMatchObject({ code: 0, stdout: "a\n" });
+  expect(r.stderr).not.toContain("So this goes to");
+}, 60_000);
+
+test("one that is slow gets the same time after a broken connection as before", async () => {
+  await a!.sh(
+    `cd /usr/local/bin; mv docker docker-fast; printf '#!/bin/sh\\nsleep 1.5; exec docker-fast "$@"\\n' > docker; chmod 755 docker`,
+  );
+  try {
+    // (longer than it takes to get in, and far shorter than what a machine that is there gets)
+    const times = { ...TIMES, blip: 2000, getIn: 25_000 };
+    const [l, dir] = [await laptop({ config: account("one", a!) + account("two", b!), times }), await repo()];
+    expect((await l.heatpipe(dir, WHICH)).stdout).toBe("a\n");
+    l.cut();
+    await Bun.sleep(200);
+    expect((await l.heatpipe(dir, WHICH)).stdout).toBe("a\n");
+  } finally {
+    await a!.sh("cd /usr/local/bin; mv docker-fast docker");
+  }
+}, 90_000);
+
+test("a container that lets heatpipe in and then hangs doesn't hold a command for ever", async () => {
+  await a!.sh(
+    "systemctl stop heatpipe-runner; printf '#!/bin/sh\\nsleep 600\\n' > /usr/local/bin/systemctl; chmod 755 /usr/local/bin/systemctl",
+  );
+  try {
+    const [l, dir] = [await laptop({ config: account("one", a!), times: { ...TIMES, change: 3000 } }), await repo()];
+    const r = await l.heatpipe(dir, WHICH);
+    expect([r.code, r.stderr]).toEqual([
+      125,
+      expect.stringContaining("test-machine let heatpipe in, and then didn't answer for 3 s"),
+    ]);
+  } finally {
+    await a!.sh("rm /usr/local/bin/systemctl; pkill -x sleep; systemctl start heatpipe-runner");
+  }
+}, 60_000);

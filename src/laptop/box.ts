@@ -37,8 +37,18 @@ export type Found = Omit<Box, "host" | "asked"> & {
 
 /** The machine itself can't be reached, so nothing is known about it. */
 export class AwayError extends Error {}
-/** It answers, but heatpipe can't work there as it is. */
-export class BoxError extends Error {}
+/** It answers, but heatpipe can't work there as it is. `isFinal`: nor in a while, unless somebody does something about it. Docker that isn't
+ * there yet, on a machine that is starting, isn't. */
+export class BoxError extends Error {
+  constructor(
+    message: string,
+    readonly isFinal = true,
+  ) {
+    super(message);
+  }
+}
+/** What a script there ends with when it is. */
+const FINAL = 97;
 
 const GB = 1024 ** 3;
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
@@ -48,7 +58,7 @@ const sshTo = (a: HandAccount, patience = 8): string[] => [
     ...["BatchMode=yes", `ConnectTimeout=${patience}`, "ForwardAgent=no", "ForwardX11=no"],
     ...["ServerAliveInterval=5", "ServerAliveCountMax=3"],
     // One of its own: a connection that somebody's other terminals share can be dead for minutes, and ports forwarded for them aren't ours.
-    ...["ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes"],
+    ...["ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "RemoteCommand=none"],
   ].flatMap((o) => ["-o", o]),
   a.host,
 ];
@@ -96,17 +106,21 @@ async function onHost(a: HandAccount, script: string, args: string[] = [], o: Hu
     );
   if (r.code === 255)
     throw new AwayError(`${a.host} can't be reached: ${said.split("\n").at(-1) || "ssh ended without a word"}`);
-  if (r.code !== 0) throw new BoxError(`${a.host}: ${said.split("\n").slice(-15).join("\n") || `exit ${r.code}`}`);
+  if (r.code !== 0)
+    throw new BoxError(`${a.host}: ${said.split("\n").slice(-15).join("\n") || `exit ${r.code}`}`, r.code === FINAL);
   return Buffer.from(r.stdout).toString();
 }
 /** `ask <format> <container>` says that of the container, or nothing if there is none. Only Docker's own word for that counts: one that is
  * stopped says "no such file" of its socket. And what it warns of is no answer. */
 const ASK = `
+PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin" # (an SSH that isn't a person's login may have less)
+command -v docker >/dev/null || { echo "Docker isn't installed there" >&2; exit ${FINAL}; }
 ask() {
   if said=$(docker inspect --type container -f "$1" "$2" 2>/dev/null); then echo "$said"; return 0; fi
   why=$(docker inspect --type container -f x "$2" 2>&1 >/dev/null) || true
   case $why in *[Nn]"o such container"* | *[Nn]"o such object"*) return 0 ;; esac
   echo "\${why:-docker inspect failed}" >&2
+  case $why in *"ermission denied"*) return ${FINAL} ;; esac
   return 1
 }
 `;
@@ -180,11 +194,12 @@ export async function lookAtBox(
   const text = await onHost(
     a,
     `${SIZE}${ASK}
-said=$(ask '${INSPECT}' "$1") || exit 1
+said=$(ask '${INSPECT}' "$1") || exit $?
 [ -n "$said" ] || exit 0
 echo "box $said"
 case $said in *"|box|true|"*) ;; *) exit 0 ;; esac
 own=$(ip -o addr show scope global 2>/dev/null | awk '{ print $4 }'); [ -n "$own" ] || own=$(hostname -I 2>/dev/null)
+[ -n "$own" ] || { echo "its network addresses can't be read, so commands there couldn't be kept from its own services" >&2; exit ${FINAL}; }
 docker exec -i "$1" sh -s -- "$2" "$own" <<'INSIDE'
 umask 077
 lib=/usr/local/lib/heatpipe
@@ -193,10 +208,22 @@ mkdir -p /root/.ssh
 [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key
 # The label says that this is one, so what goes by that has to know it too. Without it, it was set up without a firewall.
 [ -f /etc/heatpipe/box ] || { mkdir -p /etc/heatpipe && touch /etc/heatpipe/box && rm -f $lib/setup-version; }
+# Its addresses; of IPv6 with everything in the same network, which at home is every other device.
 new=$(for ip in $2; do case $ip in
-  *:*) echo "add element inet heatpipe host6 { $ip }" ;; # (with everything in its network: at home that is every other device)
+  *:*) size=\${ip##*/}; case $size in "" | *[!0-9]*) size=64 ;; esac; [ $size -le 64 ] || size=64
+    echo "add element inet heatpipe host6 { \${ip%/*}/$size }" ;;
   *) echo "add element inet heatpipe host4 { \${ip%/*} }" ;;
 esac; done)
+# Names are asked for where this container is told to, and at no other name server around.
+to() { awk -v six="$1" '$1 == "nameserver" && (index($2, ":") > 0) == six { printf "%s%s", (n++ ? ", " : ""), $2 }' /etc/resolv.conf; }
+dns4=$(to 0) dns6=$(to 1) but4= but6= asks="insert rule inet heatpipe output meta skuid 7700 meta l4proto { tcp, udp } th dport 53"
+[ -z "$dns4" ] || but4="ip daddr != { $dns4 }"
+[ -z "$dns6" ] || but6="ip6 daddr != { $dns6 }"
+new="$new
+$asks $but4 ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+$asks $but4 ip daddr @host4 reject
+$asks $but6 ip6 daddr { fc00::/7, fe80::/10 } reject
+$asks $but6 ip6 daddr @host6 reject"
 if [ ! -f ${ADDRESSES} ] || [ "$new" != "$(cat ${ADDRESSES})" ]; then
   echo "$new" > ${ADDRESSES}
   if [ -f $lib/setup-version ]; then
@@ -337,7 +364,10 @@ export async function useBox(
   const { box, host } = await lookAtBox(a, key.public, { patience: o.patience });
   if (!box) throw new BoxError(`heatpipe isn't on ${a.host}. A person can put it there: heatpipe init, in a terminal.`);
   if (!box.running)
-    throw new BoxError(`heatpipe's container on ${a.host} is stopped. To start it there: docker start ${boxName()}`);
+    throw new BoxError(
+      `heatpipe's container on ${a.host} is stopped. To start it there: docker start ${boxName()}`,
+      false,
+    );
   const limits = limitsOf(a, host, box);
   if (box.memory !== limits.memory || box.cpus !== limits.cpus)
     await onHost(a, 'docker update --memory "$2" --memory-swap "$2" --cpuset-cpus "$3" "$1" >/dev/null', [

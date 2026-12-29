@@ -14,6 +14,7 @@ const pathsForBrowsers = {
 };
 
 export default defineConfig({
+  site: "https://heatpipe.reuk.dev",
   output: "static",
   // (its default takes the space out between two words when a tag begins on the next line)
   compressHTML: true,

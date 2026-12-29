@@ -1,6 +1,6 @@
 # The website
 
-The homepage and the docs, as a static [Astro](https://astro.build) site. Nothing is deployed before the public release.
+The homepage and the docs, as a static [Astro](https://astro.build) site: [heatpipe.reuk.dev](https://heatpipe.reuk.dev).
 
 ```sh
 cd site && bun install
@@ -11,6 +11,19 @@ bun run check    # types, also of the .astro files
 
 It has a `package.json` of its own, so that working on heatpipe doesn't install Astro. The rest is heatpipe's: `bun run check` in the repo looks over
 its style, and `bun test ./test/site.test.ts` over what it says.
+
+## Deploying
+
+By hand, from a commit without open changes. Nothing on GitHub does it. The site has versions of its own, tags named `site-v…`, so that they aren't
+taken for heatpipe's; a page says its version in `<meta name="version">`.
+
+```sh
+git tag -a site-vX.Y.Z -m "site-vX.Y.Z" -m "- what is new, in plain words"
+cd site && bun run deploy     # the worker "heatpipe" on Cloudflare: only files, no code
+git push origin main site-vX.Y.Z
+```
+
+The docs are part of the site: a change in `docs/` or the repo's README shows after the next deploy.
 
 ## It says what heatpipe does
 

@@ -17,16 +17,24 @@ export class ArchiveError extends Error {}
 const KEEP = 3;
 
 export async function currentBase(p: ProjectDirs): Promise<BaseInfo | null> {
-  const file = Bun.file(path.join(p.dir, "bases", "current.json"));
-  return (await file.exists()) ? await file.json() : null;
+  return readInfo(path.join(p.dir, "bases", "current.json"));
 }
+/** What is said of a base. One that can't be read, as after a power cut, is none: then a new one is built. */
+async function readInfo(file: string): Promise<BaseInfo | null> {
+  const info = await Bun.file(file)
+    .json()
+    .catch(() => null);
+  return typeof info?.id === "string" && typeof info.tree === "string" ? info : null;
+}
+/** Has these on the disk for good. A name says that what is under it is whole, so it may only be given after this. */
+const settleOnDisk = (...files: string[]) => run(["sync", ...files]);
 
 /** The base of every project on this machine, by its key. */
 export async function currentBases(): Promise<Record<string, string>> {
   const projects = path.join(HOME, "projects");
   const found = await Promise.all(
     (await readdir(projects).catch(() => [])).map(async (key) => {
-      const base = await currentBase({ key, name: key, dir: path.join(projects, key) }).catch(() => null);
+      const base = key.startsWith(".") ? null : await currentBase({ key, name: key, dir: path.join(projects, key) });
       return base ? [[key, base.id] as const] : [];
     }),
   );
@@ -131,13 +139,20 @@ async function build(
     const deps = await depsKey(ctx, req.tree, req.spec.deps, req.tools);
     const id = baseId(req.commit, req.tree, deps, req.spec, req.setup);
     const bases = path.join(p.dir, "bases");
+    const put = async (file: string, info: BaseInfo) => {
+      await writeFile(`${work}/info`, JSON.stringify(info));
+      await settleOnDisk(`${work}/info`);
+      await rename(`${work}/info`, file);
+    };
     const packed = path.join(bases, `${id}.sqfs`);
-    if (!(await Bun.file(`${bases}/${id}.json`).exists())) {
+    const said = path.join(bases, `${id}.json`);
+    if (!(await readInfo(said))) {
       await prepare(p, store, ctx, req, id, work, log, onStart, gone);
       await mkdir(bases, { recursive: true });
       const pack = async (from: string, to: string) => {
         const how = ["-comp", "lz4", "-noappend", "-no-progress", "-quiet"];
         await run([...(req.quiet ? QUIET : []), "mksquashfs", from, `${work}/packed`, ...how]);
+        await settleOnDisk(`${work}/packed`);
         await rename(`${work}/packed`, to);
       };
       const kept = path.join(p.dir, "kept", id);
@@ -147,16 +162,13 @@ async function build(
       // Runs start from this index. Taken from the mounted files, so git finds nothing to read again.
       const at = await mountBase(p, id);
       await git({ ...ctx, workTree: at }, ["update-index", "-q", "--refresh"]);
+      await settleOnDisk(ctx.index!);
       await rename(ctx.index!, savedIndex(p, id));
       const bytes = (await stat(packed)).size;
-      await writeFile(
-        `${bases}/${id}.json`,
-        JSON.stringify({ id, commit: req.commit, tree: req.tree, depsKey: deps, bytes }),
-      );
+      await put(said, { id, commit: req.commit, tree: req.tree, depsKey: deps, bytes });
     }
-    const info: BaseInfo = await Bun.file(`${bases}/${id}.json`).json();
-    await writeFile(`${work}/current.json`, JSON.stringify(info));
-    await rename(`${work}/current.json`, path.join(bases, "current.json"));
+    const info = (await readInfo(said))!;
+    await put(path.join(bases, "current.json"), info);
     await dropOld(p, id);
     return info;
   } catch (e) {
@@ -296,14 +308,22 @@ async function dropFiles(p: ProjectDirs, id: string): Promise<void> {
   for (const ext of ["json", "index", "sqfs", "kept.sqfs"]) await rm(`${bases}/${id}.${ext}`, { force: true });
   await run(["rm", "-rf", "--one-file-system", path.join(p.dir, "kept-runs", id)]);
 }
-export const hasBase = (p: ProjectDirs, id: string): Promise<boolean> =>
-  Bun.file(path.join(p.dir, "bases", `${id}.json`)).exists();
-/** One that can't be used any more. The project has none then, until a new one is built. */
-export async function dropBase(p: ProjectDirs, id: string): Promise<void> {
-  const current = path.join(p.dir, "bases", "current.json");
-  if ((await currentBase(p).catch(() => null))?.id === id) await rm(current, { force: true });
-  await dropFiles(p, id);
+export const hasBase = async (p: ProjectDirs, id: string): Promise<boolean> =>
+  (await readInfo(path.join(p.dir, "bases", `${id}.json`))) !== null;
+/** One that can't be used any more. The project has none then, until a new one is built. `isMounted`: it is only what is said of it that is
+ * damaged, and runs may be using it. What they write lies over it, so that stays too. */
+export async function dropBase(p: ProjectDirs, id: string, o: { isMounted: boolean }): Promise<void> {
+  const bases = path.join(p.dir, "bases");
+  if ((await currentBase(p))?.id === id) await rm(path.join(bases, "current.json"), { force: true });
+  if (!o.isMounted) return dropFiles(p, id);
+  for (const ext of ["json", "index"]) await rm(`${bases}/${id}.${ext}`, { force: true });
 }
+/** Whether git can read what it knows of a base's files. */
+export const hasIndex = (p: ProjectDirs, id: string): Promise<boolean> =>
+  git({ gitDir: path.join(p.dir, "store.git"), index: savedIndex(p, id) }, ["ls-files", "-z"]).then(
+    (files) => files !== "", // (git takes a file that isn't there for an empty one)
+    () => false,
+  );
 /** Mounts all there is of a base, so that what is damaged of it shows before anything goes by it. */
 export async function mountAll(p: ProjectDirs, id: string): Promise<void> {
   await mountBase(p, id);

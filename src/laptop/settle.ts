@@ -35,6 +35,7 @@ ${filesAsScript(LIB, machineFiles)}
 # The cloud's own first steps come before ours: they change where packages come from.
 if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1 </dev/null; fi
 sh ${LIB}/setup.sh 2>&1 </dev/null 9>&- || exit
+sync -f ${LIB} # (the mark says that all of it is there)
 echo ${setupVersion} > ${mark}
 `;
   const r = await onMachine(to, "sh -s", script, undefined, to.via ? giveUp : undefined);

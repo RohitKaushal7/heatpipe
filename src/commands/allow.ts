@@ -27,9 +27,9 @@ export async function allowCommand(args: string[]): Promise<number> {
   });
   const place = await placeOf(cwd);
   const what = place.origin?.split("/").slice(1).join("/") ?? path.basename(place.root);
-  // (one that is named and isn't among them is a choice: from then on it goes there and nowhere else)
+  // One that is named is a choice, unless it is the only one anyway: from then on it goes there and nowhere else.
   const may = its ? [its.account, ...its.others].map((a) => a.name) : [];
-  if (its && (!name || may.includes(name))) {
+  if (its && (!name || (may.length === 1 && may[0] === name))) {
     say(`heatpipe: ${what} runs in the account "${name ?? its.account.name}" already`);
     return 0;
   }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { type GitCtx, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
 import type { BaseInfo, SentFolder } from "../shared/protocol.ts";
-import { dropBase, mountAll, mountBase, savedIndex } from "./base.ts";
+import { dropBase, hasIndex, mountAll, mountBase, savedIndex } from "./base.ts";
 import { HOME, type ProjectDirs } from "./dirs.ts";
 import { HP } from "./enter.ts";
 import { applyTree, fingerprint, makeRepoView, type Store } from "./store.ts";
@@ -52,13 +52,11 @@ export async function openLayer(
     const start = performance.now();
     let ctx: GitCtx;
     try {
-      if (base) await mountAll(p, base.id);
+      if (base) await usable(p, base.id);
       ctx = await fill(p, store, sent, base, at);
     } catch (e) {
       if (!base || /ENOSPC|No space left/.test(`${e}`)) throw e;
-      // Damaged, as by a power cut while it was written. Without it this run takes longer, and the next one has a new base.
-      console.error(`the base ${base.id} of ${p.key} can't be used, so it goes: ${(e as Error).message}`);
-      await dropBase(p, base.id);
+      console.error(`${p.key} goes on without its base ${base.id}: ${(e as Error).message}`);
       continue;
     }
     const applied = performance.now();
@@ -77,6 +75,20 @@ export async function openLayer(
   throw new MismatchError(
     `The machine's copy of ${sent.laptopPath} isn't what's on your laptop, so the command didn't start. Different: ${differs}`,
   );
+}
+
+/** Throws if this base is damaged, as by a power cut while it was written, and takes it away: this run takes longer without it, and the next
+ * one has a new base. */
+async function usable(p: ProjectDirs, id: string): Promise<void> {
+  try {
+    await mountAll(p, id);
+  } catch (e) {
+    await dropBase(p, id, { isMounted: false });
+    throw e;
+  }
+  if (await hasIndex(p, id)) return;
+  await dropBase(p, id, { isMounted: true });
+  throw new Error("what git knows of its files can't be read");
 }
 
 /** Which of the sent files the command changed or deleted. Asked once, when it has ended. */

@@ -10,6 +10,7 @@ interface Props {
   description: string;
 }
 const { title, description } = Astro.props;
+const address = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), Astro.site).href;
 
 const dashed = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const colors = [
@@ -28,6 +29,8 @@ const colors = [
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content={address} />
+    <link rel="canonical" href={address} />
     <meta name="theme-color" content={C.page} />
     <meta name="version" content={__VERSION__} />
     <link rel="icon" type="image/svg+xml" href={favicon} />

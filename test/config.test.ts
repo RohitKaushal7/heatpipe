@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { symlink } from "node:fs/promises";
+import { chmod, symlink } from "node:fs/promises";
 import path from "node:path";
 import {
   addAccount,
@@ -9,9 +9,11 @@ import {
   NoAccountError,
   type Resolved,
   readAccounts,
+  readAllowed,
   readSettings,
   readWaitingCosts,
   resolveProject,
+  withOwnAccount,
 } from "../src/laptop/config.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
@@ -455,4 +457,47 @@ test("a machine of one's own is written above the first cloud, whatever is writt
     expect([what, text.replace(added, "")]).toEqual([what, before]);
   }
   expect(await Bun.file(`${own}/config.toml`).text()).toBe(wrote);
+});
+
+test("one that can't be written above the cloud, or not at all, is refused before anything is made", async () => {
+  const desk = { name: "desk", host: "desk", owners: ["acme"], folders: [] };
+  const rest = 'cloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\nowners = ["acme"]\n';
+  const order = async (dir: string) => (await readAccounts(dir)).map((a) => a.name);
+  for (const head of [
+    "[ accounts.work ]",
+    "  [accounts.work]",
+    "[accounts.'work']",
+    '[accounts."work"]',
+    "[accounts . work]",
+  ]) {
+    const dir = await tempDir({ "config.toml": `${head}\n${rest}` });
+    await addOwnAccount(dir, desk);
+    expect([head, await order(dir)]).toEqual([head, ["desk", "work"]]);
+  }
+  // A way to write it that nobody foresaw: then a person does it, and is told what.
+  const odd = await tempDir({
+    "config.toml": '[accounts]\nwork = { cloud = "digitalocean", region = "blr1", size = "c-16", owners = ["acme"] }\n',
+  });
+  await expect(withOwnAccount(odd, desk)).rejects.toThrow('yourself, above the account "work"');
+  // What every other command puts up with, this does too.
+  const loose = await tempDir({ "config.toml": `waiting_costs = 0,20\n\n[accounts.work]\n${rest}` });
+  await addOwnAccount(loose, desk);
+  expect(await order(loose)).toEqual(["desk", "work"]);
+  const locked = await tempDir({ "config.toml": `[accounts.work]\n${rest}` });
+  await chmod(path.join(locked, "config.toml"), 0o400);
+  await expect(withOwnAccount(locked, desk)).rejects.toThrow(/EACCES|permission/i);
+});
+
+test("the last word about an allowed project counts, and is the only one", async () => {
+  const dir = await tempDir();
+  await addAllowed(dir, { repo: "github.com/acme/app", account: "one" });
+  await addAllowed(dir, { repo: "github.com/acme/other", account: "one" });
+  await addAllowed(dir, { folder: "/x", account: "one" });
+  await addAllowed(dir, { repo: "github.com/acme/app", account: "two" });
+  await addAllowed(dir, { folder: "/x", account: "two" });
+  expect(await readAllowed(dir)).toEqual([
+    { repo: "github.com/acme/other", account: "one" },
+    { repo: "github.com/acme/app", account: "two" },
+    { folder: "/x", account: "two" },
+  ]);
 });

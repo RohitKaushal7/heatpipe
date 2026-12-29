@@ -1,4 +1,4 @@
-import { appendFile, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, constants, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
@@ -103,14 +103,16 @@ async function readConfig(file: string): Promise<Table | null> {
   try {
     return await readToml(file);
   } catch (e) {
-    const text = await Bun.file(file).text();
     try {
-      return Bun.TOML.parse(text.replace(/^[ \t]*waiting_costs[ \t]*=.*$/gm, "")) as Table;
+      return parseConfig(await Bun.file(file).text());
     } catch {
       throw e;
     }
   }
 }
+
+const parseConfig = (text: string): Table =>
+  Bun.TOML.parse(text.replace(/^[ \t]*waiting_costs[ \t]*=.*$/gm, "")) as Table;
 
 /** Reads a table's settings and names any it doesn't know, which is usually a typo. */
 function reader(t: Table, where: string, known: string[]) {
@@ -251,25 +253,34 @@ async function appendAccount(configDir: string, a: Omit<CloudAccount, "cloud">):
 /** Writes a machine of somebody's own into the configuration. Before the first cloud: accounts are tried from the top, and a cloud always
  * has a machine. */
 export const addOwnAccount = (configDir: string, a: HandAccount): Promise<void> =>
-  alone(configDir, async () => {
-    const all = await readAccounts(configDir);
-    if (all.some((x) => x.name === a.name)) throw new Error(`There is an account "${a.name}" already.`);
-    const file = path.join(configDir, "config.toml");
-    const text = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
-    const block = [
-      ...[`[accounts.${keyOf(a.name)}]`, `host = ${JSON.stringify(a.host)}`, ...listsOf(a)],
-      ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB`]),
-      ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}`]),
-    ].join("\n");
-    const cloud = all.find(isCloud);
-    const at = cloud ? startOf(text, cloud.name) : -1;
-    const now =
-      at === -1
-        ? `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${block}\n`
-        : `${text.slice(0, at)}${block}\n\n${text.slice(at)}`;
-    Bun.TOML.parse(now); // (it is somebody's own file: rather an error now than one that can't be read)
-    await writeFile(file, now);
-  });
+  alone(configDir, async () => writeFile(path.join(configDir, "config.toml"), await withOwnAccount(configDir, a)));
+/** What the configuration says with that in it. Throws if it can't be written, so that it can be asked before anything is done. */
+export async function withOwnAccount(configDir: string, a: HandAccount): Promise<string> {
+  const all = await readAccounts(configDir);
+  if (all.some((x) => x.name === a.name)) throw new Error(`There is an account "${a.name}" already.`);
+  const file = path.join(configDir, "config.toml");
+  const exists = await Bun.file(file).exists();
+  if (exists) await access(file, constants.W_OK);
+  const text = exists ? await Bun.file(file).text() : START;
+  const block = [
+    ...[`[accounts.${keyOf(a.name)}]`, `host = ${JSON.stringify(a.host)}`, ...listsOf(a)],
+    ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB`]),
+    ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}`]),
+  ].join("\n");
+  const cloud = all.find(isCloud);
+  const at = cloud ? startOf(text, cloud.name) : -1;
+  const now =
+    at === -1
+      ? `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${block}\n`
+      : `${text.slice(0, at)}${block}\n\n${text.slice(at)}`;
+  // It is somebody's own file: rather an error now than one that can't be read, or in which this comes too late to be of use.
+  const names = Object.keys((parseConfig(now).accounts ?? {}) as Table);
+  if (cloud && names.indexOf(a.name) > names.indexOf(cloud.name))
+    throw new Error(
+      `Write this into ${file} yourself, above the account "${cloud.name}", and run heatpipe init again:\n\n${block}\n`,
+    );
+  return now;
+}
 const START = "# heatpipe: where commands run, and whose.\n";
 const keyOf = (name: string) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
 const listsOf = (a: Allowed) =>
@@ -278,7 +289,9 @@ const listsOf = (a: Allowed) =>
     .map((k) => `${k} = [${a[k].map((x) => JSON.stringify(x)).join(", ")}]`);
 /** Where an account's block begins, or -1. */
 const headOf = (text: string, account: string) =>
-  text.search(new RegExp(`^\\[accounts\\.("?)${RegExp.escape(account)}\\1\\]`, "m"));
+  text.search(
+    new RegExp(`^[ \\t]*\\[[ \\t]*accounts[ \\t]*\\.[ \\t]*(["']?)${RegExp.escape(account)}\\1[ \\t]*\\]`, "m"),
+  );
 /** The same with the comment right above it, which is about that account. */
 function startOf(text: string, account: string): number {
   let at = headOf(text, account);
@@ -347,7 +360,10 @@ export async function readAllowed(configDir: string): Promise<AllowedOne[]> {
 }
 export const addAllowed = (configDir: string, one: AllowedOne): Promise<void> =>
   alone(configDir, async () => {
-    const all = [...(await readAllowed(configDir)), one];
+    // (the last word about a project counts, and is the only one)
+    const same = (a: AllowedOne) =>
+      "repo" in a ? "repo" in one && a.repo === one.repo : "folder" in one && a.folder === one.folder;
+    const all = [...(await readAllowed(configDir)).filter((a) => !same(a)), one];
     await writeFile(allowedFile(configDir), `[\n${all.map((a) => `  ${JSON.stringify(a)}`).join(",\n")}\n]\n`);
   });
 

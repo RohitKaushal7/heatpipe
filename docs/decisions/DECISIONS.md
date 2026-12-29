@@ -178,7 +178,8 @@ against mistakes, not against attackers. Only `heatpipe init` makes one, so noth
 
 ## D-24: The website is plain Astro, and says what the program says
 
-29 Dec 2026, active, not published yet. The homepage and the docs are a static site in `site/`, with a `package.json` of its own. Fumadocs and Starlight would
+29 Dec 2026, active, at heatpipe.reuk.dev. The homepage and the docs are a static site in `site/`, with a `package.json` of its own, deployed by hand to a
+Cloudflare Worker that only has files. Fumadocs and Starlight would
 have brought a look to work against, for a handful of pages; Vite+ would have doubled Biome and Bun. The docs are read from `docs/` and `README.md`
 where they are, so there is no second copy.
 

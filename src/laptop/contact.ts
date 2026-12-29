@@ -30,6 +30,8 @@ export type Contact = {
   /** The same, and its runner says what this heatpipe does. One of another version is replaced as soon as it has nothing to do.
    * Only a command that needs it asks for that, or two laptops of different versions would replace each other's for ever. */
   ready(say: (line: string) => void, o?: { firstTry?: boolean }): Promise<void>;
+  /** A command waits, for this many ms: until then it is tried every two seconds at least, however often that has failed. */
+  hurry(ms: number): void;
   /** Asks now. Null without an answer. */
   ask(): Promise<Use | null>;
   /** Stops a run and forgets it. True once the machine says that it has no such run. */
@@ -93,6 +95,7 @@ export function contact(
   let failure: Error | null = null;
   let failures = 0;
   let wanted = Promise.withResolvers<void>();
+  let hurryUntil = 0;
   let changed = Promise.withResolvers<void>();
   const change = () => {
     changed.resolve();
@@ -211,7 +214,8 @@ export function contact(
       failures++;
       change();
       const waits = typeof to === "function" ? LONG_WAITS : WAITS;
-      const wait = wasUp ? 50 : waits[Math.min(failures, waits.length) - 1]!;
+      const usual = wasUp ? 50 : waits[Math.min(failures, waits.length) - 1]!;
+      const wait = performance.now() < hurryUntil ? Math.min(usual, 2000) : usual;
       if (!stopped) await Promise.race([Bun.sleep(wait), wanted.promise]);
       wanted = Promise.withResolvers();
     }
@@ -318,6 +322,9 @@ export function contact(
         }
         await changed.promise;
       }
+    },
+    hurry(ms) {
+      hurryUntil = performance.now() + ms;
     },
     ask: async () => (control ? sayHere(control).catch(() => null) : null),
     // (that it was sent says little: the connection may be dead, and nobody has noticed)

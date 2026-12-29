@@ -7,7 +7,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "deploy": "APP_VERSION=$(git describe --tags --match 'site-v*' --always --dirty) astro build && wrangler deploy"
   },
   "dependencies": {
     "@fontsource-variable/host-grotesk": "5.3.1",
@@ -19,6 +20,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "1.3.14",
     "tailwindcss": "4.3.5",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "wrangler": "4.173.1"
   }
 }

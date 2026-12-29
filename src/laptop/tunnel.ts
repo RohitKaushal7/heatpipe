@@ -3,6 +3,7 @@ import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import { RUNNER_SOCKET } from "../shared/protocol.ts";
+import { times } from "../shared/times.ts";
 import { socketDir } from "./places.ts";
 import { ownRunner } from "./version.ts";
 
@@ -84,26 +85,32 @@ export async function installRunner(to: SshTarget, o: { onlyIfNone?: boolean } =
   const look =
     `[ -x /usr/local/bin/bun ] && [ -f /etc/systemd/system/heatpipe-runner.service ] || exit ${NOT_SET_UP}; ` +
     (o.onlyIfNone
-      ? "[ -f /var/lib/heatpipe/runner.js ] && systemctl start heatpipe-runner && echo same && exit; "
+      ? "[ -s /var/lib/heatpipe/runner.js ] && systemctl start heatpipe-runner && echo same && exit; "
       : "") +
-    `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -f /var/lib/heatpipe/${name} ] && ` +
+    `[ "$(readlink /var/lib/heatpipe/runner.js)" = ${name} ] && [ -s /var/lib/heatpipe/${name} ] && ` +
     "systemctl is-active -q heatpipe-runner && echo same || echo other";
-  const seen = await onMachine(to, look);
+  // (a cloud's machine that doesn't answer is dealt with by its keeper)
+  const signal = to.via ? AbortSignal.timeout(times().change) : undefined;
+  const inTime = <T>(r: T): T => {
+    if (!signal?.aborted) return r;
+    throw new Error(`${nameOf(to)} let heatpipe in, and then didn't answer for ${times().change / 1000} s`);
+  };
+  const seen = inTime(await onMachine(to, look, undefined, undefined, signal));
   if (seen.code === NOT_SET_UP) throw new Error(`${nameOf(to)} isn't set up for heatpipe yet.`);
   if (seen.code !== 0) throw unreachable(to, seen.stderr, seen.code);
   if (Buffer.from(seen.stdout).toString().trim() === "same") return "same";
   const part = `${name}.part.${crypto.randomUUID().slice(0, 8)}`; // (moved into place whole)
   // Another laptop, or another process of this one, may be at the same thing: under a lock, and looked at once more.
-  const there = o.onlyIfNone ? "[ -f runner.js ]" : `[ "$(readlink runner.js)" = ${name} ]`;
+  const there = `[ -s runner.js ]${o.onlyIfNone ? "" : ` && [ "$(readlink runner.js)" = ${name} ]`}`;
   const swap =
     `if ${there} && systemctl start heatpipe-runner; then rm -f ${part}; else ` +
-    `mv ${part} ${name}; ln -sfn ${name} runner.js; ` +
+    `sync ${part}; mv ${part} ${name}; ln -sfn ${name} runner.js; ` +
     `find . -maxdepth 1 -name 'runner-*.js' ! -name ${name} -delete; systemctl restart heatpipe-runner; fi`;
   const put =
     `set -e; cd /var/lib/heatpipe; cat > ${part}; flock .install sh -ec '${swap.replaceAll("'", `'\\''`)}'; ` +
     `for i in $(seq 100); do [ -S ${RUNNER_SOCKET} ] && exit 0; sleep 0.05; done; ` +
     "journalctl -u heatpipe-runner -n 5 -o cat >&2; exit 1";
-  const r = await onMachine(to, put, runner);
+  const r = inTime(await onMachine(to, put, runner, undefined, signal));
   if (r.code !== 0) throw new Error(`The runner on ${nameOf(to)} didn't start: ${r.stderr.trim()}`);
   return "installed";
 }

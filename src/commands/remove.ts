@@ -23,6 +23,10 @@ export async function removeCommand(args: string[]): Promise<number> {
   const known = db.box(name);
   if (!known)
     throw new Error(`This laptop has no container on ${a.host} in its record, so there is nothing to remove.`);
+  if (known.host !== a.host)
+    throw new Error(
+      `The container in this laptop's record is on ${known.host}, and the account says ${a.host} by now. Set host = "${known.host}" again to remove it.`,
+    );
   const { box } = await lookAtBox(a, null).catch((e) => {
     if (e instanceof AwayError) throw new Error(`${e.message}. It has to be on for this.`);
     throw e;

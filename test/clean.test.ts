@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { dropProject, findUnused, markUsed } from "../src/machine/clean.ts";
+import { dropProject, findUnused, markUsed, sweepGone } from "../src/machine/clean.ts";
 import { tempDir } from "./fixtures.ts";
 
 const DAY = 24 * 3_600_000;
@@ -47,4 +47,14 @@ test("what isn't a project's folder is left alone", async () => {
   expect(await dropUnused(root, NOW)).toEqual([]);
   expect((await readdir(root)).sort()).toEqual([".hidden", "a file"]);
   expect(await dropUnused(path.join(root, "nowhere"), NOW)).toEqual([]);
+});
+
+test("one that was only half removed is no project any more, and goes at the next look", async () => {
+  const root = await tempDir();
+  await project(root, "old-1", 31);
+  // As it is left when the removing is interrupted: under its other name.
+  await mkdir(path.join(root, ".gone-old-2-12345678", "store.git"), { recursive: true });
+  expect(await findUnused(root, NOW)).toEqual(["old-1"]);
+  await sweepGone(root);
+  expect(await readdir(root)).toEqual(["old-1"]);
 });

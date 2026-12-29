@@ -1,7 +1,15 @@
 {
-  // Not deployed yet: that waits for the public release, and so does the domain.
-  "name": "heatpipe-site",
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Only files, no code. Deployed by hand: README.md says how.
+  "name": "heatpipe",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist", "not_found_handling": "404-page" },
-  "workers_dev": false
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    // /docs as it is linked, and not by way of /docs/
+    "html_handling": "drop-trailing-slash"
+  },
+  "routes": [{ "pattern": "heatpipe.reuk.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
 }

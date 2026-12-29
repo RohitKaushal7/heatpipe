@@ -205,11 +205,17 @@ const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
     ),
   );
 
+/** Where its commands can end up. What comes after a cloud never gets one: a cloud makes a machine if there is none. */
+function mayGoTo(p: Resolved): Account[] {
+  const all = [p.account, ...p.others];
+  const cloud = all.findIndex(isCloud);
+  return cloud === -1 ? all : all.slice(0, cloud + 1);
+}
 /** The account that has a machine up for this project. Nothing is started to find out. */
 async function whoIsReady(p: Resolved, db: Db): Promise<string | null> {
   const d = db.daemon();
   if (!d || whereIs(d.pid, d.start) !== "running") return null;
-  const may = [p.account, ...p.others];
+  const may = mayGoTo(p);
   let hands: string[] = [];
   if (may.some((a) => !isCloud(a))) {
     const { wire, hear } = await askDaemon();
@@ -239,14 +245,14 @@ export async function whyCommand(args: string[]): Promise<number> {
   }
   const { p, match, verdict, db } = plan;
   const ready = await whoIsReady(p, db);
-  const may = [p.account, ...p.others].map((a) => a.name);
+  const may = mayGoTo(p).map((a) => a.name);
   const before = may.slice(0, may.indexOf(ready ?? "")).map((n) => `"${n}"`);
   const not = before.length > 0 ? `. ${before.join(" and ")} would come first, but isn't` : "";
   if (await isOff()) tell("here: routing is switched off (heatpipe route on)");
   else if (process.env.HEATPIPE === "off") tell("here: HEATPIPE=off is set");
   else if (verdict.where === "here") tell(`here: ${verdict.why}`);
   else if (ready !== null)
-    tell(p.others.length > 0 ? `on the machine of "${ready}", which is up${not}` : "on the machine: one is up");
+    tell(may.length > 1 ? `on the machine of "${ready}", which is up${not}` : "on the machine: one is up");
   else if (verdict.patience === 0) tell(`here, while a machine starts: none is up, and ${verdict.why}`);
   else
     tell(

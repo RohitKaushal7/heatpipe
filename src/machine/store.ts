@@ -70,6 +70,7 @@ export async function hasManyPacks(dir: string, many = MANY): Promise<boolean> {
 /** Puts them together, and drops nothing: most of what they hold is named by no branch, so git itself would take it for rubbish. Nothing
  * may be running. */
 export async function tidyStore(dir: string): Promise<void> {
+  await rm(path.join(dir, "objects", "pack", "multi-pack-index.lock"), { force: true }); // (left by one that was interrupted)
   const ctx = { gitDir: dir };
   await git(ctx, ["multi-pack-index", "write"]);
   await git(ctx, ["multi-pack-index", "repack", "--batch-size=0"]);

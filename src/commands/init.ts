@@ -31,6 +31,7 @@ import {
   type Resolved,
   readAccounts,
   resolveProject,
+  withOwnAccount,
 } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { type Detected, detectProject } from "../laptop/detect.ts";
@@ -177,6 +178,7 @@ async function ownMachine(place: Place, asker: Asker, o: { account: string; host
     ...((memory < all.memory || memory !== now.memory) && { memory }),
     ...((cpus < all.cpus || cpus !== now.cpus) && { cpus }),
   };
+  await withOwnAccount(configDir(), a); // (what stands in the way of that is known before anything is made)
   const shown = progress();
   try {
     if (!box) await makeBox(a, limitsOf(a, host), (what) => shown.begin(what));
@@ -191,8 +193,13 @@ async function ownMachine(place: Place, asker: Asker, o: { account: string; host
     shown.end(false);
     throw e;
   }
-  if (!(await accountOf(place.root)))
-    throw new Error(`${nameOf(place)} belongs to none of these owners, so this stops here.`);
+  const its = await accountOf(place.root);
+  if (its?.name !== a.name)
+    throw new Error(
+      its
+        ? `${a.host} is ready, but ${nameOf(place)} goes to "${its.name}" first. To have it run on ${a.host} and nowhere else: heatpipe allow ${a.name}`
+        : `${a.host} is ready, but ${nameOf(place)} belongs to none of these owners, so this stops here.`,
+    );
 }
 /** Gets the container ready, and has it in the record from the start. */
 async function setUp(a: HandAccount): Promise<void> {
