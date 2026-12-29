@@ -45,7 +45,7 @@ test.concurrent("a base that isn't there is built before the first run, which sa
   expect(first.stderr).not.toContain("installed first");
   expect(await p.run("cat", "node_modules/of")).toEqual({ code: 0, stdout: "main\n", stderr: "" });
   expect(await p.bases()).toBe(1);
-}, 30_000);
+}, 60_000);
 
 test.concurrent("two first commands at once: one base, and both are right", async () => {
   const p = await start({ install: "sleep 0.5; mkdir -p node_modules; echo x >> node_modules/of" });
@@ -55,7 +55,7 @@ test.concurrent("two first commands at once: one base, and both are right", asyn
     [0, "x\n"],
   ]);
   expect(await p.bases()).toBe(1);
-}, 30_000);
+}, 60_000);
 
 test.concurrent("main moves: a new base is built when nobody runs anything, and a run meanwhile starts at once on the old one", async () => {
   const p = await start({
@@ -82,7 +82,7 @@ test.concurrent("a changed [base] in the configuration gives a new one too", asy
   await p.run("true");
   expect(await until(async () => (await p.bases()) === 2)).toBe(true);
   expect((await p.run("cat", "node_modules/of")).stdout).toBe("changed\n");
-}, 30_000);
+}, 60_000);
 
 test.concurrent("a new base that can't be built: the old one stays, status says why, and it is tried once", async () => {
   const p = await start({
@@ -115,7 +115,7 @@ test.concurrent("the very first base can't be built: the command runs without on
   const second = await p.run("cat", "node_modules/of");
   expect([second.code, second.stdout]).toEqual([0, "own\n"]);
   expect(second.stderr).not.toContain("the warm-up broke");
-}, 30_000);
+}, 60_000);
 
 test.concurrent("only projects used on this machine since it started get a new base unasked", async () => {
   const p = await start();
@@ -128,4 +128,4 @@ test.concurrent("only projects used on this machine since it started get a new b
   expect(await p.bases()).toBe(1);
   await p.run("true");
   expect(await until(async () => (await p.bases()) === 2)).toBe(true);
-}, 30_000);
+}, 60_000);

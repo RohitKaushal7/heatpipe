@@ -91,7 +91,7 @@ test.concurrent("without patience: nothing is waited for, and the machine and th
 }, 60_000);
 
 test.concurrent("with patience: a machine from an image is waited for, one that takes minutes or lacks the base isn't", async () => {
-  const [quick, plain] = await Promise.all([start("true"), start("true")]);
+  const [quick, plain] = await Promise.all([start("true"), start("sleep 3")]);
   await write(quick.l.configDir, { "projects/app.toml": 'repo = "github.com/acme/app"\n' });
   pretendImage(quick);
   const [a, b] = await Promise.all([impatient(quick, 40_000), impatient(plain, 40_000)]);
