@@ -1,0 +1,9 @@
+---
+import svg from "../../../brand/logo-on-dark.svg?raw";
+
+interface Props {
+  class?: string;
+}
+---
+
+<span class:list={["block [&>svg]:block [&>svg]:h-full", Astro.props.class]} set:html={svg} />

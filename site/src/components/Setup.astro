@@ -1,0 +1,56 @@
+---
+import { heat } from "../../../src/status/colors.ts";
+import { SETUP } from "../data/project.ts";
+
+/** The mark: a cool laptop with six hot cores above it. */
+const cores: [x: number, y: number, load: number][] = [
+  ...([[0, 0, 0.75], [5, 0, 0.88], [10, 0, 0.8]] as [number, number, number][]),
+  ...([[0, 5, 0.45], [5, 5, 0.6], [10, 5, 0.5]] as [number, number, number][]),
+];
+---
+
+<section id="setup" class="part grid items-end gap-12 pb-28 md:grid-cols-[1fr_auto]">
+  <div class="min-w-0">
+    <h2 class="title">Four commands, about five minutes</h2>
+    <div class="mt-8 font-mono text-[clamp(14px,1.25vw,18px)] leading-[1.9]">
+      {
+        SETUP.map(({ type, note }) => (
+          <p class="[overflow-wrap:anywhere]">
+            <code>{type}</code>
+            {note && <span class="text-dim"> &nbsp;# {note}</span>}
+          </p>
+        ))
+      }
+    </div>
+    <p class="mt-7 max-w-[56ch] text-soft">
+      You need <a href="https://bun.sh">Bun</a>, git, ssh and a DigitalOcean account. What comes next is in <a href="/docs">the docs</a>.
+    </p>
+  </div>
+  <svg id="mark" class="block w-[clamp(180px,26vw,380px)]" viewBox="0 0 14 14" aria-hidden="true">
+    {cores.map(([x, y, load]) => <rect {x} {y} width="4" height="4" rx=".7" fill={heat(load)} data-load={load} />)}
+    <rect y="10" width="14" height="4" rx="1" fill="#7440d8"></rect>
+  </svg>
+</section>
+
+<script>
+  import { heat } from "../../../src/status/colors.ts";
+  import { whileSeen } from "../lib/seen.ts";
+
+  const mark = document.querySelector("#mark")!;
+  const cores = [...mark.querySelectorAll<SVGRectElement>("[data-load]")];
+  whileSeen(mark, () => {
+    const timer = setInterval(() => {
+      for (const core of cores) {
+        const load = Number(core.dataset.load) + (Math.random() - 0.5) * 0.34;
+        core.setAttribute("fill", heat(Math.min(0.97, Math.max(0.3, load))));
+      }
+    }, 650);
+    return () => clearInterval(timer);
+  });
+</script>
+
+<style>
+  rect {
+    transition: fill 0.5s;
+  }
+</style>

@@ -1,0 +1,42 @@
+---
+import mono from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
+import sans from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url";
+import favicon from "../../../brand/favicon.svg?url";
+import { C, heat } from "../../../src/status/colors.ts";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+
+const dashed = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const colors = [
+  ...Object.entries(C).map(([name, hex]) => `--${dashed(name)}:${hex}`),
+  ...[12, 28, 45, 60, 75, 88, 100].map((at) => `--heat-${at}:${heat(at / 100)}`),
+].join(";");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content={C.page} />
+    <meta name="version" content={__VERSION__} />
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={mono} crossorigin />
+    <style is:inline set:html={`:root{${colors}}`} />
+  </head>
+  <body>
+    <a class="plain sr-only bg-ink px-4 py-2 text-page focus:not-sr-only focus:absolute focus:z-10" href="#main">Skip to the text</a>
+    <slot />
+  </body>
+</html>

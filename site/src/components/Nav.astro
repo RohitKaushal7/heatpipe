@@ -1,0 +1,11 @@
+---
+import { REPO } from "../data/project.ts";
+import Logo from "./Logo.astro";
+---
+
+<nav class="flex items-center gap-5 px-gutter py-[18px] text-base md:gap-8 md:py-[26px]" aria-label="Site">
+  <a class="plain mr-auto" href="/" aria-label="heatpipe, home"><Logo class="h-[27px]" /></a>
+  <a class="plain max-md:hidden" href="/#route">How it works</a>
+  <a class="plain" href="/docs">Docs</a>
+  <a class="plain" href={REPO}>GitHub</a>
+</nav>

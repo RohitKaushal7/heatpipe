@@ -1,0 +1,18 @@
+---
+import Afternoon from "../components/Afternoon.astro";
+import Keeps from "../components/Keeps.astro";
+import Measured from "../components/Measured.astro";
+import Nav from "../components/Nav.astro";
+import Setup from "../components/Setup.astro";
+import Page from "../layouts/Page.astro";
+---
+
+<Page title="heatpipe" description="Runs your tests, type checks and renders on a cloud machine, as if it were part of your laptop.">
+  <Nav />
+  <main id="main">
+    <Afternoon />
+    <Measured />
+    <Keeps />
+    <Setup />
+  </main>
+</Page>

@@ -1,0 +1,9 @@
+---
+// What a terminal shows. In a pre every space counts, so it is given as text.
+interface Props {
+  html: string;
+  class?: string;
+}
+---
+
+<pre class:list={["term", Astro.props.class]} set:html={Astro.props.html} />

@@ -1,0 +1,71 @@
+---
+import { heat } from "../../../src/status/colors.ts";
+import { PRICE } from "../data/project.ts";
+
+// An example, and it says so: three machines of an afternoon, with what ran on them. In minutes; a load goes from 0 to 1.
+const HOURS = [13, 14, 15, 16, 17, 18];
+const START = 0.75;
+type Run = [from: number, takes: number, load: number];
+const machines: { up: number; gone: number; runs: Run[] }[] = [
+  { up: 8, gone: 82, runs: [[0, 5, 0.9], [6, 3, 0.5], [14, 9, 1], [27, 4, 0.6], [33, 12, 0.95], [52, 8, 0.8], [62, 1.5, 0.4]] },
+  { up: 151, gone: 186, runs: [[0, 6, 0.7], [9, 11, 1], [22, 2, 0.5]] },
+  { up: 228, gone: 277, runs: [[0, 3, 0.6], [5, 14, 0.95], [24, 5, 0.75], [33, 5, 1]] },
+];
+const all = (HOURS.at(-1)! - HOURS[0]!) * 60;
+const at = (minutes: number) => `${((minutes / all) * 100).toFixed(3)}%`;
+const minutes = machines.reduce((sum, m) => sum + m.gone - m.up, 0);
+const warm = (load: number) =>
+  `linear-gradient(90deg, ${heat(load * 0.7)}, ${heat(load)} 30%, ${heat(load * 0.86)} 70%, ${heat(load * 0.6)})`;
+const long = `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+const cost = `$${((minutes / 60) * PRICE).toFixed(2)}`;
+---
+
+<section class="part">
+  <h2 class="title">There when a command needs it, gone ten minutes later</h2>
+  <div class="mt-14" role="img" aria-label={`An example afternoon from 13:00 to 18:00 with three machines, up for ${long} in all`}>
+    <div class="relative h-[76px] bg-ground-b">
+      {
+        machines.map((m) => (
+          <>
+            <i class="absolute inset-y-0 rounded-[3px] bg-idle" style={`left:${at(m.up)};width:${at(m.gone - m.up)}`} />
+            <i class="absolute inset-y-0 min-w-[3px] rounded-l-[3px] bg-cold" style={`left:${at(m.up)};width:${at(START)}`} />
+            {m.runs.map(([from, takes, load]) => (
+              <i class="absolute inset-y-0" style={`left:${at(m.up + START + from)};width:${at(takes)};background:${warm(load)}`} />
+            ))}
+          </>
+        ))
+      }
+    </div>
+    <div class="relative h-8 border-t border-hairline font-mono text-[13px] leading-8 text-dim">
+      {
+        HOURS.map((hour, i) => (
+          <span
+            class:list={["absolute", i === 0 ? "" : i === HOURS.length - 1 ? "-translate-x-full" : "-translate-x-1/2"]}
+            style={`left:${at((hour - HOURS[0]!) * 60)}`}
+          >
+            {hour}:00
+          </span>
+        ))
+      }
+    </div>
+  </div>
+  <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-1.5 text-[15px] text-soft">
+    <li><i class="key bg-cold"></i>starting, 45 s</li>
+    <li><i class="key" style={`background:${warm(1)}`}></i>working, by load</li>
+    <li><i class="key bg-idle"></i>idle, at most ten minutes</li>
+    <li><i class="key bg-ground-b outline outline-hairline"></i>no machine</li>
+  </ul>
+  <p class="mt-8 max-w-[31ch] text-[clamp(22px,2.3vw,32px)] leading-[1.3] tracking-[-.02em]">
+    An example afternoon: {long} of a 16&#8209;core machine. At ${PRICE.toFixed(2)} an hour, counted by the second, that is {cost}.
+  </p>
+</section>
+
+<style>
+  .key {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 9px;
+    border-radius: 2px;
+  }
+</style>

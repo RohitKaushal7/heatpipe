@@ -1,0 +1,20 @@
+---
+import { MEASURED } from "../data/project.ts";
+---
+
+<section class="part grid gap-x-gap gap-y-8 md:grid-cols-[5fr_7fr]">
+  <div>
+    <h2 class="title">Measured, on a real project</h2>
+    <p class="mt-5 max-w-[46ch] text-[15px] text-dim">{MEASURED.when}. {MEASURED.how}</p>
+  </div>
+  <dl>
+    {
+      MEASURED.rows.map(({ took, what }) => (
+        <div class="grid items-baseline gap-x-8 border-t border-hairline py-[18px] sm:grid-cols-[clamp(120px,13vw,190px)_1fr]">
+          <dt class="text-[clamp(28px,3vw,42px)] font-semibold tracking-[-.03em] tabular-nums">{took}</dt>
+          <dd>{what}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</section>
