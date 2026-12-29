@@ -1,9 +1,13 @@
+import { deleteMachine } from "../commands/down.ts";
 import { askDaemon } from "../laptop/ask.ts";
-import { openDb, type Past } from "../laptop/db.ts";
+import { openDb, type Past, type RunRow } from "../laptop/db.ts";
+import type { Down } from "../laptop/keeper.ts";
 import type { Status } from "../laptop/messages.ts";
 import { readOutput } from "../laptop/output.ts";
 import { stateRoot } from "../laptop/places.ts";
+import { whereIs } from "../laptop/process.ts";
 import { degrees } from "./laptop.ts";
+import { clean, cut } from "./sheet.ts";
 
 /** Where the page has everything from. */
 export type Source = {
@@ -14,11 +18,26 @@ export type Source = {
   output(id: string): Promise<string[] | null>;
   /** How hot the laptop is, if anybody says. */
   degrees(): number | null;
+  /** Has a run stopped, and says what is being done about it. */
+  stop(r: RunRow): string;
+  /** Deletes a machine that heatpipe made. Without `force` it doesn't while something needs it. */
+  down(name: string, force: boolean): Promise<Down>;
   leave(): void;
 };
 
 /** Longer than the daemon waits for a machine that doesn't answer. */
 const PATIENCE = 20_000;
+
+/** Asks the `heatpipe run` that waits for it, as Ctrl-C there would: so it ends in its own way, with its own exit code. Asked
+ * again, that one gives up on it. */
+export function stopCommand(r: RunRow): string {
+  const where = whereIs(r.pid, r.pidStart);
+  const name = `"${cut(clean(r.command), 40)}"`;
+  if (where === "elsewhere") return `${name} was started in a sandbox, so it can only be stopped there.`;
+  if (where !== "running") return `The command that waited for ${name} isn't there any more.`;
+  process.kill(r.pid, "SIGTERM");
+  return `${name} is asked to stop.`;
+}
 
 export function fromDaemon(): Source {
   const db = openDb(stateRoot());
@@ -46,6 +65,8 @@ export function fromDaemon(): Source {
     past: (since) => db.past(since),
     output: (id) => readOutput(id, { stateRoot: stateRoot() }),
     degrees,
+    stop: stopCommand,
+    down: (name, force) => deleteMachine({ name, force }),
     leave() {
       left = true;
       hangUp();

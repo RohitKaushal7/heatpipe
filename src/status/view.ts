@@ -8,8 +8,8 @@ export const SCREENS: [Screen, string][] = [
   ["machines", "Machines"],
   ["history", "History"],
 ];
-/** A question on the page, and what a `y` does. */
-export type Asking = { what: "stop" | "down"; id: string; text: string };
+/** A question on the page, and what a `y` does. `force`: it has been said what that ends. */
+export type Asking = { what: "stop" | "down"; id: string; text: string; force: boolean };
 export type View = {
   screen: Screen;
   range: Range;
@@ -33,13 +33,15 @@ export const firstView = (now: number): View => ({
 });
 
 export type Key = { name: string } | { click: { x: number; y: number } } | { over: { x: number; y: number } };
-export type Do = { quit: true } | { stop: string } | { down: string } | { shell: string } | null;
-/** What is where on the sheet, from the top. Of a list that is longer than the sheet, what isn't seen is there without a size. */
+export type Do = { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | null;
+/** What is where on the sheet, from the top. Of a list that is longer than the sheet, what isn't seen is there without a size.
+ * What can be done with it goes with it: to stop a run or delete a machine, as the question that is asked first, and to look into
+ * the folder of one that failed. */
 export type Spot = { x: number; y: number; w: number; h: number } & {
   is:
     | { tab: Screen }
-    | { run: string }
-    | { machine: string }
+    | { run: string; stop?: string; shell?: true }
+    | { machine: string; down?: string }
     | { command: string }
     | { day: number }
     | { core: [machine: string, core: number] };
@@ -58,6 +60,11 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
   const same = (change: Partial<View> = {}, act: Do = null) => ({ view: { ...v, ...change }, act });
   const open = (screen: Screen) => (screen === v.screen ? same() : same({ screen, openedAt: now, over: null }));
 
+  if (v.asking && !("over" in k)) {
+    const { what, id, force } = v.asking;
+    const isYes = "name" in k && k.name === "y";
+    return same({ asking: null }, isYes ? (what === "stop" ? { stop: id } : { down: id, force }) : null);
+  }
   if ("over" in k) {
     const core = under(spots, k.over, (s) => "core" in s);
     return same({ over: core && "core" in core ? { ...k.over, machine: core.core[0], core: core.core[1] } : null });
@@ -66,8 +73,8 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     const on = under(spots, k.click, (s) => !("core" in s));
     if (!on || "core" in on) return same();
     if ("tab" in on) return open(on.tab);
-    if ("machine" in on) return same(on);
-    if ("run" in on) return same(on.run === v.run ? { run: null, open: false } : on);
+    if ("machine" in on) return same({ machine: on.machine });
+    if ("run" in on) return same(on.run === v.run ? { run: null, open: false } : { run: on.run });
     if ("command" in on) return same({ command: on.command === v.command ? null : on.command });
     return same({ day: on.day === v.day ? null : on.day });
   }
@@ -99,7 +106,18 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
     const chosen = v.machine !== null && machines.includes(v.machine) ? v.machine : (machines[0] ?? null);
     return same({ machine: step(machines, chosen, by) });
   }
-  if (v.screen === "now" && name === "return") return same({ open: v.run !== null && !v.open });
+  if (v.screen === "now") {
+    if (name === "return") return same({ open: v.run !== null && !v.open });
+    const run = spots.map(({ is }) => is).find((is) => "run" in is && is.run === v.run);
+    if (!run || !("run" in run)) return same();
+    if (name === "x" && run.stop) return same({ asking: { what: "stop", id: run.run, text: run.stop, force: false } });
+    if (name === "s" && run.shell) return same({}, { shell: run.run });
+  }
+  if (v.screen === "machines" && name === "d") {
+    const all = spots.flatMap(({ is }) => ("machine" in is ? [is] : []));
+    const m = all.find((is) => is.machine === v.machine) ?? all[0];
+    if (m?.down) return same({ asking: { what: "down", id: m.machine, text: m.down, force: false } });
+  }
   if (v.screen === "history") {
     if (name === "r") return same({ range: v.range === 7 ? 30 : 7, day: null, openedAt: now });
     if (name === "left" || name === "right") {

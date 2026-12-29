@@ -23,7 +23,7 @@ exports[`one at 80 by 24 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -50,7 +50,7 @@ exports[`three at 80 by 24 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -77,7 +77,7 @@ exports[`seven at 80 by 24 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -136,7 +136,7 @@ exports[`one at 97 by 29 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -168,7 +168,7 @@ exports[`three at 97 by 29 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -200,7 +200,7 @@ exports[`seven at 97 by 29 1`] = `
 
 
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -273,7 +273,7 @@ exports[`one at 123 by 38 1`] = `
                                                                      █████                                ███ ███ █ █
                                                                    30 s    1 min    90 s    2 min             3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -314,7 +314,7 @@ exports[`three at 123 by 38 1`] = `
                                                                      █████                                ███ ███ █ █
                                                                    30 s    1 min    90 s    2 min             3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -355,7 +355,7 @@ exports[`seven at 123 by 38 1`] = `
                                                                      █████                                ███ ███ █ █
                                                                    30 s    1 min    90 s    2 min             3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -449,7 +449,7 @@ exports[`one at 180 by 50 1`] = `
                                                                                                   ███████                                                   ███   █ ██   █ █
                                                                                                30 s         1 min        90 s          2 min                      3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -502,7 +502,7 @@ exports[`three at 180 by 50 1`] = `
                                                                                                   ███████                                                   ███   █ ██   █ █
                                                                                                30 s         1 min        90 s          2 min                      3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 
@@ -555,7 +555,7 @@ exports[`seven at 180 by 50 1`] = `
                                                                                                   ███████                                                   ███   █ ██   █ █
                                                                                                30 s         1 min        90 s          2 min                      3 min
 
-    ↑↓ choose a machine   tab next screen   q quit
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
 "
 `;
 

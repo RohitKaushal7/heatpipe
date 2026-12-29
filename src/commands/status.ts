@@ -4,6 +4,7 @@ import { brokenBase, watcherTrouble } from "../status/needs.ts";
 import { projectName } from "../status/past.ts";
 import { UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
+import { shellCommand } from "./shell.ts";
 
 const span = (ms: number) => {
   const minutes = Math.round(ms / 60_000);
@@ -24,7 +25,8 @@ export async function statusCommand(args: string[]): Promise<number> {
   if (args.length === 0 && hasRoom()) {
     // Loaded by this alone: every other command would start later for it.
     const { openPage } = await import("../status/page.ts");
-    return openPage();
+    const end = await openPage();
+    return typeof end === "number" ? end : shellCommand(["--run", end.shell]);
   }
   const got = await askOnce({ t: "status" });
   if (got.t !== "status") throw new Error("heatpipe's daemon gave no answer that makes sense");

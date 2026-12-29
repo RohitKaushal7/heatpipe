@@ -1,5 +1,5 @@
 import { C, heat } from "./colors.ts";
-import { drawKeys, EDGE } from "./frame.ts";
+import { drawFoot, EDGE } from "./frame.ts";
 import { about, dayStarts, median, projectName, took } from "./past.ts";
 import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
@@ -41,7 +41,7 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): S
   drawLead(s, m, now);
   if (all.length === 0) {
     s.text("No machine yet. The first heavy command makes one.", EDGE, TOP, C.soft);
-    drawKeys(s, [["tab", "next screen"], ["q", "quit"]]); // biome-ignore format: a line of keys
+    drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
   const c = columns(s);
@@ -88,10 +88,21 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number): S
   const half = hasChart ? EDGE + Math.floor((s.width - 2 * EDGE) * 0.49) : s.width - EDGE;
   drawDetails(s, chosen, { y: bottom, foot: s.height - 3, half }, now);
   if (hasChart) drawStarts(s, m.starts, { x: half + 7, y: bottom, foot: s.height - 3 });
-  drawKeys(s, [["↑↓", "choose a machine"], ["tab", "next screen"], ["q", "quit"]]); // biome-ignore format: a line of keys
-  return all.map(({ name }) => {
-    const y = places.get(name);
-    const is = { machine: name };
+  drawFoot(
+    s,
+    v,
+    [
+      ["↑↓", "choose a machine"],
+      ...(goes(chosen) ? [["d", "delete it"] as [string, string]] : []),
+      ["tab", "next screen"],
+      ["q", "quit"],
+    ],
+    now,
+  );
+  return all.map((x) => {
+    const y = places.get(x.name);
+    const down = goes(x);
+    const is = { machine: x.name, ...(down ? { down } : {}) };
     return y === undefined ? { x: 0, y: 0, w: 0, h: 0, is } : { x: 2, y, w: s.width - 6, h: 1, is };
   });
 }
@@ -208,6 +219,16 @@ function drawLife(s: Sheet, c: Columns, m: MachineRow, y: number, o: RowOptions)
     if (share > 0.02) s.text(bar(Math.sqrt(share)), c.line + q, y, heat(0.34 + 0.55 * Math.sqrt(share)));
     else s.text("▁", c.line + q, y, C.idle);
   }
+}
+
+/** The question before it is deleted, with what that would end. Null for one that heatpipe doesn't delete: it is gone, or the
+ * person's own. */
+function goes(m: MachineRow): string | null {
+  if (!m.live || m.own) return null;
+  const [first, ...more] = m.runs.filter((r) => r.endedAt === null).toReversed();
+  if (!first) return `Delete ${m.name}?`;
+  const others = more.length > 0 ? ` and ${more.length} more are` : " is";
+  return `Delete ${m.name}? "${cut(clean(first.command), 40)}"${others} running on it.`;
 }
 
 /** What became of a machine, in words. */

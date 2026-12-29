@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { drawFrame, drawKeys } from "../src/status/frame.ts";
+import { drawFoot, drawFrame, drawKeys } from "../src/status/frame.ts";
 import { firstView, type Key, press, type Spot, type View } from "../src/status/view.ts";
 import { SIZES, testSheet } from "./sheet.ts";
 
@@ -122,4 +122,64 @@ test("the keys that do something are on the last line, and those that don't fit 
   const s = testSheet(40, 10);
   drawKeys(s, [["↑↓", "choose"], ["↵", "output"], ["x", "stop"], ["q", "quit"]]); // biome-ignore format: a line of keys
   expect(s.lines()[8]).toBe("    ↑↓ choose   ↵ output   q quit       ");
+});
+
+const STOP = 'Stop "pnpm test core"?';
+const ASKED: Spot[] = [row(6, { run: "a", stop: STOP }), row(7, { run: "b" }), row(8, { run: "c", shell: true })];
+
+test("x asks first, y alone does it, and any other key lets go", () => {
+  const v = after(["down", "x"], {}, ASKED);
+  expect(v.asking).toEqual({ what: "stop", id: "a", text: STOP, force: false });
+  const yes = press(v, key("y"), ASKED, NOW);
+  expect([yes.act, yes.view.asking]).toEqual([{ stop: "a" }, null]);
+  for (const other of ["n", "x", "return", "q", "escape", "2", "down"]) {
+    const no = press(v, key(other), ASKED, NOW);
+    expect([other, no.act, no.view]).toEqual([other, null, { ...v, asking: null }]);
+  }
+  expect(press(v, { click: { x: 5, y: 7 } }, ASKED, NOW).view).toEqual({ ...v, asking: null });
+  // A y that nobody asked for does nothing.
+  expect(press(after(["down"], {}, ASKED), key("y"), ASKED, NOW).act).toBeNull();
+});
+
+test("x does nothing for a run that is over, or for none, and s only for one that is held", () => {
+  expect(after(["x"], {}, ASKED).asking).toBeNull();
+  expect(after(["down", "down", "x"], {}, ASKED).asking).toBeNull();
+  const act = (keys: string[]) => press(after(keys, {}, ASKED), key("s"), ASKED, NOW).act;
+  expect([act([]), act(["down"]), act(["down", "down", "down"])]).toEqual([null, null, { shell: "c" }]);
+});
+
+test("d asks about the chosen machine, on Machines alone, and never about one that can't be deleted", () => {
+  const spots: Spot[] = [row(6, { machine: "one", down: "Delete one?" }), row(7, { machine: "host:mine:attic" })];
+  const v = after(["d"], { screen: "machines" }, spots);
+  expect(v.asking).toEqual({ what: "down", id: "one", text: "Delete one?", force: false });
+  expect(press(v, key("y"), spots, NOW).act).toEqual({ down: "one", force: false });
+  expect(after(["down", "d"], { screen: "machines" }, spots).asking).toBeNull();
+  expect(after(["down", "d"], {}, ASKED).asking).toBeNull();
+  // The machine turned out to be in use: asked once more, and then it is meant.
+  const again = { ...v, asking: { ...v.asking!, force: true } };
+  expect(press(again, key("y"), spots, NOW).act).toEqual({ down: "one", force: true });
+});
+
+test("what the keys leave in a view is only what a view has", () => {
+  const has = Object.keys(firstView(NOW)).toSorted();
+  const v = press(firstView(NOW), { click: { x: 5, y: 6 } }, ASKED, NOW).view;
+  expect([v.run, Object.keys(v).toSorted()]).toEqual(["a", has]);
+});
+
+test("a question takes the place of the keys, and so does an answer, for a while", () => {
+  const foot = (v: Partial<View>, now = NOW) => {
+    const s = testSheet(80, 24);
+    drawFoot(s, { ...firstView(NOW), ...v }, [["q", "quit"]], now);
+    return s.lines()[22]!.trimEnd();
+  };
+  expect(foot({})).toBe("    q quit");
+  const asking = { what: "stop" as const, id: "a", text: STOP, force: false };
+  expect(foot({ asking })).toBe('    Stop "pnpm test core"?  y stops it   any other key goes back');
+  expect(foot({ asking: { ...asking, what: "down", text: "Delete one?" } })).toContain("y deletes it");
+  const said = { text: "heatpipe-abcdef is being deleted", at: NOW };
+  expect([foot({ said }, NOW + 3000), foot({ said }, NOW + 9000)]).toEqual([
+    "    heatpipe-abcdef is being deleted",
+    "    q quit",
+  ]);
+  expect(foot({ said: { ...said, text: "x".repeat(200) } })).toHaveLength(76);
 });

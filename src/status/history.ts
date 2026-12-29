@@ -1,5 +1,5 @@
 import { C, faded, heat } from "./colors.ts";
-import { drawKeys, EDGE } from "./frame.ts";
+import { drawFoot, EDGE } from "./frame.ts";
 import { type Command, hoursOf } from "./past.ts";
 import { bar, cut, dayName, fit, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
@@ -63,7 +63,7 @@ export function drawHistory(s: Sheet, v: View, h: HistoryView, now: number): Spo
     s.text(`${range} days`, EDGE + i * 9, 3, range === h.range ? C.ink : C.dim, { bold: range === h.range });
   if (h.since === null) {
     s.text("Nothing has run yet. Come back after a day's work.", EDGE, TOP + 1, C.soft);
-    drawKeys(s, [["tab", "next screen"], ["q", "quit"]]); // biome-ignore format: a line of keys
+    drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
   const shape = shapeOf(s, h);
@@ -94,14 +94,19 @@ export function drawHistory(s: Sheet, v: View, h: HistoryView, now: number): Spo
     s.text(cut(x.rest, s.width - EDGE - at), at, y, C.soft);
   }
   const isChosen = v.day !== null || v.command !== null;
-  drawKeys(s, [
-    ["←→", "one day"],
-    ["↑↓", "one command"],
-    ["r", h.range === 7 ? "30 days" : "7 days"],
-    ...(isChosen ? [["esc", "everything"] as [string, string]] : []),
-    ["tab", "next screen"],
-    ["q", "quit"],
-  ]);
+  drawFoot(
+    s,
+    v,
+    [
+      ["←→", "one day"],
+      ["↑↓", "one command"],
+      ["r", h.range === 7 ? "30 days" : "7 days"],
+      ...(isChosen ? [["esc", "everything"] as [string, string]] : []),
+      ["tab", "next screen"],
+      ["q", "quit"],
+    ],
+    now,
+  );
   const days = h.days.map(
     (d, i): Spot => ({ x: columnOf(pen, i), y: TOP, w: shape.wide, h: end - TOP, is: { day: d.at } }),
   );

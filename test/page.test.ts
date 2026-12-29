@@ -127,6 +127,39 @@ test("a window made smaller says what it needs, and goes on when it is large eno
   expect(await t.ends()).toBe(0);
 }, 20_000);
 
+test("a run is stopped and a machine deleted after a y, and what came of it is said", async () => {
+  const file = path.join(await tempDir(), "done");
+  const program = path.resolve(import.meta.dir, "page-program.ts");
+  const t = inWindow(["bun", program, "acts", file], { cols: 123, rows: 38, env: process.env });
+  open.push(t);
+  const said = async () => ((await Bun.file(file).exists()) ? (await Bun.file(file).text()).trim().split("\n") : []);
+  await t.until("3 runs on 1 machine");
+  t.type("j");
+  await t.until("x stop it");
+  t.type("x");
+  await t.until('Stop "ffmpeg');
+  t.type("n");
+  await t.until("x stop it");
+  expect(await said()).toEqual([]);
+  t.type("xy");
+  await t.until("is asked to stop");
+  expect(await said()).toEqual(["stop f86a3b"]);
+  t.type("\r");
+  await t.until("output of f86a3b");
+  t.type("2");
+  await t.until("d delete it");
+  t.type("d");
+  await t.until("Delete heatpipe-kvqmna?");
+  t.type("y");
+  // It says that it is in use: asked once more.
+  await t.until("heatpipe-kvqmna is in use.");
+  t.type("y");
+  await t.until("heatpipe-kvqmna is deleted");
+  expect((await said()).slice(1)).toEqual(["down heatpipe-kvqmna false", "down heatpipe-kvqmna true"]);
+  t.type("\x03");
+  expect(await t.ends()).toBe(130);
+}, 30_000);
+
 const NOW = 1_800_000_000_000;
 test("in a pipe, without colours, in a simple terminal and in a small window it prints the text", async () => {
   const l = await laptop({ config: "" });

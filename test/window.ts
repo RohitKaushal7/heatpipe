@@ -16,7 +16,11 @@ function makeScreen(cols: number, rows: number) {
     else if (what === "C") x += Math.max(1, a);
     else if (what === "D") x = Math.max(0, x - Math.max(1, a));
     else if (what === "K") wipe(grid[y]!, a === 0 ? x : 0, a === 1 ? x + 1 : cols);
-    else if (what === "J") for (const line of grid.slice(a === 0 ? y : 0)) wipe(line);
+    else if (what === "l" && args === "?1049") {
+      // (it leaves the page: what was there before is empty here)
+      for (const line of grid) wipe(line);
+      [x, y] = [0, 0];
+    } else if (what === "J") for (const line of grid.slice(a === 0 ? y : 0)) wipe(line);
   };
   return {
     write(text: string): void {
@@ -40,6 +44,7 @@ function makeScreen(cols: number, rows: number) {
         else if (char === "\n") y = Math.min(rows - 1, y + 1);
         else if (char >= " ") {
           const wide = Bun.stringWidth(char);
+          if (x >= cols) [x, y] = [0, Math.min(rows - 1, y + 1)];
           if (grid[y] && x < cols && wide > 0) {
             grid[y]![x] = char;
             if (wide === 2 && x + 1 < cols) grid[y]![x + 1] = "";

@@ -1,5 +1,5 @@
 import { C, faded, heat } from "./colors.ts";
-import { drawKeys, EDGE } from "./frame.ts";
+import { drawFoot, EDGE } from "./frame.ts";
 import { about, hoursOf } from "./past.ts";
 import { bar, clean, cut, fit, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
@@ -130,7 +130,7 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
 
   const under = drawLaptop(pen, n, groups, heads, { top, foot, below: y });
   drawBelow(pen, n, { v, output, chosen, y: Math.max(y + 1, under + 1), foot });
-  drawFoot(s, v, n);
+  drawEnd(s, v, n, now);
   return spots;
 }
 
@@ -417,7 +417,11 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     s.text(fit(r.command, end - start - (hasProject ? 11 : 0)), start, y, ink);
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
-  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: { run: r.id } });
+  const can = {
+    ...(r.state === "runs" ? { stop: `Stop "${cut(clean(r.command), 40)}"?` } : {}),
+    ...(r.state === "held" ? { shell: true as const } : {}),
+  };
+  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: { run: r.id, ...can } });
 }
 
 /** No machine is up. Gives the line after what it says. */
@@ -515,15 +519,28 @@ function drawBelow(
   }
 }
 
-/** The keys, and the core the mouse is on. */
-function drawFoot(s: Sheet, v: View, n: NowView): void {
-  const output: [string, string][] = v.run ? [["↵", v.open ? "back" : "output"]] : [];
-  drawKeys(s, [["↑↓", "choose a run"], ...output, ["tab", "next screen"], ["q", "quit"]]);
+/** The keys for what can be done now, and the core the mouse is on. */
+function drawEnd(s: Sheet, v: View, n: NowView, now: number): void {
+  const run = n.runs.find((r) => r.id === v.run);
+  drawFoot(
+    s,
+    v,
+    [
+      ["↑↓", "choose a run"],
+      ...(run ? [["↵", v.open ? "back" : "output"] as [string, string]] : []),
+      ...(run?.state === "runs" ? [["x", "stop it"] as [string, string]] : []),
+      ...(run?.state === "held" ? [["s", "shell in its folder"] as [string, string]] : []),
+      ["tab", "next screen"],
+      ["q", "quit"],
+    ],
+    now,
+  );
   const m = v.over && n.machines.find((x) => x.name === v.over!.machine);
   const load = m?.load?.cores[v.over!.core];
-  if (!m || load === undefined) return;
+  if (!m || load === undefined || v.asking || v.said) return;
   const its = n.runs.find((r) => r.state === "runs" && r.machine === m.name && r.load?.on.includes(v.over!.core));
   const text = `core ${v.over!.core + 1} of ${m.short}  ${Math.round(load * 100)}%  `;
   const who = its ? cut(clean(its.command), 30) : "free";
-  if (widthOf(text + who) + 60 <= s.width) s.right(text + who, s.width - EDGE, s.height - 2, C.soft);
+  // (beside the longest line of keys)
+  if (widthOf(text + who) + 70 <= s.width) s.right(text + who, s.width - EDGE, s.height - 2, C.soft);
 }

@@ -334,3 +334,26 @@ test("the laptop's own heat is the processor's, or none where nobody says", () =
   expect(degreesOf(["thermal_zone0"], read)).toBeNull();
   expect(degreesOf([], read)).toBeNull();
 });
+
+test("only what can be done is offered: to stop a run that runs, to look into one that is held", () => {
+  const past = pastOf(FLEETS.one, NOW);
+  const held = past.runs.filter((r) => r.code === 1).at(-1)!;
+  const status = { kept: [{ id: held.id, command: held.command, for: MINUTE }] };
+  const at = (run: string | null) => draw(FLEETS.one, { past, status, view: { run } });
+  const is = (run: string) =>
+    at(run)
+      .spots.map((x) => x.is)
+      .find((x) => "run" in x && x.run === run);
+  const keys = (run: string | null) => at(run).s.lines()[36]!;
+  const over = past.runs.filter((r) => r.code === 0).at(-1)!;
+  expect(is("7be2f4")).toEqual({ run: "7be2f4", stop: 'Stop "cargo build --release"?' });
+  expect(is(held.id)).toEqual({ run: held.id, shell: true });
+  expect(is(over.id)).toEqual({ run: over.id });
+  expect(keys("7be2f4")).toMatch(/x stop it/);
+  expect(keys(held.id)).toMatch(/s shell in its folder/);
+  for (const other of [null, over.id]) expect(keys(other)).not.toMatch(/x stop|s shell/);
+  expect(at(held.id).s.toString()).toContain("held for a look");
+  // One that waits has nothing to stop from here.
+  const waits = draw(FLEETS.three);
+  expect(waits.spots.filter((x) => "run" in x.is && x.is.run.startsWith("waits") && "stop" in x.is)).toEqual([]);
+});

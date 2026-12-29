@@ -21,8 +21,11 @@ const ASK = 1000;
 const ASK_SELDOM = 30_000;
 const READ = 10_000;
 
-/** Shows the page until the person leaves it. Gives the exit code. */
-export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Promise<number> {
+/** How the page was left: with this exit code, or for a shell in the folder of this run. */
+export type End = number | { shell: string };
+
+/** Shows the page until the person leaves it. */
+export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Promise<End> {
   const source = o.source ?? fromDaemon();
   const drawer = o.drawer ?? makeDrawer();
   const renderer = await createCliRenderer({
@@ -33,7 +36,7 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   const canvas = new FrameBufferRenderable(renderer, { id: "page", ...size() });
   renderer.root.add(canvas);
 
-  const over = Promise.withResolvers<number>();
+  const over = Promise.withResolvers<End>();
   let left = false;
   let clock: Timer | undefined;
   let sheet: Cells = makeSheet(size().width, size().height);
@@ -44,14 +47,14 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   const shown: Shown = { status: null, heardAt: 0, past: read(), degrees: source.degrees(), output: null };
 
   /** Gives the terminal back, however this ends. */
-  const leave = (how: number | Error) => {
+  const leave = (how: End | Error) => {
     if (left) return;
     left = true;
     clearTimeout(clock);
     source.leave();
     renderer.destroy();
     const given = Promise.race([renderer.closed.catch(() => {}), Bun.sleep(500)]);
-    void given.then(() => (typeof how === "number" ? over.resolve(how) : over.reject(how)));
+    void given.then(() => (how instanceof Error ? over.reject(how) : over.resolve(how)));
   };
 
   /** The terminal was closed: there is nothing to give back, and nobody to tell. OpenTUI would complain about that at the exit. */
@@ -102,9 +105,12 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
       const start = performance.now();
       try {
         const status = await source.status();
-        // (one that isn't among those that run any more is among those that are over, or it would be nowhere)
-        const going = (s: Status | null) => s?.running.map((r) => r.id).join() ?? "";
-        if (going(status) !== going(shown.status)) shown.past = read();
+        // What isn't among those that run or are up any more is among those that are over, or it would be nowhere.
+        const there = (s: Status | null) => [
+          ...(s?.running ?? []).map((r) => r.id),
+          ...(s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : a.machines.map((m) => `${m.name} ${m.state}`))),
+        ];
+        if (there(status).join() !== there(shown.status).join()) shown.past = read();
         Object.assign(shown, { status, heardAt: Date.now() });
       } catch {} // (the page says since when it has heard nothing)
       shown.degrees = source.degrees();
@@ -121,11 +127,32 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     }
   }
 
+  const say = (text: string) => {
+    view = { ...view, said: { text, at: Date.now() } };
+    drawNow();
+  };
+  async function act(what: { stop: string } | { down: string; force: boolean }): Promise<void> {
+    try {
+      if ("stop" in what) {
+        const run = shown.status?.running.find((r) => r.id === what.stop);
+        return say(run ? source.stop(run) : "It is over already.");
+      }
+      say(`${what.down} is being deleted …`);
+      const got = await source.down(what.down, what.force);
+      if (got.ok || !got.busy || what.force) return say(got.message);
+      // Something began to use it since the question was asked.
+      view = { ...view, said: null, asking: { what: "down", id: what.down, text: got.message, force: true } };
+    } catch (e) {
+      say((e as Error).message);
+    }
+  }
   function on(k: Key): void {
     const before = view;
     const got = press(view, k, spots, Date.now());
     view = got.view;
     if (got.act && "quit" in got.act) leave(0);
+    else if (got.act && "shell" in got.act) leave({ shell: got.act.shell });
+    else if (got.act) void act(got.act).then(drawNow);
     else if (view.open && (view.run !== before.run || !before.open)) void readOutput().then(drawNow);
     else drawNow();
   }

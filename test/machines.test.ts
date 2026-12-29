@@ -215,3 +215,25 @@ test("a machine that is starting is blue from end to end", () => {
   const y = rowOf(s, "xhdwtr");
   expect(s.lines()[y]!.slice(43).trimEnd()).toMatch(/^▄+ +starting/);
 });
+
+test("a machine of heatpipe's that is up can be deleted, with what that ends in the question, and no other", () => {
+  const { spots } = draw(FLEETS.three);
+  const down = (name: string) => {
+    const is = spots.map((x) => x.is).find((x) => "machine" in x && x.machine.endsWith(name));
+    return is && "down" in is ? is.down : undefined;
+  };
+  expect(down("kvqmna")).toBe('Delete heatpipe-kvqmna? "pnpm test packages/web" and 2 more are running on it.');
+  expect(down("xhdwtr")).toBe("Delete heatpipe-xhdwtr?");
+  expect(down("attic")).toBeUndefined();
+  const gone = spots.filter(
+    (x) => "machine" in x.is && !FLEETS.three.some((b) => (x.is as { machine: string }).machine.endsWith(b.name)),
+  );
+  expect(gone.length).toBeGreaterThan(9);
+  for (const x of gone) expect("down" in x.is).toBe(false);
+  const keys = (machine: string) => draw(FLEETS.three, { view: { machine } }).s.lines()[36]!;
+  expect(keys("heatpipe-kvqmna")).toContain("d delete it");
+  expect(keys("host:mine:attic")).not.toContain("d delete");
+  const one = { ...FLEETS.one[0]!, runs: FLEETS.one[0]!.runs!.slice(0, 1) };
+  const its = draw([one], { past: pastOf([one], NOW) }).spots[0]!.is;
+  expect("down" in its && its.down).toBe('Delete heatpipe-kvqmna? "cargo build --release" is running on it.');
+});

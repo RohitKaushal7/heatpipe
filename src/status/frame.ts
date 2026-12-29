@@ -1,5 +1,5 @@
 import { C, heat } from "./colors.ts";
-import { type Sheet, widthOf } from "./sheet.ts";
+import { clean, cut, type Sheet, widthOf } from "./sheet.ts";
 import { SCREENS, type Spot, type View } from "./view.ts";
 
 /** How far everything stays from the left and right edge. */
@@ -49,4 +49,22 @@ export function drawKeys(s: Sheet, keys: [key: string, what: string][]): void {
     put(k);
   }
   put(last);
+}
+
+/** How long what came of something stays at the foot, in ms. */
+const SAID = 6000;
+/** The last line: a question that waits for a `y`, or what came of the last one, or the keys. */
+export function drawFoot(s: Sheet, v: View, keys: [key: string, what: string][], now: number): void {
+  const y = s.height - 2;
+  const wide = s.width - 2 * EDGE;
+  if (v.asking) {
+    const answer = v.asking.what === "stop" ? "y stops it" : "y deletes it";
+    const rest = "any other key goes back";
+    const text = cut(clean(v.asking.text), wide - answer.length - 2);
+    s.text(text, EDGE, y, C.ink, { bold: true });
+    s.text(answer, EDGE + widthOf(text) + 2, y, C.bad);
+    const at = EDGE + widthOf(text) + 2 + answer.length + 3;
+    if (at + rest.length <= s.width - EDGE) s.text(rest, at, y, C.dim);
+  } else if (v.said && now - v.said.at < SAID) s.text(cut(clean(v.said.text), wide), EDGE, y, C.ink);
+  else drawKeys(s, keys);
 }
