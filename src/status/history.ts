@@ -1,7 +1,7 @@
 import { C, faded, heat } from "./colors.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { type Command, gist, hoursOf } from "./past.ts";
-import { bar, cut, dayName, fit, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
+import { bar, cut, dayName, fit, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { HistoryView } from "./views.ts";
 
@@ -9,8 +9,6 @@ import type { HistoryView } from "./views.ts";
 // took on it, on a ground that breaks between the three.
 
 const TOP = 5;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const month = (at: number) => MONTHS[new Date(at).getMonth()]!;
 const dollars = (n: number) => `$${n.toFixed(2)}`;
 
 type Shape = {
@@ -143,7 +141,7 @@ function drawSum(pen: Pen, now: number): void {
   const x = EDGE + 21;
   const day = h.days[chosen]?.at;
   const isToday = day !== undefined && now - day < 86_400_000 && new Date(now).getDate() === new Date(day).getDate();
-  const who = day === undefined ? "" : isToday ? "Today: " : `${dayName(day).replace(/ +/, " ")} ${month(day)}: `;
+  const who = day === undefined ? "" : isToday ? "Today: " : `${dayName(day).replace(/ +/, " ")} ${monthOf(day)}: `;
   s.text(who, x, 3, C.ink, { bold: true });
   const { runs, work, starts, running, idle, starting, image } = h.sum;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -167,7 +165,7 @@ function drawDates(pen: Pen): void {
     if (h.range === 7) label = shape.wide < 7 ? (isLast ? "now" : weekday(at)) : isLast ? "Today" : dayName(at);
     else if (isOn || i === 0 || isMonday(at)) {
       const date = new Date(at).getDate();
-      label = i === 0 || date <= 7 ? `${date} ${month(at)}` : `${date}`;
+      label = i === 0 || date <= 7 ? `${date} ${monthOf(at)}` : `${date}`;
     }
     const from = x + (h.range === 7 ? shape.pad : 0);
     // (a date that has no room before the next one, or before the chosen one, isn't written)

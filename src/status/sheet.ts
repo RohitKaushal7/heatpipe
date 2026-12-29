@@ -97,6 +97,9 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const two = (n: number) => String(n).padStart(2, "0");
 /** "16:20", by the laptop's clock. */
 export const hhmm = (at: number): string => `${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Jan". */
+export const monthOf = (at: number): string => MONTHS[new Date(at).getMonth()]!;
 /** "Tue". */
 export const weekday = (at: number): string => DAYS[new Date(at).getDay()]!;
 /** "Tue 12", or "Tue  5". */

@@ -1,0 +1,167 @@
+import { expect, test } from "bun:test";
+import type { Past } from "../src/laptop/db.ts";
+import type { AccountStatus } from "../src/laptop/keeper.ts";
+import type { Status } from "../src/laptop/messages.ts";
+import { C } from "../src/status/colors.ts";
+import { drawSettings } from "../src/status/settings.ts";
+import { firstView, type Spot } from "../src/status/view.ts";
+import { settingsView } from "../src/status/views.ts";
+import { type Box, DAY, FLEETS, MINUTE, pastOf, statusOf } from "./fleet.ts";
+import { SIZES, type TestSheet, testSheet } from "./sheet.ts";
+
+/** A Tuesday afternoon. */
+const NOW = new Date("2027-01-12T16:20:00").getTime();
+const EMPTY: Past = { machines: [], runs: [], minutes: [], routing: [], images: [] };
+const PAST = pastOf([], NOW);
+const accountOf = (s: Status) => s.accounts[0]! as AccountStatus & { watcher: null };
+
+type Options = {
+  size?: readonly [number, number];
+  past?: Past;
+  status?: Partial<Status>;
+  /** Fields of the account that are something else. */
+  account?: Partial<AccountStatus>;
+  mistake?: string;
+  waitingCosts?: number;
+};
+function draw(boxes: Box[], o: Options = {}): { s: TestSheet; spots: Spot[] } {
+  const s = testSheet(...(o.size ?? ([123, 38] as const)));
+  const status = statusOf(boxes, NOW, o.status);
+  if (status.accounts[0]) Object.assign(status.accounts[0], o.account);
+  const past = o.past ?? (boxes.length === 0 ? PAST : pastOf(boxes, NOW));
+  const m = settingsView(status, past, o.waitingCosts ?? 0.2, NOW);
+  const v = { ...firstView(NOW - MINUTE), screen: "settings" as const };
+  return { s, spots: drawSettings(s, v, m, { now: NOW, mistake: o.mistake ?? null }) };
+}
+const rowOf = (s: TestSheet, text: string | RegExp) => {
+  const at = s.find(text);
+  if (!at) throw new Error(`${text} isn't there:\n${s}`);
+  return at.y;
+};
+
+for (const size of SIZES)
+  for (const name of ["one", "none"] as const)
+    test(`${name} at ${size.join(" by ")}`, () => {
+      const { s } = draw(FLEETS[name], { size });
+      expect(s.toString()).toMatchSnapshot();
+      expect(s.toString()).not.toMatch(/NaN|undefined|null|Infinity|\$0\b/);
+    });
+
+test("a suggestion says how sure it is, what changes on both sides, and what to write", () => {
+  for (const size of SIZES) {
+    const text = draw([], { size }).s.toString();
+    expect(text).toMatch(/Idle time +10 min +→ +20 min +sure/);
+    expect(text).toContain("$7 a month more for machines, 52 min less waiting");
+    expect(text).toContain("idle_minutes = 20 in config.toml");
+    expect(text).toMatch(/Machine size +c-16 +→ +c-8 +sure/);
+    expect(text).toContain("$13 a month less for machines, up to 52 min more waiting");
+    expect(text).toContain('size = "c-8" in config.toml. The next start takes 3 min');
+    expect(text).not.toContain("…");
+  }
+});
+
+test("a bar is as long as what it comes to, on one scale, with the one that is set marked", () => {
+  const { s } = draw([]);
+  const long = (label: string) => [...s.lines()[rowOf(s, new RegExp(` ${label} +█`))]!].filter((c) => c === "█").length;
+  expect(long("10 min") / long("5 min")).toBeCloseTo(47.1 / 53.5, 1);
+  expect(long("c-8") / long("10 min")).toBeCloseTo(24.2 / 47.1, 1);
+  expect(s.toString()).toMatch(/› 10 min +█/);
+  expect(s.toString()).toMatch(/› c-16 +█/);
+  // The one that would suit better stands out from the others.
+  const isBold = (label: string) => {
+    const y = rowOf(s, new RegExp(` ${label} +█`));
+    return s.at(s.lines()[y]!.indexOf(label), y).bold;
+  };
+  expect(["5 min", "10 min", "20 min", "c-8", "c-16"].map(isBold)).toEqual([false, false, true, true, false]);
+  expect(s.toString()).toContain("not enough memory in 81 minutes");
+});
+
+test("too early, nothing yet, and nothing to compare with are said in words", () => {
+  const today = new Date(NOW).setHours(0, 0, 0, 0);
+  const since = (days: number): Past => ({
+    ...PAST,
+    machines: PAST.machines.filter((m) => m.madeAt >= today - days * DAY),
+    runs: PAST.runs.filter((r) => r.at >= today - days * DAY),
+    minutes: PAST.minutes.filter((m) => m.at >= today - days * DAY),
+  });
+  const early = draw([], { past: since(2) }).s.toString();
+  expect(early).toMatch(/Idle time +10 min +learning, [123] of 7 days/);
+  expect(early).not.toMatch(/→|config\.toml/);
+  const empty = draw([], { past: EMPTY }).s.toString();
+  expect(empty).toContain("Learning from your days");
+  expect(empty).toMatch(/Idle time +10 min +learning, 0 of 7 days/);
+  expect(empty).toMatch(/Machine size +c-16 +nothing to compare it with/);
+  expect(empty).not.toMatch(/NaN|undefined|null|Infinity/);
+  // A daemon from before says neither the size nor which others there are.
+  const old = draw([], { account: { size: undefined, sizes: undefined, maxRunHours: undefined } }).s.toString();
+  expect(old).toContain("nothing to compare it with");
+  expect(old).toMatch(/→ +20 min/);
+  expect(old).not.toMatch(/NaN|undefined|null|Longest run/);
+});
+
+test("without an account on a cloud, or one that can't be asked, it says that", () => {
+  expect(draw([], { status: { accounts: [] } }).s.toString()).toContain("there is none yet");
+  const broken = draw([], { status: { accounts: [{ account: "work", error: "there is no token" }] } }).s;
+  expect(broken.toString()).toContain("work: there is no token");
+  expect(broken.toString()).not.toContain("there is none yet");
+  // The daemon hasn't answered yet: nothing is known, and nothing is claimed.
+  const s = testSheet(123, 38);
+  const m = settingsView(null, PAST, 0.2, NOW);
+  drawSettings(s, firstView(NOW), m, { now: NOW, mistake: null });
+  expect(s.toString()).not.toMatch(/there is none yet|Idle time/);
+});
+
+test("a mistake in waiting_costs is said, in red, where its value would be", () => {
+  const text = "waiting_costs should be a number of dollars from 0 to 10";
+  const { s } = draw([], { mistake: text });
+  const at = s.find(text)!;
+  expect(s.at(at.x, at.y).fg).toBe(C.bad);
+  expect(s.toString()).not.toContain("counts as");
+});
+
+test("what waiting counts as, in words", () => {
+  for (const [costs, words] of [
+    [0.2, "20 cents"],
+    [0.01, "1 cent"],
+    [0.015, "1.5 cents"],
+    [1.5, "$1.50"],
+    [0, "nothing"],
+  ] as const)
+    expect(draw([], { waitingCosts: costs }).s.toString()).toContain(`a minute of waiting counts as ${words}`);
+});
+
+test("of several accounts it is the one that is used, by name", () => {
+  const other = { ...accountOf(statusOf([], NOW)), account: "play" };
+  const { s } = draw([], { status: { accounts: [other, accountOf(statusOf([], NOW))] } });
+  expect(s.toString()).toContain("work, a minute of waiting counts as 20 cents");
+  expect(draw([]).s.toString()).not.toContain("work,");
+});
+
+test("a limit that will be reached and a run that nearly was too long are in red", () => {
+  const { s } = draw([], { account: { limit: 25, maxRunHours: 0.05 } });
+  for (const text of [/at this pace it is reached on \d+ Jan/, "the longest took 2 min 26 s"]) {
+    const at = s.find(text)!;
+    expect(s.at(at.x, at.y).fg).toBe(C.bad);
+  }
+  expect(draw([], { account: { limit: 20 } }).s.toString()).toContain("it is reached");
+});
+
+test("why heavy commands stayed is said when a setting could change it, whatever is in the reason", () => {
+  const stayed = Array.from({ length: 6 }, (_, i) => ({
+    ...PAST.runs[0]!,
+    ...{ id: `s${i}`, machine: "here", at: NOW - i * MINUTE, endedAt: NOW, because: "variable" },
+    reason: `DATABASE_URL is set\x1b[2J for it ${"and so on ".repeat(30)}`,
+  }));
+  for (const size of SIZES) {
+    const { s } = draw([], { size, past: { ...PAST, runs: [...PAST.runs, ...stayed] } });
+    expect(s.toString()).toMatch(/Kept here +6 runs of shop: DATABASE_URL is set for it and .*…/);
+  }
+  expect(draw([]).s.toString()).toMatch(/Kept here +nothing that a setting could change/);
+});
+
+test("a machine whose cores are all busy a lot is said to be, though no bigger one is suggested", () => {
+  const past = { ...PAST, minutes: PAST.minutes.map((m, i) => ({ ...m, most: i % 3 === 0 ? 16 : 8 })) };
+  const text = draw([], { past }).s.toString();
+  expect(text).toMatch(/all 16 cores were busy in 3\d% of the minutes in which something ran/);
+  expect(text).not.toContain("c-32");
+});

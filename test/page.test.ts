@@ -37,6 +37,10 @@ test.concurrent("it opens, goes round its screens and leaves the terminal as it 
   await t.until(/ {7}▔{8}\n/);
   t.type("\t");
   await t.until(/ {18}▔{7}/);
+  t.type("\t");
+  await t.until("there is none yet"); // (Settings, without an account)
+  t.type("\t");
+  await t.until("Nothing has run yet");
   t.type("q");
   expect(await t.ends()).toBe(0);
   expect(isGivenBack(t.bytes())).toBe(true);

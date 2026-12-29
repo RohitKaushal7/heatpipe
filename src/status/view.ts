@@ -2,11 +2,12 @@ import type { Range } from "./past.ts";
 
 // What a person has chosen, and what a key or a click changes about it.
 
-export type Screen = "now" | "machines" | "history";
+export type Screen = "now" | "machines" | "history" | "settings";
 export const SCREENS: [Screen, string][] = [
   ["now", "Now"],
   ["machines", "Machines"],
   ["history", "History"],
+  ["settings", "Settings"],
 ];
 /** A question on the page, and what a `y` does. `force`: it has been said what that ends. */
 export type Asking = { what: "stop" | "down"; id: string; text: string; force: boolean };
@@ -82,7 +83,7 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
 
   const { name } = k;
   if (name === "q") return same({}, { quit: true });
-  if (name === "1" || name === "2" || name === "3") return open(SCREENS[Number(name) - 1]![0]);
+  if (/^[1-4]$/.test(name)) return open(SCREENS[Number(name) - 1]![0]);
   if (name === "tab") return open(SCREENS[(SCREENS.findIndex(([s]) => s === v.screen) + 1) % SCREENS.length]![0]);
   if (name === "escape") return same(v.open ? { open: false } : { run: null, command: null, day: null });
   const by = name === "down" || name === "j" ? 1 : name === "up" || name === "k" ? -1 : null;

@@ -26,22 +26,23 @@ export function drawFrame(s: Sheet, v: View, month: Month[], silence: string | n
     if (isOpen) s.text("▔".repeat(name.length), at, 2, heat(0.68));
     return { x: at, y: 1, w: name.length, h: 2, is: { tab: screen } };
   });
-  const say = (until: number) => {
-    const fits = [silence, "no answer"].find((text) => text && x + 2 + widthOf(text) + 3 <= until);
-    if (silence && fits) s.text(fits, x + 2, 1, C.cold);
-  };
   const share = (m: Month) => (m.limit > 0 ? m.spent / m.limit : 0);
   const nearest = month.toSorted((a, b) => share(b) - share(a))[0];
   if (!nearest) {
-    say(s.width - EDGE);
+    if (silence) s.text(cut(silence, s.width - EDGE - x - 2), x + 2, 1, C.cold);
     return spots;
   }
   const whose = month.length > 1 && nearest.account ? ` (${nearest.account})` : "";
-  const money = `$${nearest.spent.toFixed(2)} of ${whole(nearest.limit)} this month${whose}`;
+  const amount = `$${nearest.spent.toFixed(2)} of ${whole(nearest.limit)}`;
   const end = s.width - EDGE;
+  // Where there isn't room for both, the money is said in fewer words first, and then the silence.
+  const [long, short] = [`${amount} this month${whose}`, `${amount}${whose}`];
+  const ways = [silence, "no answer"].flatMap((text) => [long, short].map((m) => [text ?? "", m] as const));
+  const fits = ways.find(([text, m]) => x + 2 + widthOf(text) + 3 <= end - widthOf(m));
+  const [said, money] = (silence && fits) || ["", long];
+  s.text(said, x + 2, 1, C.cold);
   const wide = widthOf(money);
   const used = Math.round(Math.min(1, share(nearest)) * wide);
-  say(end - wide);
   s.right(money, end, 1, C.soft);
   s.text("▔".repeat(used), end - wide, 2, heat(0.62));
   s.text("▔".repeat(wide - used), end - wide + used, 2, C.hairline);

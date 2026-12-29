@@ -10,6 +10,7 @@ import { SIZES, testSheet } from "./sheet.ts";
 const NOW = new Date("2027-01-12T16:20:00").getTime();
 const shown = (boxes: Box[], o: Partial<Shown> = {}): Shown => ({
   ...{ status: statusOf(boxes, NOW), heardAt: NOW, past: pastOf(boxes, NOW), degrees: 47, output: null, trouble: null },
+  ...{ waitingCosts: 0.2, mistake: null },
   ...o,
 });
 
@@ -70,7 +71,7 @@ test("each screen is drawn, with its name open in the frame", () => {
 
 test("every screen says when the daemon doesn't answer, and nothing on it looks like now until it does", () => {
   for (const [w, h] of SIZES)
-    for (const screen of ["now", "machines", "history"] as const) {
+    for (const screen of ["now", "machines", "history", "settings"] as const) {
       const look = (o: Partial<Shown>) => {
         const s = testSheet(w, h);
         makeDrawer().draw(s, { ...firstView(NOW - 60_000), screen }, shown(FLEETS.three, o), NOW);

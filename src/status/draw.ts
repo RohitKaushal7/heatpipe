@@ -4,9 +4,10 @@ import { askingAgain, drawFrame, isLate } from "./frame.ts";
 import { drawHistory } from "./history.ts";
 import { drawMachines } from "./machines.ts";
 import { drawNow } from "./now.ts";
+import { drawSettings } from "./settings.ts";
 import type { Sheet } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
-import { historyView, machinesView, type NowView, nowView } from "./views.ts";
+import { historyView, machinesView, type NowView, nowView, settingsView } from "./views.ts";
 
 /** Everything the page is drawn from. */
 export type Shown = {
@@ -19,6 +20,9 @@ export type Shown = {
   degrees: number | null;
   /** The end of what a run printed. No lines: that wasn't kept. */
   output: { run: string; lines: string[] | null } | null;
+  /** What a minute of waiting counts as, in dollars, and what is wrong with that in config.toml, if anything. */
+  waitingCosts: number;
+  mistake: string | null;
 };
 export type Drawer = {
   draw(s: Sheet, v: View, x: Shown, now: number): Spot[];
@@ -65,6 +69,16 @@ function idleMinutes(s: Status | null): number {
   return all.length > 0 ? Math.min(...all) : 10;
 }
 
+/** What is set, as one text: each answer of the daemon is a new object, and hardly ever says anything else. */
+const settingsOf = (s: Status | null): string =>
+  JSON.stringify(
+    s?.accounts.map((a) => {
+      if ("error" in a) return a;
+      const { account, size, idleMinutes, maxRunHours, sizes, limit, spent } = a;
+      return { account, size, idleMinutes, maxRunHours, sizes, limit, spent: spent.toFixed(2) };
+    }) ?? null,
+  );
+
 export function makeDrawer(): Drawer {
   const warm = makeWarm();
   const answer = (x: Shown) => [x.status, x.past];
@@ -78,6 +92,11 @@ export function makeDrawer(): Drawer {
     (x, v) => [x.past, idleMinutes(x.status), v.range, v.day, v.command],
     (x, v) => historyView(x.past, v, idleMinutes(x.status), x.heardAt || Date.now()),
   );
+  // (a month is gone through a dozen times)
+  const learnedOf = once(
+    (x) => [x.past, x.waitingCosts, settingsOf(x.status)],
+    (x) => settingsView(x.status, x.past, x.waitingCosts, x.heardAt || Date.now()),
+  );
   return {
     draw(s, v, x, now) {
       const accounts = (x.status?.accounts ?? []).filter((a) => "spent" in a);
@@ -88,6 +107,7 @@ export function makeDrawer(): Drawer {
       if (v.screen === "now") spots.push(...drawNow(s, v, warm(nowOf(x, v), now), lines, now));
       if (v.screen === "machines") spots.push(...drawMachines(s, v, machinesOf(x, v), now, isOld));
       if (v.screen === "history") spots.push(...drawHistory(s, v, historyOf(x, v), now));
+      if (v.screen === "settings") spots.push(...drawSettings(s, v, learnedOf(x, v), { now, mistake: x.mistake }));
       return spots;
     },
     isMoving(v, x, now) {

@@ -47,6 +47,8 @@ export type Advice<V> =
   | { is: "fits"; from: V; to: V }
   | { is: "better"; value: V; sure: "sure" | "likely" };
 export type Learned<V> = { now: V; options: Option<V>[]; advice: Advice<V>; days: number };
+/** With the cores of the size that is set. */
+export type LearnedSize = Learned<string> & { cpus: number };
 type DaySum = { money: number; waited: number; starts: number };
 
 const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -192,7 +194,7 @@ function minutesOf(p: Past, o: { account: string; now: number; cpus: number }) {
 export function learnSize(
   p: Past,
   o: { account: string; now: number; size: string; sizes: SizeInfo[]; waitingCosts: number },
-): Learned<string> | null {
+): LearnedSize | null {
   const current = o.sizes.find((s) => s.slug === o.size);
   if (!current) return null;
   const { minutes, machines } = minutesOf(p, { ...o, cpus: current.cpus });
@@ -216,10 +218,11 @@ export function learnSize(
     const { memory } = sizes.find((s) => s.slug === slug)!;
     return slug === o.size ? 0 : minutes.filter((m) => m.ram > FULL * memory).length;
   };
-  return learned(new Map(sizes.map((s) => [s.slug, comesTo(s)])), {
+  const got = learned(new Map(sizes.map((s) => [s.slug, comesTo(s)])), {
     ...{ set: o.size, now: o.now, waitingCosts: o.waitingCosts, over },
     ...{ first: byDay[0]![0], days: byDay.length },
   });
+  return { ...got, cpus: current.cpus };
 }
 
 /** Of the minutes in which something ran, how many had all cores busy, from 0 to 1. Null without any. */

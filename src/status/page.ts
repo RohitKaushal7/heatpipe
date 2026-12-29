@@ -34,6 +34,14 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   const shown: Shown = {
     ...{ status: null, heardAt: 0, trouble: null },
     ...{ past: read(), degrees: source.degrees(), output: null },
+    ...{ waitingCosts: 0.2, mistake: null },
+  };
+  const readCosts = async () => {
+    try {
+      Object.assign(shown, { waitingCosts: await source.waitingCosts(), mistake: null });
+    } catch (e) {
+      shown.mistake = (e as Error).message.replace(/^.*(?=waiting_costs)/s, ""); // (what it was before still counts)
+    }
   };
   const renderer = await createCliRenderer({
     ...{ exitOnCtrlC: false, exitSignals: [], consoleMode: "disabled", openConsoleOnError: false },
@@ -128,6 +136,7 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
   }
   async function goOnReading(): Promise<void> {
     while (!left) {
+      await readCosts();
       await Bun.sleep(READ);
       if (!left) shown.past = read();
     }

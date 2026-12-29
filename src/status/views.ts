@@ -1,6 +1,7 @@
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
 import { GOING, type Status } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
+import { allBusy, type Facts, factsOf, type Learned, type LearnedSize, learnIdle, learnSize } from "./learn.ts";
 import { needsOf } from "./needs.ts";
 import {
   busyHours,
@@ -318,5 +319,49 @@ export function historyView(
       image: add((d) => d.image),
     },
     sentences: sentences(p, now, range, idleMinutes),
+  };
+}
+
+export type SettingsView = {
+  /** The daemon has said what is set. */
+  isHeard: boolean;
+  /** The one that is used most. Null: there is none on a cloud, or none that can be asked, and then `trouble` says why. */
+  account: string | null;
+  trouble: string | null;
+  isOneOfSeveral: boolean;
+  /** Of a minute, in dollars. */
+  waitingCosts: number;
+  idleMinutes: number;
+  size: string | null;
+  maxRunHours: number | null;
+  idle: Learned<number> | null;
+  sizes: LearnedSize | null;
+  /** In how many of the minutes in which something ran all cores were busy, from 0 to 1. */
+  allBusy: number | null;
+  facts: Facts | null;
+};
+export function settingsView(s: Status | null, p: Past, waitingCosts: number, now: number): SettingsView {
+  const all = (s?.accounts ?? []).flatMap((a) => ("error" in a ? [] : [a]));
+  const accountOf = new Map(p.machines.map((m) => [m.name, m.account]));
+  const runs = Map.groupBy(p.runs, (r) => accountOf.get(r.machine) ?? "");
+  const its = (name: string) => runs.get(name)?.length ?? 0;
+  const a = all.toSorted((x, y) => its(y.account) - its(x.account))[0];
+  const broken = (s?.accounts ?? []).flatMap((x) => ("error" in x ? [`${x.account}: ${x.error}`] : []))[0];
+  const { idleMinutes = 10, maxRunHours = null, sizes = [] } = a ?? {};
+  const view = {
+    ...{ isHeard: s !== null, account: a?.account ?? null, trouble: a ? null : (broken ?? null) },
+    ...{ isOneOfSeveral: all.length > 1, waitingCosts, idleMinutes, maxRunHours },
+  };
+  if (!a) return { ...view, size: null, idle: null, sizes: null, allBusy: null, facts: null };
+  const newest = p.machines.findLast((m) => m.account === a.account);
+  const size = a.size ?? newest?.size ?? null;
+  const of = { account: a.account, now, waitingCosts };
+  const price = sizes.find((x) => x.slug === size)?.price ?? newest?.price ?? 0;
+  const learnedSize = size === null ? null : learnSize(p, { ...of, size, sizes });
+  return {
+    ...{ ...view, size, sizes: learnedSize },
+    idle: learnIdle(p, { ...of, idleMinutes, price }),
+    allBusy: learnedSize && allBusy(p, { ...of, cpus: learnedSize.cpus }),
+    facts: factsOf(p, { ...of, spent: a.spent, limit: a.limit, maxRunHours: maxRunHours ?? 0 }),
   };
 }

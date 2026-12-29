@@ -14,12 +14,12 @@ const RUNS = [row(6, { run: "a" }), row(7, { run: "b" }), row(12, { run: "c" })]
 const MACHINES = ["one", "two", "three"].map((machine, i) => row(6 + i, { machine }));
 
 test("the numbers open the screens, and Tab goes round", () => {
-  expect(["1", "2", "3"].map((k) => after([k]).screen)).toEqual(["now", "machines", "history"]);
+  expect(["1", "2", "3", "4"].map((k) => after([k]).screen)).toEqual(["now", "machines", "history", "settings"]);
   expect([1, 2, 3, 4].map((n) => after(Array(n).fill("tab")).screen)).toEqual([
     "machines",
     "history",
+    "settings",
     "now",
-    "machines",
   ]);
   expect(after(["2"]).openedAt).toBe(NOW);
   expect(after(["1"]).openedAt).toBe(NOW - 5000); // (it was open)
@@ -99,10 +99,15 @@ const frameOf = (
 test("the frame names the screens, the open one in bold, and what the month has cost", () => {
   for (const size of SIZES) {
     const { s, spots } = frameOf([month()], { screen: "machines" }, size);
-    expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3,}\$20\.81 of \$50 this month {4}$/);
+    expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Settings {3,}\$20\.81 of \$50 this month {4}$/);
     const at = s.find("Machines")!;
     expect([s.at(at.x, at.y).bold, s.at(4, 1).bold]).toEqual([true, false]);
-    expect(spots.map((x) => x.is)).toEqual([{ tab: "now" }, { tab: "machines" }, { tab: "history" }]);
+    expect(spots.map((x) => x.is)).toEqual([
+      { tab: "now" },
+      { tab: "machines" },
+      { tab: "history" },
+      { tab: "settings" },
+    ]);
     expect(press(firstView(NOW), { click: { x: at.x + 7, y: 1 } }, spots, NOW).view.screen).toBe("machines");
   }
 });
