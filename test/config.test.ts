@@ -347,12 +347,24 @@ test("a minute of waiting counts as 20 cents unless it says otherwise, and a mis
   expect(await readWaitingCosts(await folder('[accounts.a]\nhost = "x"\n'))).toBe(0.2);
   expect(await readWaitingCosts(await folder("waiting_costs = 0.05\n"))).toBe(0.05);
   expect(await readWaitingCosts(await folder("waiting_costs = 0\n"))).toBe(0);
-  for (const bad of ['"much"', "-1", "11", "nan"]) {
+  for (const bad of ['"much"', "-1", "11", "nan", "0,20", ".2", "20 cents"]) {
     const dir = await folder(`waiting_costs = ${bad}\n[accounts.a]\nhost = "x"\n`);
-    await expect(readWaitingCosts(dir)).rejects.toThrow(
-      /config\.toml: waiting_costs should be a number of dollars from 0 to 10/,
-    );
+    await expect(readWaitingCosts(dir)).rejects.toThrow(/config\.toml: waiting_costs should be dollars, from 0 to 10/);
     expect(await readSettings(dir)).toEqual({ keepOutput: true });
     expect((await readAccounts(dir)).map((a) => a.name)).toEqual(["a"]);
   }
+});
+
+test("waiting_costs at the end of the file, in an account's table, stops nothing and is said to be in the wrong place", async () => {
+  const cloud = '[accounts.a]\ncloud = "digitalocean"\nregion = "blr1"\nsize = "c-16"\n';
+  for (const table of [cloud, '[accounts.a]\nhost = "x"\n']) {
+    const dir = await tempDir({ "config.toml": `${table}waiting_costs = 0.05\n` });
+    expect((await readAccounts(dir)).map((a) => a.name)).toEqual(["a"]);
+    await expect(readWaitingCosts(dir)).rejects.toThrow("waiting_costs belongs above [accounts]");
+  }
+  // Any other mistake is still said, and by its own name.
+  const odd = await tempDir({ "config.toml": `${cloud}idle_minuets = 5\n` });
+  await expect(readAccounts(odd)).rejects.toThrow('"idle_minuets" isn\'t a setting');
+  const broken = await tempDir({ "config.toml": "waiting_costs = 0,20\n[accounts.a\n" });
+  await expect(readSettings(broken)).rejects.toThrow("config.toml");
 });

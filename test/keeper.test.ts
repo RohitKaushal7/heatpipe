@@ -1079,6 +1079,12 @@ test("an open page hears which smaller sizes there are, and the cloud is asked f
   await look(true);
   expect((await look(true)).sizes?.length).toBe(3); // (what is known stays)
   expect(asked()).toBe(2);
+  // That may have been the network, so it isn't a whole day until the next try.
+  s.fake.next.refuse = undefined;
+  s.clock.pass(61 * MIN);
+  await look(true);
+  await look(true);
+  expect(asked()).toBe(3);
 });
 
 test("a second account at the same team doesn't call this one's machine a stray", async () => {

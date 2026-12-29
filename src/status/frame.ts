@@ -6,7 +6,7 @@ import { SCREENS, type Spot, type View } from "./view.ts";
 export const EDGE = 4;
 
 export type Month = { spent: number; limit: number; account?: string };
-const whole = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+export const whole = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 /** What the page has from the daemon is too old to look like now: it is asked every second and hasn't answered for a while, or it
  * is one that is asked twice a minute. */
@@ -35,11 +35,14 @@ export function drawFrame(s: Sheet, v: View, month: Month[], silence: string | n
   const whose = month.length > 1 && nearest.account ? ` (${nearest.account})` : "";
   const amount = `$${nearest.spent.toFixed(2)} of ${whole(nearest.limit)}`;
   const end = s.width - EDGE;
-  // Where there isn't room for both, the money is said in fewer words first, and then the silence.
+  // Where there isn't room for both, the money is said in fewer words first, and then the silence. An account's name goes last.
   const [long, short] = [`${amount} this month${whose}`, `${amount}${whose}`];
-  const ways = [silence, "no answer"].flatMap((text) => [long, short].map((m) => [text ?? "", m] as const));
-  const fits = ways.find(([text, m]) => x + 2 + widthOf(text) + 3 <= end - widthOf(m));
-  const [said, money] = (silence && fits) || ["", long];
+  const brief = whose ? [`${amount} (${cut(nearest.account ?? "", 9)})`, amount] : [];
+  const ways: [text: string, money: string[]][] = silence
+    ? [[silence, [long, short]], ["no answer", [long, short, ...brief]]] // biome-ignore format: a table
+    : [["", [long, short, ...brief]]];
+  const all = ways.flatMap(([text, list]) => list.map((m) => [text, m] as const));
+  const [said, money] = all.find(([text, m]) => x + (text ? widthOf(text) + 5 : 0) <= end - widthOf(m)) ?? ["", amount];
   s.text(said, x + 2, 1, C.cold);
   const wide = widthOf(money);
   const used = Math.round(Math.min(1, share(nearest)) * wide);

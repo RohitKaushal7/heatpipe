@@ -33,7 +33,12 @@ const morning = (o: Partial<PastMachine> = {}) =>
   });
 
 test("a pause goes on until a command asks again, which for a cold start is when its machine was made", () => {
-  const got = pausesOf(morning(), "work", NOW).map((x) => [x.busy / MINUTE, x.length / MINUTE, x.until, x.isLast]);
+  const got = pausesOf(morning(), "work", NOW).map((x) => [
+    x.busy / MINUTE,
+    x.length / MINUTE,
+    x.until,
+    x.asker === null,
+  ]);
   const never = Number.POSITIVE_INFINITY;
   expect(got).toEqual([
     [4, 5, never, false],
@@ -282,4 +287,115 @@ test("a month of 20,000 runs and 45,000 minutes is worked out in a moment", () =
     return performance.now() - start;
   });
   expect(Math.min(...times)).toBeLessThan(process.env.CI ? 300 : 60);
+});
+
+/** Fourteen days with a pause of 12 min after each of six starts. What starts a machine is `cause`, which then ran on the laptop; what
+ * comes to the machine two minutes later was sent there by itself, and takes `ms`. */
+function routed(cause: string | null, ms: number, o: { plain?: boolean } = {}): Past {
+  const p = past({});
+  for (let ago = 13; ago >= 0; ago--)
+    for (let k = 0; k < 6; k++) {
+      const t = at("08:00") - ago * DAY + k * 20 * MINUTE;
+      const name = `heatpipe-${ago}-${k}`;
+      const readyAt = t + (o.plain ? 180 : 54) * SECOND;
+      p.machines.push(machine(name, t, null, { price: 0.5, readyAt, from: o.plain ? "plain" : "image" }));
+      const from = cause ? readyAt + 2 * MINUTE : readyAt;
+      if (cause)
+        p.runs.push(run("here", t + (cause === "late" ? 78 : 1) * SECOND, t + 100 * SECOND, { because: cause }));
+      p.runs.push(run(name, from, from + ms, { because: cause ? "ready" : "waited", rule: "tests" }));
+      Object.assign(p.machines.at(-1)!, { goneAt: from + ms + 10 * MINUTE, why: "idle" });
+    }
+  return p;
+}
+const waited = (p: Past) =>
+  learnIdle(p, { account: "work", now: NOW, idleMinutes: 10, price: 0.5, waitingCosts: 0.2 })!.options.map((x) =>
+    Math.round(x.waited),
+  );
+
+test("a command that runs on the laptop while a machine starts waits for nothing, so nothing is saved for it", () => {
+  const p = routed("short", 10 * SECOND);
+  expect(new Set(waited(p))).toEqual(new Set([0]));
+  // It costs more and saves nobody a minute.
+  const got = advice(p);
+  expect(got.is === "better" && got.value > 10).toBe(false);
+  // One that waited for as long as it does, and then ran here, has waited.
+  expect(waited(routed("late", 60 * SECOND))[0]).toBeGreaterThan(50);
+});
+
+test("a command that is sent there by itself waits for a start from the image, and not for minutes", () => {
+  const starts = 14 * 6 * (30 / 14);
+  expect(waited(routed(null, 60 * SECOND))[0]).toBeCloseTo((starts - 30 / 14) * 0.9, -1);
+  expect(new Set(waited(routed(null, 60 * SECOND, { plain: true })))).toEqual(new Set([0]));
+  // One that somebody types waits however long it takes.
+  const typed = routed(null, 60 * SECOND, { plain: true });
+  for (const r of typed.runs) r.because = null;
+  expect(waited(typed)[0]).toBeCloseTo((starts - 30 / 14) * 3, -1);
+});
+
+test("a base that is built before the first run is no pause", () => {
+  const p = past({
+    machines: [machine("heatpipe-a", at("09:00"), at("09:16"))],
+    runs: [run("heatpipe-a", at("09:05"), at("09:06")), run("heatpipe-a", at("09:08"), at("09:09"))],
+  });
+  expect(pausesOf(p, "work", NOW).map((x) => [x.busy / MINUTE, x.length / MINUTE])[0]).toEqual([5, 2]);
+  // But if it was started for a command that then ran here, it stood there until another one came.
+  p.runs.push(run("here", at("09:00") + SECOND, at("09:00") + 9 * SECOND, { because: "short" }));
+  expect(
+    pausesOf(p, "work", NOW)
+      .map((x) => [x.busy / MINUTE, x.length / MINUTE])
+      .slice(0, 2),
+  ).toEqual([
+    [0, 4],
+    [1, 2],
+  ]);
+});
+
+test("a run whose end was noted late counts until its machine was gone, or for as long as one may take", () => {
+  const p = morning();
+  p.runs[1]!.endedAt = at("09:10") + 3 * DAY; // (the machine went at 9:22)
+  expect(pausesOf(p, "work", NOW).map((x) => x.busy / MINUTE)).toEqual([4, 12, 2]);
+  const slept = past({
+    machines: [machine("heatpipe-a", at("09:00") - DAY, at("08:00"), { why: "the laptop left" })],
+    runs: [run("heatpipe-a", at("09:01") - DAY, at("08:00"))],
+  });
+  expect(pausesOf(slept, "work", NOW, 6).map((x) => x.busy / HOUR)).toEqual([6]);
+  const facts = (x: Past) => factsOf(x, { account: "work", now: NOW, spent: 1, limit: 50, maxRunHours: 6 }).longest;
+  expect(facts(p)).toEqual({ ms: 4 * MINUTE, limit: 6 * HOUR });
+  expect(facts(slept)).toBeNull();
+});
+
+test("what comes to less, but not on enough days, isn't called a fit", () => {
+  // On one day of fourteen, forty pauses of 4 min; on all others only long ones.
+  const p = habit(14, [120, 120, 120, 120]);
+  const busy = at("06:00") - 5 * DAY;
+  const m = machine("heatpipe-busy", busy - 54 * SECOND, busy + 5 * HOUR, { price: 0.5, readyAt: busy });
+  p.machines = [...p.machines.filter((x) => x.madeAt < busy - 6 * HOUR || x.madeAt > busy + 18 * HOUR), m];
+  p.runs = p.runs.filter((r) => p.machines.some((x) => x.name === r.machine));
+  for (let i = 0; i < 40; i++) p.runs.push(run(m.name, busy + i * 5 * MINUTE, busy + (i * 5 + 1) * MINUTE));
+  const got = learnIdle(p, { account: "work", now: NOW, idleMinutes: 2, price: 0.5, waitingCosts: 0.2 })!.advice;
+  expect(got).toEqual({ is: "unsure", value: 5 });
+});
+
+test("a size with no smaller one beside it isn't said to fit", () => {
+  expect(size(used([4], [2], 7, 4), { size: "c-4" })!.advice).toEqual({ is: "alone" });
+});
+
+test("another account's starts, and what images cost, don't count twice or at all", () => {
+  const p = habit(14, [...SHORT, 120, 120]);
+  const before = learnIdle(p, { account: "work", now: NOW, idleMinutes: 10, price: 0.5, waitingCosts: 0.2 })!;
+  for (let i = 0; i < 40; i++)
+    p.machines.push(machine(`heatpipe-p${i}`, NOW - DAY, NOW - DAY + 9 * MINUTE, { account: "play", readyAt: NOW - DAY + 5 * MINUTE })); // biome-ignore format: a line
+  expect(learnIdle(p, { account: "work", now: NOW, idleMinutes: 10, price: 0.5, waitingCosts: 0.2 })).toEqual(before);
+  // What is spent already has an image with its whole month.
+  const images = [{ madeAt: NOW - 14 * DAY, goneAt: null, bytes: 30e9 }];
+  const facts = factsOf(past({ images }), { account: "work", now: NOW, spent: 1.8, limit: 50, maxRunHours: 6 });
+  expect(facts.month.byEnd).toBeCloseTo(1.8, 6);
+});
+
+test("a clock that was set back leaves runs that lie ahead, and no pause of less than nothing", () => {
+  const p = morning();
+  p.machines.push(machine("heatpipe-ahead", NOW + 5 * MINUTE, null));
+  p.runs.push(run("heatpipe-ahead", NOW + 6 * MINUTE, null));
+  const got = pausesOf(p, "work", NOW);
+  expect(Math.min(...got.map((x) => x.length), ...got.map((x) => x.busy))).toBe(0);
 });

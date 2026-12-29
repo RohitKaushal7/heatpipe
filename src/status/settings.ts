@@ -1,5 +1,5 @@
 import { C, heat } from "./colors.ts";
-import { drawFoot, EDGE } from "./frame.ts";
+import { drawFoot, EDGE, whole } from "./frame.ts";
 import { type Advice, ENOUGH_DAYS, type Learned, type Option } from "./learn.ts";
 import { about, took } from "./past.ts";
 import { clean, cut, monthOf, type Sheet, widthOf } from "./sheet.ts";
@@ -30,29 +30,40 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
   drawLead(s, m, o.mistake);
   drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], o.now); // biome-ignore format: a line of keys
   if (!m.isHeard) return [];
+  let top = TOP;
+  if (m.account && m.trouble) {
+    s.text(cut(clean(m.trouble), s.width - 2 * EDGE), EDGE, 4, C.bad);
+    top++;
+  }
   if (!m.account) {
     const why = m.trouble ?? "Settings are learned for an account on a cloud, and there is none yet.";
     s.text(cut(clean(why), s.width - 2 * EDGE), EDGE, TOP + 1, m.trouble ? C.bad : C.soft);
     return [];
   }
 
+  // (in an account's table: at the top of the file it would be passed over without a word)
+  const table = `[accounts.${/^[\w-]+$/.test(m.account) ? m.account : JSON.stringify(m.account)}]`;
+  const under = (line: string) => {
+    const long = `${line} under ${table} in config.toml`;
+    return widthOf(long) <= s.width - EDGE - VALUE ? long : `${line} under ${table}`;
+  };
   const idle = partOf(s, "Idle time", {
     ...{ value: minutes(m.idleMinutes), learned: m.idle, name: minutes, isAtMost: false },
     range: (from, to) => `${from} to ${to} min come to about the same`,
-    write: (value) => `idle_minutes = ${value} in config.toml`,
+    write: (value) => [under(`idle_minutes = ${value}`)],
     nothing: `learning, 0 of ${ENOUGH_DAYS} days`,
   });
   const size = partOf(s, "Machine size", {
     ...{ value: m.size ?? "–", learned: m.sizes, name: (slug: string) => slug, isAtMost: true },
     range: (from, to) => `${from} to ${to} come to about the same`,
-    write: (value) => `size = "${value}" in config.toml. The next start takes 3 min`,
+    write: (value) => [under(`size = "${value}"`), "The next start is from plain Ubuntu, which takes minutes"],
     nothing: "nothing to compare it with",
   });
   const cores = m.sizes && m.allBusy !== null && m.allBusy >= OFTEN ? [coresLine(s, m)] : [];
   const facts = factLines(s, m, o.now);
 
   // What there is no room for goes: bars from the longest idle time on, all bars, the line with the cores, the facts from the last on.
-  const room = s.height - 3 - TOP;
+  const room = s.height - 3 - top;
   let bars = m.idle?.advice.is === "learning" ? [] : barsOf(m.idle, SHOWN, minutes);
   let sizes = m.sizes?.advice.is === "learning" ? [] : barsOf(m.sizes, null, (slug) => slug);
   const canGo = (b: Bar) => !b.isSet && !b.isBest;
@@ -71,13 +82,19 @@ export function drawSettings(s: Sheet, v: View, m: SettingsView, o: { now: numbe
   const all = [...bars, ...sizes].filter((b) => b.option.over === 0 || b.isSet);
   const most = Math.max(0.01, ...all.map((b) => b.option.total));
   const line = (b: Bar): Line => barLine(s, b, most);
-  const legend: Line[] = hasBars() ? [(y) => drawLegend(s, y)] : [];
+  const legend: Line[] = [(y) => drawLegend(s, y)];
   const parts = [
-    [...idle.head, ...bars.map(line), ...legend, ...idle.foot],
-    [...size.head, ...sizes.map(line), ...cores, ...size.foot],
+    [...idle.head, ...bars.map(line), ...(bars.length > 0 ? legend : []), ...idle.foot],
+    [
+      ...size.head,
+      ...sizes.map(line),
+      ...(bars.length === 0 && sizes.length > 0 ? legend : []),
+      ...cores,
+      ...size.foot,
+    ],
     facts,
   ];
-  let y = TOP;
+  let y = top;
   for (const part of parts.filter((x) => x.length > 0)) {
     for (const draw of part) draw(y++);
     y++;
@@ -109,8 +126,8 @@ type Part<V> = {
   learned: Learned<V> | null;
   name(value: V): string;
   range(from: V, to: V): string;
-  /** The line for the configuration. */
-  write(value: V): string;
+  /** The line for the configuration, and what else there is to know. */
+  write(value: V): string[];
   /** With nothing learned. */
   nothing: string;
   /** How much longer it takes is the most it could be. */
@@ -137,16 +154,20 @@ function partOf<V>(s: Sheet, title: string, o: Part<V>): { head: Line[]; foot: L
       say(advice.sure, C.good);
     } else {
       x++;
-      if (advice?.is === "fits") say("fits you", C.good);
-      else say(advice ? `learning, ${advice.days} of ${ENOUGH_DAYS} days` : o.nothing, C.dim);
+      if (!advice) say(o.nothing, C.dim);
+      else if (advice.is === "fits") say("fits you", C.good);
+      else if (advice.is === "learning") say(`learning, ${advice.days} of ${ENOUGH_DAYS} days`, C.dim);
+      else say(advice.is === "alone" ? "there is no smaller one to compare it with" : "not sure yet", C.dim);
     }
   };
   if (advice?.is === "fits" && advice.from !== advice.to)
     return { head: [first, below(o.range(advice.from, advice.to), C.soft)], foot: [] };
+  if (advice?.is === "unsure")
+    return { head: [first, below(`${o.name(advice.value)} comes to less, but not on enough days`, C.soft)], foot: [] };
   if (advice?.is !== "better" || !o.learned) return { head: [first], foot: [] };
   const of = (value: V) => o.learned!.options.find((x) => x.value === value)!;
   const change = changes(of(o.learned.now), of(advice.value), o.isAtMost);
-  return { head: [first, below(change, C.soft)], foot: [below(o.write(advice.value), C.dim)] };
+  return { head: [first, below(change, C.soft)], foot: o.write(advice.value).map((text) => below(text, C.dim)) };
 }
 /** What another value changes, on both sides: it may cost more money and save waiting, or the other way round. */
 function changes(now: Option<unknown>, then: Option<unknown>, isAtMost: boolean): string {
@@ -201,7 +222,7 @@ const coresLine =
   (s: Sheet, m: SettingsView): Line =>
   (y) => {
     const cpus = m.sizes!.cpus;
-    const text = `all ${cpus} cores were busy in ${Math.round(m.allBusy! * 100)}% of the minutes in which something ran`;
+    const text = `all ${cpus} cores were busy in ${Math.round(m.allBusy! * 100)}% of its busy minutes`;
     s.text(cut(text, s.width - EDGE - VALUE), VALUE, y, C.soft);
   };
 
@@ -225,14 +246,14 @@ function factLines(s: Sheet, m: SettingsView, now: number): Line[] {
       : reachedAt <= now
         ? "it is reached"
         : `at this pace it is reached on ${day}`;
-  const lines = [fact("Monthly limit", dollars(limit), month, reachedAt === null ? C.soft : C.bad)];
+  const lines = [fact("Monthly limit", whole(limit), month, reachedAt === null ? C.soft : C.bad)];
   if (m.maxRunHours !== null) {
     const { ms } = facts.longest ?? { ms: 0 };
-    const text = ms > 0 ? `the longest took ${took(ms)}` : "nothing has run yet";
+    const text = ms > 0 ? `the longest took ${took(ms)}` : "nothing to go by yet";
     lines.push(fact("Longest run", `${m.maxRunHours} h`, text, ms >= NEARLY * m.maxRunHours * HOUR ? C.bad : C.soft));
   }
   for (const [i, k] of facts.kept.entries())
     lines.push(fact(i === 0 ? "Kept here" : "", "", `${k.runs} runs of ${k.project}: ${k.reason}`, C.soft));
-  if (facts.kept.length === 0) lines.push(fact("Kept here", "", "nothing that a setting could change", C.dim));
+  if (facts.kept.length === 0) lines.push(fact("Kept here", "", "nothing often enough to change a setting for", C.dim));
   return lines;
 }

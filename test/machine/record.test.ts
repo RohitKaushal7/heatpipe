@@ -133,12 +133,18 @@ test.concurrent("someone who goes on looking doesn't have the token read, or the
   const long = new Date("2027-01-01");
   const wasRead = () => statSync(file).atimeMs !== long.getTime();
   utimesSync(file, long, long);
+  // (the sizes there are, once a day, beside the answer: that may come at any moment)
+  const isSizes = (call: string) => call.startsWith("GET /v2/sizes");
+  const asked = () => s.fake.calls.filter((c) => !isSizes(c)).length;
+  const before = s.fake.calls.filter(isSizes).length;
   await p.look();
-  const calls = s.fake.calls.length;
+  const calls = asked();
   for (let i = 0; i < 20; i++) expect((await p.look()).live).toBe(true);
-  expect([wasRead(), s.fake.calls.length]).toEqual([false, calls]);
+  expect([wasRead(), asked()]).toEqual([false, calls]);
+  await until(() => s.fake.calls.filter(isSizes).length > before);
+  expect(s.fake.calls.filter(isSizes).length).toBe(before + 1);
   const other = await p.look(false);
-  expect([wasRead(), s.fake.calls.length > calls]).toEqual([true, true]);
+  expect([wasRead(), asked() > calls]).toEqual([true, true]);
   expect("live" in other).toBe(false);
   p.close();
 }, 30_000);

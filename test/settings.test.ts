@@ -52,10 +52,11 @@ test("a suggestion says how sure it is, what changes on both sides, and what to 
     const text = draw([], { size }).s.toString();
     expect(text).toMatch(/Idle time +10 min +→ +20 min +sure/);
     expect(text).toContain("$7 a month more for machines, 52 min less waiting");
-    expect(text).toContain("idle_minutes = 20 in config.toml");
+    expect(text).toContain("idle_minutes = 20 under [accounts.work] in config.toml");
     expect(text).toMatch(/Machine size +c-16 +→ +c-8 +sure/);
     expect(text).toContain("$13 a month less for machines, up to 52 min more waiting");
-    expect(text).toContain('size = "c-8" in config.toml. The next start takes 3 min');
+    expect(text).toContain('size = "c-8" under [accounts.work] in config.toml');
+    expect(text).toContain("The next start is from plain Ubuntu, which takes minutes");
     expect(text).not.toContain("…");
   }
 });
@@ -104,6 +105,15 @@ test("without an account on a cloud, or one that can't be asked, it says that", 
   const broken = draw([], { status: { accounts: [{ account: "work", error: "there is no token" }] } }).s;
   expect(broken.toString()).toContain("work: there is no token");
   expect(broken.toString()).not.toContain("there is none yet");
+  // Another one doesn't take its place without a word.
+  for (const size of SIZES) {
+    const play = { ...accountOf(statusOf([], NOW)), account: "play" };
+    const status = { accounts: [{ account: "work", error: "there is no token" }, play] };
+    const { s } = draw([], { size, status });
+    const at = s.find("work: there is no token")!;
+    expect(s.at(at.x, at.y).fg).toBe(C.bad);
+    expect(s.toString()).toContain("play, a minute of waiting counts as 20 cents");
+  }
   // The daemon hasn't answered yet: nothing is known, and nothing is claimed.
   const s = testSheet(123, 38);
   const m = settingsView(null, PAST, 0.2, NOW);
@@ -112,11 +122,13 @@ test("without an account on a cloud, or one that can't be asked, it says that", 
 });
 
 test("a mistake in waiting_costs is said, in red, where its value would be", () => {
-  const text = "waiting_costs should be a number of dollars from 0 to 10";
+  const text = "waiting_costs should be dollars, from 0 to 10";
   const { s } = draw([], { mistake: text });
   const at = s.find(text)!;
   expect(s.at(at.x, at.y).fg).toBe(C.bad);
   expect(s.toString()).not.toContain("counts as");
+  for (const past of [PAST, EMPTY])
+    expect(draw([], { past, mistake: text, size: [80, 24] }).s.toString()).toContain(text);
 });
 
 test("what waiting counts as, in words", () => {
@@ -156,12 +168,73 @@ test("why heavy commands stayed is said when a setting could change it, whatever
     const { s } = draw([], { size, past: { ...PAST, runs: [...PAST.runs, ...stayed] } });
     expect(s.toString()).toMatch(/Kept here +6 runs of shop: DATABASE_URL is set for it and .*…/);
   }
-  expect(draw([]).s.toString()).toMatch(/Kept here +nothing that a setting could change/);
+  expect(draw([]).s.toString()).toMatch(/Kept here +nothing often enough to change a setting for/);
 });
 
 test("a machine whose cores are all busy a lot is said to be, though no bigger one is suggested", () => {
   const past = { ...PAST, minutes: PAST.minutes.map((m, i) => ({ ...m, most: i % 3 === 0 ? 16 : 8 })) };
   const text = draw([], { past }).s.toString();
-  expect(text).toMatch(/all 16 cores were busy in 3\d% of the minutes in which something ran/);
+  expect(text).toMatch(/all 16 cores were busy in 3\d% of its busy minutes/);
+  expect(draw([], { past, size: [80, 24] }).s.toString()).not.toMatch(/all 16 cores.*…/);
   expect(text).not.toContain("c-32");
+});
+
+test("what isn't known isn't called a fit", () => {
+  const only = [{ slug: "c-4", cpus: 4, memory: 8 * 2 ** 30, price: 0.125 }];
+  const small = {
+    ...PAST,
+    machines: PAST.machines.map((m) => ({ ...m, size: "c-4", cpus: 4 })),
+    minutes: PAST.minutes.map((m) => ({ ...m, most: 4, ram: 2 ** 30 })),
+  };
+  const alone = draw([], { past: small, account: { size: "c-4", sizes: only } }).s.toString();
+  expect(alone).toMatch(/Machine size +c-4 +there is no smaller one to compare it with/);
+  expect(alone).not.toMatch(/c-4 .*fits you/);
+  const s = testSheet(80, 24);
+  const m = settingsView(statusOf([], NOW), PAST, 0.2, NOW);
+  const unsure = { ...m, idle: { ...m.idle!, advice: { is: "unsure" as const, value: 5 } } };
+  drawSettings(s, firstView(NOW), unsure, { now: NOW, mistake: null });
+  expect(s.toString()).toMatch(/Idle time +10 min +not sure yet/);
+  expect(s.toString()).toContain("5 min comes to less, but not on enough days");
+  expect(s.toString()).not.toMatch(/Idle time.*fits/);
+});
+
+test("the first run that is still going, a limit with cents, and a long account name", () => {
+  const first = {
+    ...PAST.machines.at(-1)!,
+    madeAt: NOW - 5 * MINUTE,
+    readyAt: NOW - 4 * MINUTE,
+    goneAt: null,
+    why: null,
+  };
+  const going = { ...PAST.runs[0]!, machine: first.name, at: NOW - 4 * MINUTE, endedAt: null, code: null };
+  const text = draw([], {
+    past: { ...EMPTY, machines: [first], runs: [going] },
+    account: { limit: 12.5 },
+  }).s.toString();
+  expect(text).not.toContain("nothing has run yet");
+  expect(text).toMatch(/Longest run +6 h +nothing to go by yet/);
+  expect(text).toMatch(/Monthly limit +\$12\.50 /);
+  for (const size of SIZES) {
+    const account = "production-north";
+    const past = { ...PAST, machines: PAST.machines.map((m) => ({ ...m, account })) };
+    const { s } = draw([], { size, past, account: { account } });
+    expect(s.toString()).toContain("idle_minutes = 20 under [accounts.production-north]");
+  }
+});
+
+test("what the colours mean stands beneath the bars there are", () => {
+  const today = new Date(NOW).setHours(0, 0, 0, 0);
+  // (six days with a pause to go by, and more with minutes)
+  const past = { ...PAST, runs: PAST.runs.filter((r) => r.at >= today - 6 * DAY) };
+  const m = settingsView(statusOf([], NOW), past, 0.2, NOW);
+  const s = testSheet(123, 38);
+  drawSettings(
+    s,
+    firstView(NOW),
+    { ...m, idle: { ...m.idle!, advice: { is: "learning", days: 6 } } },
+    { now: NOW, mistake: null },
+  );
+  const lines = s.lines();
+  const legend = lines.findIndex((l) => /█ machines +█ waiting/.test(l));
+  expect(lines[legend - 1]).toMatch(/c-16 +█/);
 });

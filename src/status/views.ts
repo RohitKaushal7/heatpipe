@@ -325,8 +325,9 @@ export function historyView(
 export type SettingsView = {
   /** The daemon has said what is set. */
   isHeard: boolean;
-  /** The one that is used most. Null: there is none on a cloud, or none that can be asked, and then `trouble` says why. */
+  /** Of those that can be asked, the one that is used most. Null: there is none. */
   account: string | null;
+  /** Why another one can't be asked. */
   trouble: string | null;
   isOneOfSeveral: boolean;
   /** Of a minute, in dollars. */
@@ -349,8 +350,8 @@ export function settingsView(s: Status | null, p: Past, waitingCosts: number, no
   const broken = (s?.accounts ?? []).flatMap((x) => ("error" in x ? [`${x.account}: ${x.error}`] : []))[0];
   const { idleMinutes = 10, maxRunHours = null, sizes = [] } = a ?? {};
   const view = {
-    ...{ isHeard: s !== null, account: a?.account ?? null, trouble: a ? null : (broken ?? null) },
-    ...{ isOneOfSeveral: all.length > 1, waitingCosts, idleMinutes, maxRunHours },
+    ...{ isHeard: s !== null, account: a?.account ?? null, trouble: broken ?? null },
+    ...{ isOneOfSeveral: (s?.accounts.length ?? 0) > 1, waitingCosts, idleMinutes, maxRunHours },
   };
   if (!a) return { ...view, size: null, idle: null, sizes: null, allBusy: null, facts: null };
   const newest = p.machines.findLast((m) => m.account === a.account);
@@ -360,7 +361,7 @@ export function settingsView(s: Status | null, p: Past, waitingCosts: number, no
   const learnedSize = size === null ? null : learnSize(p, { ...of, size, sizes });
   return {
     ...{ ...view, size, sizes: learnedSize },
-    idle: learnIdle(p, { ...of, idleMinutes, price }),
+    idle: learnIdle(p, { ...of, idleMinutes, price, maxRunHours: maxRunHours ?? undefined }),
     allBusy: learnedSize && allBusy(p, { ...of, cpus: learnedSize.cpus }),
     facts: factsOf(p, { ...of, spent: a.spent, limit: a.limit, maxRunHours: maxRunHours ?? 0 }),
   };

@@ -43,6 +43,8 @@ export type Verdict =
 
 /** Agents mostly let a command take two minutes in all, and a machine is there after 45 to 54 seconds. */
 export const PATIENCE = 75_000;
+/** What took less than this last time doesn't wait for a machine, unless the project says otherwise. */
+export const HERE_UNDER = 20_000;
 
 const seconds = (ms: number) => `${ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000)} s`;
 

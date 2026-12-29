@@ -4,7 +4,7 @@
 keep_output = true
 
 # What a minute of waiting is worth to you, in dollars. heatpipe status weighs it against what the machines cost when it suggests an
-# idle time or a size.
+# idle time or a size. It has to stand up here, above the accounts.
 waiting_costs = 0.20
 
 [accounts.work]

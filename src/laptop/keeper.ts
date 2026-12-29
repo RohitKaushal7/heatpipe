@@ -479,13 +479,15 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   let offer = { at: Number.NEGATIVE_INFINITY, sizes: [] as Size[] };
   function smallerSizes(): AccountStatus["sizes"] {
     if (Math.abs(now() - offer.at) >= DAY) {
-      offer.at = now(); // (whatever comes of it, it isn't asked again today, and nobody waits for it)
+      offer.at = now(); // (nobody waits for it)
       const { cloud } = d;
       cloud.sizes().then(
         (sizes) => {
           if (cloud === d.cloud) offer.sizes = sizes;
         },
-        () => {},
+        () => {
+          if (cloud === d.cloud) offer.at -= DAY - 60 * MINUTE; // (perhaps it was only the network: once more in an hour)
+        },
       );
     }
     const here = offered(offer.sizes, a.region);

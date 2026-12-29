@@ -60,19 +60,20 @@ waited for them. Both together have to come to less, with a minute of waiting at
 `config.toml` says. So a suggestion can cost more money and save waiting, or the other way round, and the line below it says both, for a month.
 
 - **Idle time.** A pause goes from the end of the last run to when a command asked again, which for a cold start is when its machine was made.
-  One that was started for a command that then stayed on the laptop counts as well. A machine that went for another reason, as when the laptop
-  left, would have gone then with any idle time.
+  A machine that went for another reason, as when the laptop left, would have gone then with any idle time. Waiting counts only where somebody
+  waits: a command that is routed and short runs on the laptop while a machine starts, and none that is routed waits for longer than 75 seconds.
 - **Machine size.** A smaller one is out if a single minute needed more than 90% of its memory. A minute with more cores in use at some moment
   than it has counts as slower by the most that could be. So this errs towards the machine you have.
 
 **How sure.** The days are mixed anew a thousand times, some twice and some left out. "Sure" is what wins in 95% of the mixes, "likely" in 80%. Below
 that, or if it is about less than 5% or $1 a month, it says "fits you". With fewer than 7 days it says "learning".
 
-**What it can't know.** Whether a bigger machine would be faster: it only says if all cores are busy a lot. What changes if you change two things
-at once: each is judged as if the other stays. And after you go to a smaller machine, only its own minutes and those of larger ones count.
+**What it can't know.** Whether a bigger machine would be faster: it only says if all cores are busy a lot. How much disk your work needs: a smaller
+machine has a smaller one. What changes if you change two things at once: each is judged as if the other stays. And after you go to a smaller machine, only its own minutes and those of larger ones count.
 
 Below that are three things that need no such calculation: what the month comes to at this pace, the longest run against the longest that is
-allowed, and why heavy commands stayed on the laptop, if a line in the project's configuration could change it.
+allowed, and why heavy commands stayed on the laptop, if that happened five times or more and can be changed: by a line in the project's
+configuration, by a shell that reads heatpipe's hook, or by the version of ffmpeg.
 
 ## Keys
 

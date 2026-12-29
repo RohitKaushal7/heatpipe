@@ -40,7 +40,8 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     try {
       Object.assign(shown, { waitingCosts: await source.waitingCosts(), mistake: null });
     } catch (e) {
-      shown.mistake = (e as Error).message.replace(/^.*(?=waiting_costs)/s, ""); // (what it was before still counts)
+      // (without the folder, which has no room; and what it was before still counts)
+      shown.mistake = (e as Error).message.replace(/^.*(?=waiting_costs)/s, "").replace(/^.*\/(?=config\.toml)/, "");
     }
   };
   const renderer = await createCliRenderer({

@@ -1,10 +1,12 @@
-import { HERE, type Past, type PastMachine } from "../laptop/db.ts";
+import { HERE, type Past, type PastMachine, type RunRow } from "../laptop/db.ts";
+import { HERE_UNDER, PATIENCE } from "../laptop/decide.ts";
 import { dayStarts, days, isShell, lives, projectName, typicalStart } from "./past.ts";
 
 // What other settings would have come to: the last 30 days of the record are gone through again with each other value, and what
 // the machines would have cost is weighed against what somebody would have waited. No drawing, no clock and no database in here.
 
-const MINUTE = 60_000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** How far back it goes. All sums are brought to as many days. */
@@ -18,6 +20,10 @@ const [LITTLE, FEW] = [0.05, 1];
 /** How often a suggestion has to win over mixes of the days. */
 const [LIKELY, SURE] = [0.8, 0.95];
 
+/** Why a heavy command ran on the laptop though a machine was started for it. */
+const STARTED_ONE = ["short", "late"];
+/** What a command does that finds no machine: it waits, or for as long as heatpipe's patience goes, or it runs on the laptop meanwhile. */
+type Asker = "waits" | "patient" | "goes on";
 /** From when nothing ran any more until a command asked for a machine again. In ms. */
 export type Pause = {
   /** The start of the day it began on. */
@@ -27,8 +33,8 @@ export type Pause = {
   length: number;
   /** After so long the machine went for another reason than idle time. Infinity if it didn't. */
   until: number;
-  /** Nobody has asked again yet. */
-  isLast: boolean;
+  /** Who asked then. Null: nobody has yet. */
+  asker: Asker | null;
 };
 /** What a value of a setting comes to in 30 days: dollars for machines, minutes that somebody waits, and both in dollars. */
 export type Option<V> = {
@@ -45,7 +51,11 @@ export type Advice<V> =
   | { is: "learning"; days: number }
   /** From here to there it comes to about the same as what is set. */
   | { is: "fits"; from: V; to: V }
-  | { is: "better"; value: V; sure: "sure" | "likely" };
+  | { is: "better"; value: V; sure: "sure" | "likely" }
+  /** This one comes to less, but in too few mixes of the days. */
+  | { is: "unsure"; value: V }
+  /** There is no other one to compare with. */
+  | { is: "alone" };
 export type Learned<V> = { now: V; options: Option<V>[]; advice: Advice<V>; days: number };
 /** With the cores of the size that is set. */
 export type LearnedSize = Learned<string> & { cpus: number };
@@ -57,24 +67,59 @@ const machinesOf = (p: Past, account: string): Map<string, PastMachine> =>
 /** What a sum over the days from `first` on is multiplied by to be one for 30 days. */
 const toMonth = (first: number, now: number) => RANGE / Math.min(RANGE, Math.round((dayOf(now) - first) / DAY) + 1);
 
+/** Until when a run is counted. Its end is noted late if the laptop slept, or never: then it was over when its machine was gone, or
+ * when it had taken as long as one may. */
+function endOf(r: RunRow, m: PastMachine, now: number, maxRunHours: number): number {
+  return Math.max(r.at, Math.min(r.endedAt ?? now, m.goneAt ?? now, r.at + maxRunHours * HOUR));
+}
+/** Who waits for a run that found no machine: a command that was typed does, and one that is sent there by itself if it takes long. */
+function askerOf(r: RunRow, took: number): Asker {
+  if (r.because === null) return "waits";
+  return r.because === "waited" || took >= HERE_UNDER ? "patient" : "goes on";
+}
+/** What a machine that is started was wanted for. `first`: the first run on it. `here`: the commands that found none, and ran on the
+ * laptop in the end. */
+function wantedFor(m: PastMachine, first: { r: RunRow; took: number } | undefined, here: RunRow[]) {
+  const readyAt = m.readyAt ?? m.madeAt;
+  const isAwaited =
+    first && (first.r.because === "waited" || (first.r.because === null && first.r.at - readyAt < 10 * SECOND));
+  if (isAwaited) return { asker: askerOf(first.r, first.took), readyAt };
+  const left = here.find((r) => r.at > m.madeAt - 10 * SECOND && r.at < m.madeAt + PATIENCE + 15 * SECOND);
+  if (left) return { asker: left.because === "late" ? ("patient" as const) : ("goes on" as const), readyAt };
+  // Nobody else asked, so that run did, and what lies between is the base that was built for it.
+  if (first && first.r.at - readyAt < 30 * MINUTE)
+    return { asker: askerOf(first.r, first.took), readyAt: Math.max(readyAt, first.r.at) };
+  return { asker: "waits" as const, readyAt };
+}
+
 /** The pauses of the last 30 days, the oldest first. A machine that is started asks as well: that is when its command came, and one
  * that nothing ever ran on is paid for all the same. */
-export function pausesOf(p: Past, account: string, now: number): Pause[] {
+export function pausesOf(p: Past, account: string, now: number, maxRunHours = 24): Pause[] {
   const machines = machinesOf(p, account);
-  const asks = [
-    ...[...machines.values()].map((m) => ({ from: m.madeAt, to: m.readyAt ?? m.madeAt, machine: m, isRun: false })),
-    ...p.runs.flatMap((r) => {
-      const machine = machines.get(r.machine);
-      return machine ? [{ from: r.at, to: r.endedAt ?? now, machine, isRun: true }] : [];
-    }),
-  ].toSorted((a, b) => a.from - b.from);
+  const firsts = new Map<string, { r: RunRow; took: number }>();
+  type Ask = { from: number; to: number; machine: PastMachine; isRun: boolean; asker: Asker };
+  const asks = p.runs.flatMap((r): Ask[] => {
+    const machine = machines.get(r.machine);
+    if (!machine) return [];
+    const to = endOf(r, machine, now, maxRunHours);
+    if (r.at < (firsts.get(r.machine)?.r.at ?? Number.POSITIVE_INFINITY)) firsts.set(r.machine, { r, took: to - r.at });
+    return [{ from: r.at, to, machine, isRun: true, asker: askerOf(r, to - r.at) }];
+  });
+  const here = p.runs.filter((r) => r.machine === HERE && STARTED_ONE.includes(r.because ?? ""));
+  for (const machine of machines.values()) {
+    const { asker, readyAt } = wantedFor(machine, firsts.get(machine.name), here);
+    const from = machine.readyAt ?? machine.madeAt;
+    asks.push({ from: machine.madeAt, to: from, machine, isRun: false, asker });
+    if (readyAt > from) asks.push({ from, to: readyAt, machine, isRun: true, asker });
+  }
+  asks.sort((a, b) => a.from - b.from);
   // What overlaps is one stretch, whichever machine it was on. `busyTo`: up to when its runs are counted.
-  type Stretch = { from: number; to: number; machine: PastMachine; busy: number; busyTo: number };
+  type Stretch = Omit<Ask, "isRun"> & { busy: number; busyTo: number };
   const all: Stretch[] = [];
   for (const a of asks) {
     let last = all.at(-1);
     if (!last || a.from > last.to) {
-      last = { from: a.from, to: a.to, machine: a.machine, busy: 0, busyTo: a.from };
+      last = { from: a.from, to: a.to, machine: a.machine, busy: 0, busyTo: a.from, asker: a.asker };
       all.push(last);
     } else if (a.to > last.to) Object.assign(last, { to: a.to, machine: a.machine });
     if (!a.isRun) continue;
@@ -88,11 +133,16 @@ export function pausesOf(p: Past, account: string, now: number): Pause[] {
       // (one that is saved first is found switched off after that)
       const wentIdle = goneAt === null || why === "idle" || why === "off";
       return {
-        ...{ day: dayOf(to), busy, length: (next?.from ?? now) - to, isLast: !next },
+        ...{ day: dayOf(to), busy, length: Math.max(0, (next?.from ?? now) - to), asker: next?.asker ?? null },
         until: wentIdle ? Number.POSITIVE_INFINITY : Math.max(0, goneAt - to),
       };
     })
     .filter((x) => x.day >= since);
+}
+/** For how long whoever asks waits for a start that takes so long. */
+function waitFor(asker: Asker, start: number): number {
+  if (asker === "waits") return start;
+  return asker === "patient" && start <= PATIENCE ? start : 0;
 }
 
 /** In how many of 1,000 mixes of the days `a` comes to less than `b`, from 0 to 1. The mixes are the same each time, or what it says
@@ -115,12 +165,14 @@ export function winsOf(a: number[], b: number[]): number {
 /** `daily`: what a value comes to on each day, in dollars. */
 function adviceOf<V>(options: Option<V>[], now: V, days: number, daily: (value: V) => number[]): Advice<V> {
   if (days < ENOUGH_DAYS) return { is: "learning", days };
+  if (options.length === 1) return { is: "alone" };
   const at = options.findIndex((o) => o.value === now);
   const current = options[at]!;
   const best = options.filter((o) => o.over === 0).reduce((a, b) => (b.total < a.total ? b : a), current);
   if (current.total - best.total >= Math.max(FEW, LITTLE * current.total)) {
     const wins = winsOf(daily(best.value), daily(now));
-    if (wins >= LIKELY) return { is: "better", value: best.value, sure: wins >= SURE ? "sure" : "likely" };
+    if (wins < LIKELY) return { is: "unsure", value: best.value };
+    return { is: "better", value: best.value, sure: wins >= SURE ? "sure" : "likely" };
   }
   const isLike = (o: Option<V> | undefined) =>
     o?.over === 0 && Math.abs(o.total - current.total) <= LITTLE * current.total;
@@ -149,11 +201,18 @@ function learned<V>(
 /** What each idle time would have come to. `price`: of a machine, in dollars an hour. Null with nothing to go by. */
 export function learnIdle(
   p: Past,
-  o: { account: string; now: number; idleMinutes: number; price: number; waitingCosts: number },
+  o: {
+    account: string;
+    now: number;
+    idleMinutes: number;
+    price: number;
+    waitingCosts: number;
+    maxRunHours?: number;
+  },
 ): Learned<number> | null {
-  const pauses = pausesOf(p, o.account, o.now);
+  const pauses = pausesOf(p, o.account, o.now, o.maxRunHours);
   if (pauses.length === 0) return null;
-  const typical = typicalStart(p);
+  const typical = typicalStart({ ...p, machines: [...machinesOf(p, o.account).values()] });
   const start = typical.image ?? typical.plain ?? MINUTE;
   const byDay = [...Map.groupBy(pauses, (x) => x.day).values()];
   const comesTo = (minutes: number) =>
@@ -161,10 +220,10 @@ export function learnIdle(
       const sum = { money: 0, waited: 0, starts: 0 };
       for (const x of list) {
         const kept = Math.min(minutes * MINUTE, x.until);
-        const isCold = x.length > kept && !x.isLast;
+        const isCold = x.length > kept && x.asker !== null;
         sum.money += ((x.busy + Math.min(x.length, kept) + (isCold ? start : 0)) / HOUR) * o.price;
         if (!isCold) continue;
-        sum.waited += start / MINUTE;
+        sum.waited += waitFor(x.asker!, start) / MINUTE;
         sum.starts++;
       }
       return sum;
@@ -232,7 +291,8 @@ export function allBusy(p: Past, o: { account: string; now: number; cpus: number
 }
 
 export type Facts = {
-  /** What this month comes to if it goes on like this, and when the limit is reached then, if it is. */
+  /** What this month comes to if it goes on like this, and when the limit is reached then, if it is. What is spent has the saved images
+   * with their whole month already. */
   month: { byEnd: number; limit: number; reachedAt: number | null };
   /** The longest run, and how long one may take. In ms. */
   longest: { ms: number; limit: number } | null;
@@ -252,8 +312,7 @@ export function factsOf(
   const runs = p.runs.filter((r) => machines.has(r.machine));
 
   const mine = lives({ ...p, machines: [...machines.values()], runs }, o.now);
-  const cost = days(mine, [], o.now, RANGE, p.images);
-  const paid = cost.reduce((sum, d) => sum + d.running + d.idle + d.starting + d.image, 0);
+  const paid = days(mine, [], o.now, RANGE).reduce((sum, d) => sum + d.running + d.idle + d.starting, 0);
   const first = Math.max(since, dayOf(Math.min(o.now, ...mine.map((m) => m.madeAt))));
   const aDay = (paid * toMonth(first, o.now)) / RANGE;
   const today = new Date(o.now);
@@ -262,10 +321,13 @@ export function factsOf(
   const left = o.limit - o.spent;
   const reachedAt = byEnd <= o.limit ? null : left <= 0 ? o.now : o.now + (left / aDay) * DAY;
 
-  const longest = runs.reduce(
-    (most, r) => (r.endedAt === null || r.at < since || isShell(r) ? most : Math.max(most, r.endedAt - r.at)),
-    0,
-  );
+  // (without those whose end was noted late, as after a night: nobody knows how long they took)
+  const longest = runs.reduce((most, r) => {
+    const { goneAt } = machines.get(r.machine)!;
+    if (r.endedAt === null || r.at < since || isShell(r)) return most;
+    const isKnown = r.endedAt <= (goneAt ?? o.now) + MINUTE && r.endedAt - r.at <= o.maxRunHours * HOUR + MINUTE;
+    return isKnown ? Math.max(most, r.endedAt - r.at) : most;
+  }, 0);
   const stayed = p.runs.filter((r) => r.machine === HERE && r.at >= since && CHANGEABLE.includes(r.because ?? ""));
   const kept = [...Map.groupBy(stayed, (r) => `${r.project}\0${r.reason}`).values()]
     .filter((list) => list.length >= OFTEN && list[0]!.reason)

@@ -52,9 +52,7 @@ test.concurrent("a mistake in waiting_costs is said on Settings, and goes when i
   open.push(t);
   await t.until("Machines");
   t.type("4");
-  expect(await t.until("waiting_costs should be")).toMatch(
-    /days {3}waiting_costs should be a number of dollars from 0/,
-  );
+  expect(await t.until("waiting_costs should be")).toMatch(/days {3}waiting_costs should be dollars, from 0 to 10/);
   await Bun.write(path.join(l.configDir, "config.toml"), "waiting_costs = 0.5\n");
   await t.until("a minute of waiting counts as 50 cents", 15_000);
   t.type("q");

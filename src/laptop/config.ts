@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
 import type { BaseSpec, ToolVersions } from "../shared/protocol.ts";
+import { HERE_UNDER } from "./decide.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { isVersion, TOOLS } from "./versions.ts";
 
@@ -86,6 +87,21 @@ async function readToml(file: string): Promise<Table | null> {
   }
 }
 
+/** heatpipe's config.toml. What is wrong with `waiting_costs` concerns nothing but the suggestions of `heatpipe status`: a line that
+ * can't be read, as `waiting_costs = 0,20`, is passed over. */
+async function readConfig(file: string): Promise<Table | null> {
+  try {
+    return await readToml(file);
+  } catch (e) {
+    const text = await Bun.file(file).text();
+    try {
+      return Bun.TOML.parse(text.replace(/^[ \t]*waiting_costs[ \t]*=.*$/gm, "")) as Table;
+    } catch {
+      throw e;
+    }
+  }
+}
+
 /** Reads a table's settings and names any it doesn't know, which is usually a typo. */
 function reader(t: Table, where: string, known: string[]) {
   const odd = Object.keys(t).find((k) => !known.includes(k));
@@ -115,7 +131,7 @@ function reader(t: Table, where: string, known: string[]) {
 /** What isn't about an account. `keepOutput`: the end of what a run prints is kept on the laptop for a week. */
 export async function readSettings(configDir: string): Promise<{ keepOutput: boolean }> {
   const file = path.join(configDir, "config.toml");
-  const { keep_output = true } = (await readToml(file)) ?? {};
+  const { keep_output = true } = (await readConfig(file)) ?? {};
   if (typeof keep_output !== "boolean") throw new Error(`${file}: keep_output should be true or false`);
   return { keepOutput: keep_output };
 }
@@ -123,16 +139,24 @@ export async function readSettings(configDir: string): Promise<{ keepOutput: boo
  * nothing else. */
 export async function readWaitingCosts(configDir: string): Promise<number> {
   const file = path.join(configDir, "config.toml");
-  const { waiting_costs = 0.2 } = (await readToml(file)) ?? {};
-  if (typeof waiting_costs === "number" && waiting_costs >= 0 && waiting_costs <= 10) return waiting_costs;
-  throw new Error(`${file}: waiting_costs should be a number of dollars from 0 to 10`);
+  const all = await readConfig(file);
+  const isRead = await readToml(file).then(
+    () => true,
+    () => false,
+  );
+  const { waiting_costs = 0.2, accounts = {} } = all ?? {};
+  const isBelow = Object.values(accounts as Record<string, Table>).some((t) => t.waiting_costs !== undefined);
+  // (at the end of the file it is one of the last account's settings)
+  if (all?.waiting_costs === undefined && isBelow) throw new Error(`${file}: waiting_costs belongs above [accounts]`);
+  if (isRead && typeof waiting_costs === "number" && waiting_costs >= 0 && waiting_costs <= 10) return waiting_costs;
+  throw new Error(`${file}: waiting_costs should be dollars, from 0 to 10`);
 }
 
 export async function readAccounts(configDir: string): Promise<Account[]> {
   const file = path.join(configDir, "config.toml");
-  const accounts = ((await readToml(file))?.accounts ?? {}) as Record<string, Table>;
+  const accounts = ((await readConfig(file))?.accounts ?? {}) as Record<string, Table>;
   return Promise.all(
-    Object.entries(accounts).map(async ([name, t]) => {
+    Object.entries(accounts).map(async ([name, { waiting_costs: _, ...t }]) => {
       const where = `${file}, accounts.${name}`;
       const both = ["owners", "folders"];
       if (t.host !== undefined && t.cloud !== undefined)
@@ -352,7 +376,7 @@ function readRoute(t: Table, where: string): RouteConfig {
       needs: inProject("needs"),
       brings: inProject("brings"),
     },
-    hereUnder: (r.number("here_under", 0, 1_000_000) ?? 20) * 1000,
+    hereUnder: (r.number("here_under", 0, 1_000_000) ?? HERE_UNDER / 1000) * 1000,
     alwaysHereUnder: (r.number("always_here_under", 0, 1_000_000) ?? 5) * 1000,
     maxSend: (r.number("max_send", 0, 1_000_000) ?? 10) * 1_000_000,
   };

@@ -123,6 +123,21 @@ test("of several accounts the one nearest its limit is shown, with its name", ()
   expect(frameOf([month({ limit: 0, spent: 0 })]).s.toString()).toContain("$0.00 of $0 this month");
 });
 
+test("the money never lies over the screens' names, however long an account is called or how much was spent", () => {
+  for (const name of ["work", "production", "a-very-long-name-for-an-account-of-the-cloud"])
+    for (const size of SIZES)
+      for (const silence of [null, "asking the daemon again"]) {
+        const s = testSheet(size[0], size[1]); // (it is strict: letters over letters throw)
+        const list = [
+          month({ account: name, spent: 120.81, limit: 200 }),
+          month({ account: "play", spent: 1, limit: 90 }),
+        ];
+        drawFrame(s, firstView(NOW), list, silence);
+        expect(s.lines()[1]).toMatch(/^ {4}Now {3}Machines {3}History {3}Settings {3}.*\$120\.81 of \$200/);
+        if (silence) expect(s.lines()[1]).toMatch(/asking the daemon again|no answer/);
+      }
+});
+
 test("the keys that do something are on the last line, and those that don't fit are left out", () => {
   const s = testSheet(40, 10);
   drawKeys(s, [["↑↓", "choose"], ["↵", "output"], ["x", "stop"], ["q", "quit"]]); // biome-ignore format: a line of keys

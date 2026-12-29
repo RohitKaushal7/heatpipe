@@ -8,16 +8,16 @@ exports[`one at 80 by 24 1`] = `
 
     Idle time      10 min  →  20 min   sure
                    $7 a month more for machines, 52 min less waiting
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
@@ -35,16 +35,16 @@ exports[`none at 80 by 24 1`] = `
 
     Idle time      10 min  →  20 min   sure
                    $7 a month more for machines, 52 min less waiting
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
@@ -67,20 +67,20 @@ exports[`one at 97 by 29 1`] = `
                    › 10 min   ██████████████████████████████████████████████  $47
                      15 min   ████████████████████████████████████████████  $45
                      20 min   ███████████████████████████████████████████  $44
-                     30 min   ████████████████████████████████████████████  $46
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   ███████████████████████  $24
                      › c-16   ██████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
+    Kept here      nothing often enough to change a setting for
 
     tab next screen   q quit
 "
@@ -99,20 +99,20 @@ exports[`none at 97 by 29 1`] = `
                    › 10 min   ██████████████████████████████████████████████  $47
                      15 min   ████████████████████████████████████████████  $45
                      20 min   ███████████████████████████████████████████  $44
-                     30 min   █████████████████████████████████████████████  $46
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   ████████████████████████  $24
                      › c-16   ██████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
+    Kept here      nothing often enough to change a setting for
 
     tab next screen   q quit
 "
@@ -134,19 +134,19 @@ exports[`one at 123 by 38 1`] = `
                      30 min   ████████████████████████████████████████████████  $46
                      60 min   ████████████████████████████████████████████████████████████  $57
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
@@ -175,19 +175,19 @@ exports[`none at 123 by 38 1`] = `
                      30 min   ████████████████████████████████████████████████  $46
                      60 min   ████████████████████████████████████████████████████████████  $57
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
@@ -216,19 +216,19 @@ exports[`one at 180 by 50 1`] = `
                      30 min   ████████████████████████████████████████████████  $46
                      60 min   ████████████████████████████████████████████████████████████  $57
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
@@ -269,19 +269,19 @@ exports[`none at 180 by 50 1`] = `
                      30 min   ████████████████████████████████████████████████  $46
                      60 min   ████████████████████████████████████████████████████████████  $57
                               █ machines   █ waiting, in a month
-                   idle_minutes = 20 in config.toml
+                   idle_minutes = 20 under [accounts.work] in config.toml
 
     Machine size   c-16  →  c-8   sure
                    $13 a month less for machines, up to 52 min more waiting
                         c-4   not enough memory in 81 minutes
                         c-8   █████████████████████████  $24
                      › c-16   ████████████████████████████  $27
-                   size = "c-8" in config.toml. The next start takes 3 min
+                   size = "c-8" under [accounts.work] in config.toml
+                   The next start is from plain Ubuntu, which takes minutes
 
     Monthly limit  $50     this month comes to about $38
     Longest run    6 h     the longest took 2 min 26 s
-    Kept here      nothing that a setting could change
-
+    Kept here      nothing often enough to change a setting for
 
 
 
