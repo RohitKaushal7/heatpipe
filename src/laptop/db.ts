@@ -194,16 +194,19 @@ export function openDb(stateRoot: string) {
     dropImage: (name: string): void => void db.query("delete from images where name = $name").run({ name }),
 
     /** Files that heatpipe brought back and nobody has touched since: the next command's version may replace them. */
+    /** A file that comes back is written all the same if this can't be noted: the next one then lies beside it. */
     wrote: {
       isOurs(file: string, s: { size: number; mtimeMs: number }): boolean {
         const ask = "select 1 from wrote where path = $file and size = $size and mtimeMs = $mtimeMs";
         return db.query(ask).get({ file, size: s.size, mtimeMs: s.mtimeMs }) !== null;
       },
       add(file: string, s: { size: number; mtimeMs: number }, at = Date.now()): void {
-        db.query("delete from wrote where at < $old").run({ old: at - 7 * 24 * 3_600_000 });
-        db.query("insert or replace into wrote (path, size, mtimeMs, at) values ($file, $size, $mtimeMs, $at)").run({
-          ...{ file, size: s.size, mtimeMs: s.mtimeMs, at },
-        });
+        try {
+          db.query("delete from wrote where at < $old").run({ old: at - 7 * 24 * 3_600_000 });
+          db.query("insert or replace into wrote (path, size, mtimeMs, at) values ($file, $size, $mtimeMs, $at)").run({
+            ...{ file, size: s.size, mtimeMs: s.mtimeMs, at },
+          });
+        } catch {}
       },
     },
 

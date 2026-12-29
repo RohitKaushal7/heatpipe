@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmod, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { resolveProject } from "../../src/laptop/config.ts";
 import type { DropletHost } from "../cloud/fake.ts";
@@ -213,10 +215,14 @@ test.concurrent("files: an ignored one that it names goes along, so does an agen
   const r = await run(`cat ${scratch}/in.txt; ls ${scratch}; echo made > ${scratch}/new.txt`, `${scratch}/in.txt`);
   expect(r).toMatchObject({ out: "there\nin\nbeside.txt\nin.txt\n", code: 0 });
   expect(await Bun.file(path.join(scratch, "new.txt")).text()).toBe("made\n");
+  await mkdir(path.join(s.dir, "out/deep")); // (empty: git knows nothing of it)
+  expect(await run("echo d > out/deep/x.txt", "out/deep/x.txt")).toMatchObject({ code: 0 });
+  expect(await Bun.file(path.join(s.dir, "out/deep/x.txt")).text()).toBe("d\n");
   const back = await run("mkdir -p out; echo o > out/report.txt; echo l > out/log.txt; rm heavy.ts", "out/report.txt");
   expect(await Bun.file(path.join(s.dir, "out/report.txt")).text()).toBe("o\n");
   expect(await Bun.file(path.join(s.dir, "out/log.txt")).exists()).toBe(false);
   expect(back.err).toContain("it deleted on the machine, but not here: heavy.ts");
+  expect(back.err).toContain("git ignores out/log.txt, so that stayed on the machine");
   const far = await run("true", path.join(await tempDir({ "x.txt": "x" }), "x.txt"));
   expect(far).toMatchObject({ out: "here\n", err: expect.stringContaining("outside the project") });
 }, 60_000);
@@ -237,6 +243,37 @@ test.concurrent("too much to send, and ignored files that a command could miss, 
     err: expect.stringContaining("git ignores out/, so commands on the machine"),
   });
   expect((await go(s, "bun heavy.ts true")).err).toBe("");
+}, 60_000);
+
+test.concurrent("its own exit code and all that can be written come back, whatever goes wrong on the laptop", async () => {
+  const s = await warm();
+  await write(s.dir, { ".env.mine": "MINE=1\n", "shut/a.txt": "a\n" });
+  await write(s.l.state, { named: "a file, so nothing can be noted there" });
+  const db = new Database(path.join(s.l.state, "heatpipe.db"));
+  for (const table of ["said", "wrote"])
+    db.run(`create trigger no_${table} before insert on ${table} begin select raise(abort, 'the disk is full'); end`);
+  db.close();
+  await chmod(path.join(s.dir, "shut"), 0o555);
+  const script = "echo b > shut/a.txt; echo theirs > .env.mine; echo o > out.txt; exit";
+  const r = await go(s, `bun heavy.ts '${script} 7'`);
+  const fine = await go(s, `bun heavy.ts '${script} 0'`);
+  await chmod(path.join(s.dir, "shut"), 0o755);
+  expect([r.out, r.code, fine.code]).toEqual(["there\n", 7, 125]);
+  expect(r.err).toContain("can't be written here: ");
+  expect(r.err).toContain("shut/a.txt");
+  const read = (f: string) => Bun.file(path.join(s.dir, f)).text();
+  expect([await read("shut/a.txt"), await read("out.txt")]).toEqual(["a\n", "o\n"]);
+  // One that looks like a secret was never sent, and what the command made by that name doesn't replace it.
+  expect([await read(".env.mine"), r.err]).toEqual(["MINE=1\n", expect.stringContaining("it made .env.mine")]);
+}, 60_000);
+
+test.concurrent("a Ctrl-C there ends the loop it is in here, as without heatpipe", async () => {
+  const s = await warm();
+  const r = type(s, "for i in 1 2; do bun heavy.ts 'echo up; sleep 4195'; echo after; done");
+  expect(await until(async () => (await host.sh(s.names()[0]!, "pgrep -fxc 'sleep 4195' || true")) === "1")).toBe(true);
+  process.kill(-r.proc.pid, "SIGINT");
+  const { out, code } = await r.end();
+  expect([out, code]).toEqual(["there\nup\n", 130]);
 }, 60_000);
 
 test.concurrent("a command that fails there says that it was there, and how to run it here", async () => {
@@ -262,6 +299,12 @@ test.concurrent("heatpipe why says where a command would run and because of what
     /^here, while a machine starts: none is up, and commands like it take about 3 s\nrule: bun heavy.ts, in .*app.toml\n$/,
   );
   expect(await why("bun", "other.ts")).toContain("here: none of app's rules is about it");
+  if (Bun.which("mise")) {
+    // In a shell where mise is active, which has variables of its own.
+    const again = `unset HEATPIPE_KNOWN heatpipe_read; eval "$('${Bun.which("mise")}' activate bash)"; . '${s.l.state}/share/hook.sh'`;
+    const line = `'${process.execPath}' '${path.resolve(import.meta.dir, "../../src/cli.ts")}' why -- bun heavy.ts`;
+    expect((await go(s, `${again}; ${line}`)).out).toMatch(/^here, while a machine starts/);
+  }
   expect(await why("bun", "heavy.ts", "/etc/hosts")).toContain("here: /etc/hosts lies outside the project");
   expect([s.names(), s.l.daemon()]).toEqual([[], null]);
   await s.l.heatpipe(s.dir, ["run", "--", "true"]);

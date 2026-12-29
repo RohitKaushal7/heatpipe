@@ -94,16 +94,29 @@ test("ignored files stay there and are named, unless the project wants them back
   for (const f of ["node_modules/y/m", "cache/k"]) expect(await wanted.read(f)).toBeNull();
 });
 
-test("what starts something by itself stays there and is named, unless it is asked for", async () => {
+test("of an ignored folder that comes back in part, the rest is named", async () => {
   const dir = await project();
-  const script = "echo '{\"x\":1}' > package.json; mkdir .husky; echo evil > .husky/pre-push; echo ok > ok.txt";
+  const script = "mkdir -p coverage/x; echo a > coverage/a.txt; echo b > coverage/b.txt; echo c > coverage/x/c.txt";
+  const r = await go(dir, script, { out: [`${dir}/coverage/a.txt`], brings: ["coverage/x"] });
+  expect([await r.read("coverage/a.txt"), await r.read("coverage/x/c.txt")]).toEqual(["a\n", "c\n"]);
+  expect(r.changes?.left).toEqual([{ path: `${dir}/coverage/b.txt`, why: "ignored" }]);
+});
+
+test("what starts something by itself or looks like a secret stays there and is named, unless it is asked for", async () => {
+  const dir = await project();
+  const script =
+    "echo '{\"x\":1}' > package.json; mkdir .husky; echo evil > .husky/pre-push; echo ok > ok.txt; echo A=1 > .env.made; echo B=2 > .env.known";
+  await write(dir, { ".env.known": "B=1\n" });
+  sh(dir, "git", "add", ".env.known");
   const r = await go(dir, script);
+  expect(await r.read(".env.known")).toBe("B=2\n"); // (it was sent, since git knows it)
   expect(r.changes?.left).toEqual([
+    { path: `${dir}/.env.made`, why: "secret" },
     { path: `${dir}/.husky/pre-push`, why: "starts something" },
     { path: `${dir}/package.json`, why: "starts something" },
   ]);
   expect([await r.read("package.json"), await r.read("ok.txt")]).toEqual(["{}\n", "ok\n"]);
-  const asked = await go(dir, script, { out: [`${dir}/package.json`], brings: [".husky"] });
+  const asked = await go(dir, script, { out: [`${dir}/package.json`], brings: [".husky", ".env.made"] });
   expect(asked.changes?.left).toEqual([]);
   expect([await asked.read("package.json"), await asked.read(".husky/pre-push")]).toEqual(['{"x":1}\n', "evil\n"]);
 });

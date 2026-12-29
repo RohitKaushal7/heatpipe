@@ -24,6 +24,9 @@ const VALUED: Record<string, string[]> = {
   ],
 };
 const MANAGERS = ["pnpm", "npm", "yarn", "bun"];
+/** What bun does itself, whatever script has the same name: `bun test` isn't `bun run test`. */
+const BUNS_OWN =
+  /^(test|x|repl|exec|install|i|add|a|remove|rm|update|outdated|link|unlink|publish|patch|pm|info|why|build|init|create|c|upgrade|audit)$/;
 const FETCHERS = ["npx", "bunx", "pnpx"];
 const isOption = (word: string) => /^[-+]./.test(word);
 
@@ -77,7 +80,9 @@ function parse(argv: string[]): { plain: string[]; how: string[] } {
     }
     if (what === "run" || what === "run-script") {
       const skip = optionsAt(more, valued);
-      return { plain: [name, ...more.slice(skip)], how: [...options, ...more.slice(0, skip)] };
+      const script = more.slice(skip);
+      const run = name === "bun" && BUNS_OWN.test(script[0] ?? "") ? ["run"] : [];
+      return { plain: [name, ...run, ...script], how: [...options, ...more.slice(0, skip)] };
     }
     return { plain: [name, ...words], how: options };
   }
@@ -110,9 +115,16 @@ function fits(rule: string[], plain: string[]): boolean {
 /** Commands that go on for ever, only say something about themselves, or need what only this laptop has. */
 function isForHere(plain: string[], isTerminal: boolean): boolean {
   const [program, ...args] = plain as [string, ...string[]];
-  if (args.some((a) => /^--(watch|watchAll|help|version)$/.test(a))) return true;
-  if (/^(tsc|vitest|jest)$/.test(program) && args.some((a) => /^-[wvh]$/.test(a))) return true;
-  if (program === "vitest") return /^(watch|dev)$/.test(args[0] ?? "") || (isTerminal && args[0] !== "run");
+  if (args.some((a) => /^--(help|version|watch(All)?(=(?!false$).*)?)$/.test(a))) return true;
+  if (/^(tsc|vitest|jest)$/.test(program) && args.some((a) => /^-([wvh]|bw|wb)$/.test(a))) return true;
+  // (what comes after a script's name is for the script, but npm takes this for itself)
+  if (MANAGERS.includes(program) && program !== "npm" && args.includes("-w")) return true;
+  if (program === "vitest")
+    return (
+      /^(watch|dev)$/.test(args[0] ?? "") ||
+      args.some((a) => /^--ui(=true)?$/.test(a)) ||
+      (isTerminal && !/^(run|bench|list|related)$/.test(args[0] ?? "") && !args.includes("--run"))
+    );
   if (program !== "ffmpeg") return false;
   const inputs = args.filter((_, i) => args[i - 1] === "-i");
   return (
@@ -124,14 +136,39 @@ function isForHere(plain: string[], isTerminal: boolean): boolean {
   );
 }
 
-/** `cwd`: where in the project it was typed. `isTerminal`: a person can press keys. */
-export function matchRule(argv: string[], r: Rules, o: { cwd?: string; isTerminal?: boolean } = {}): Match | null {
+type Scripts = (name: string) => string | null;
+/** Whether a script of the project's comes to such a command. */
+function endsInOne(plain: string[], isTerminal: boolean, script: Scripts, depth = 0): boolean {
+  const [program, ...rest] = plain as [string, ...string[]];
+  if (!MANAGERS.includes(program) || depth > 4) return false;
+  const [name = "", ...more] = program === "bun" && rest[0] === "run" ? rest.slice(1) : rest;
+  const text = program === "bun" && rest[0] !== "run" && BUNS_OWN.test(name) ? null : script(name);
+  if (!text) return false;
+  const parts = text.split(/&&|\|\|?|;/).map((p) => p.trim().split(/\s+/));
+  parts.at(-1)!.push(...(more[0] === "--" ? more.slice(1) : more));
+  return parts.some((words) => {
+    const from = words.findIndex((w) => !/^(\w+=.*|cross-env|env)$/.test(w));
+    const inner = plainForm(from < 0 ? [] : words.slice(from));
+    return inner.length > 0 && (isForHere(inner, isTerminal) || endsInOne(inner, isTerminal, script, depth + 1));
+  });
+}
+/** Options that say which package's script it is. */
+const ELSEWHERE = /^(--filter|--filter-prod|-F|-C|--dir|--prefix|--cwd|-w|--workspace|-r|--recursive)\b/;
+
+/** `cwd`: where in the project it was typed. `isTerminal`: a person can press keys. `script`: what the package there calls so. */
+export function matchRule(
+  argv: string[],
+  r: Rules,
+  o: { cwd?: string; isTerminal?: boolean; script?: Scripts } = {},
+): Match | null {
   const { plain, how } = parse(argv);
   if (plain.length === 0) return null;
   const find = (rules: string[]) => rules.find((rule) => fits(plainForm(rule.split(/\s+/).filter(Boolean)), plain));
   const render = find(r.renders);
   const rule = render ?? find(r.commands);
-  if (!rule || isForHere(plain, o.isTerminal ?? false)) return null;
+  const isTerminal = o.isTerminal ?? false;
+  if (!rule || isForHere(plain, isTerminal)) return null;
+  if (o.script && !how.some((w) => ELSEWHERE.test(w)) && endsInOne(plain, isTerminal, o.script)) return null;
   const text = JSON.stringify([o.cwd ?? "", how, plain]);
   const key = new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16);
   return { rule, isRender: render !== undefined, key };

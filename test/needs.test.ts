@@ -6,17 +6,17 @@ import { setForIt } from "../src/laptop/variables.ts";
 import { sh, tempDir, tempRepo, write } from "./fixtures.ts";
 
 test("variables that were set for a command, or changed, are told from the ones that were there", () => {
-  const known = " HOME:10 EDITOR:4 CI=1 EMPTY= ";
-  const base = { HOME: "/home/some", EDITOR: "nvim", CI: "1", EMPTY: "" };
+  const known = " HOME:10 EDITOR:4 FAST=1 EMPTY= ";
+  const base = { HOME: "/home/some", EDITOR: "nvim", FAST: "1", EMPTY: "" };
   expect(setForIt(base, known)).toEqual([]);
   expect(setForIt({ ...base, SLOW_TESTS: "1" }, known)).toEqual(["SLOW_TESTS"]);
-  expect(setForIt({ ...base, CI: "0", EDITOR: "vi" }, known)).toEqual(["CI", "EDITOR"]);
+  expect(setForIt({ ...base, FAST: "0", EDITOR: "vi" }, known)).toEqual(["EDITOR", "FAST"]);
   expect(setForIt({ ...base, EDITOR: "" }, known)).toEqual(["EDITOR"]);
   const { EDITOR: _, ...without } = base;
   expect(setForIt(without, known)).toEqual(["EDITOR"]); // (taken away for it)
 });
 
-test("what shells, git, mise and heatpipe itself change isn't counted", () => {
+test("what shells, git, mise, agents and heatpipe itself change isn't counted", () => {
   const theirs = {
     ...{ PATH: "x", PWD: "/a", OLDPWD: "/b", SHLVL: "3", _: "/bin/x", LINES: "3", COLUMNS: "4", TERM: "dumb" },
     ...{
@@ -27,7 +27,8 @@ test("what shells, git, mise and heatpipe itself change isn't counted", () => {
       HEATPIPE: "on",
       HEATPIPE_KNOWN: "",
     },
-    ...{ TZ: "UTC", LANG: "C", LC_ALL: "C" }, // (these go along with every run)
+    ...{ TZ: "UTC", LANG: "C", LC_ALL: "C", CI: "1", NO_COLOR: "1", COLORTERM: "" }, // (these go along with every run)
+    ...{ CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", AI_AGENT: "x", CODEX_CI: "1", PAGER: "cat", GH_PAGER: "cat" },
     ...{ HUSKY: "1", GOROOT: "/x", GOBIN: "/x", CARGO_HOME: "/x", RUSTUP_TOOLCHAIN: "x", VIRTUAL_ENV: "/x" },
   };
   expect(setForIt(theirs, " ")).toEqual([]);
@@ -37,7 +38,7 @@ test("without the hook's word nobody can tell, so every variable counts", () => 
   expect(setForIt({ HOME: "/h", PATH: "x" }, undefined)).toEqual(["HOME"]);
 });
 
-test("input: a file or a pipe is meant for the command; a terminal, /dev/null, a socket and none aren't", async () => {
+test("input: a file, a pipe or a socket is meant for the command; a terminal, /dev/null, none and what all commands have aren't", async () => {
   const dir = await tempDir({ "list.txt": "a\nb\n" });
   const file = path.resolve(import.meta.dir, "../src/laptop/variables.ts");
   await write(dir, { "ask.ts": `import { inputOf } from ${JSON.stringify(file)}; console.log(inputOf());` });
@@ -49,6 +50,13 @@ test("input: a file or a pipe is meant for the command; a terminal, /dev/null, a
   expect(said(`echo x | ${ask}`)).toBe("given");
   expect(said(`cat list.txt | while read f; do ${ask}; break; done`)).toBe("given");
   expect(said(`for f in a; do ${ask} < /dev/null; done`)).toBe("none");
+  // A program that starts it with something to read, as Node.js does: that is a socket.
+  await write(dir, {
+    "start.mjs": `import { spawn } from "node:child_process";
+      const p = spawn(${JSON.stringify(process.execPath)}, ["ask.ts"], { stdio: ["pipe", "inherit", "inherit"] });
+      p.stdin.on("error", () => {}).end("x");`,
+  });
+  expect(said(`'${process.execPath}' start.mjs`)).toBe("given");
   // An agent that gives all of its commands a pipe, or a socket, which none of them asked for.
   const own = async (stdin: "pipe" | "socket") => {
     let seen = "";
@@ -153,10 +161,21 @@ test("a folder that holds the project itself doesn't go along", async () => {
 test("a link is what it leads to", async () => {
   const { go, repo, scratch } = await place();
   await symlink(scratch, path.join(repo, "link"));
-  expect(await go(["node", "link/s.mts"])).toEqual({ ...nothing, folders: [scratch] });
+  expect(await go(["node", "link/s.mts"])).toEqual({ ...nothing, inside: ["link"], folders: [scratch] });
   const other = path.join(await tempDir(), "to-repo");
   await symlink(repo, other);
   expect((await go(["node", `${other}/src/a.test.ts`])).inside).toEqual(["src/a.test.ts"]);
+});
+
+test("a link that git ignores goes along itself as well, since the command goes by its name", async () => {
+  const { go, repo, scratch } = await place();
+  await write(repo, { ".gitignore": "out/\n.env\nmine\nmine.txt\n", "src/b.txt": "" });
+  await symlink("src/b.txt", path.join(repo, "mine.txt"));
+  await symlink(`${scratch}/in`, path.join(repo, "mine"));
+  expect(await go(["node", "mine.txt"])).toEqual({ ...nothing, inside: ["mine.txt", "src/b.txt"] });
+  expect(await go(["node", "../mine/b.mp4"], { cwd: "src" })).toEqual({
+    ...{ ...nothing, inside: ["mine"], folders: [`${scratch}/in`] },
+  });
 });
 
 test("a secret keeps the command here, unless git has it anyway", async () => {
@@ -208,6 +227,36 @@ test("ffmpeg: its inputs, its last word, and what its lists, sequences and filte
   expect((await ffmpeg("-i", "out/clip.mp4", "-vf", "subtitles=out/list.txt", "a.mp4")).inside).toContain(
     "out/list.txt",
   );
+});
+
+test("ffmpeg: where it would ask before it replaces a file, it stays here", async () => {
+  const { ffmpeg, repo } = await place();
+  expect((await ffmpeg("-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("out/clip.mp4 is there already");
+  expect((await ffmpeg("-n", "-i", "src/a.test.ts", "out/clip.mp4")).refused).toContain("is there already");
+  for (const flag of ["-y", "-nostdin"]) {
+    const { refused, outs } = await ffmpeg("-i", "src/a.test.ts", flag, "out/clip.mp4");
+    expect([flag, refused === null, outs]).toEqual([
+      flag,
+      flag === "-y",
+      flag === "-y" ? [path.join(repo, "out/clip.mp4")] : [],
+    ]);
+  }
+});
+
+test("ffmpeg: of an output that becomes many files, the folder comes back", async () => {
+  const { ffmpeg, repo, scratch } = await place();
+  const folder = path.join(repo, "out/seq");
+  for (const word of ["out/seq/%04d.png", "out/seq/live.m3u8", "out/seq/live.mpd"])
+    expect([word, await ffmpeg("-i", "src/a.test.ts", word)]).toEqual([
+      word,
+      { ...nothing, inside: ["src/a.test.ts"], outs: [folder] },
+    ]);
+  const parts = await ffmpeg("-i", "src/a.test.ts", "-hls_segment_filename", "out/seq/%d.ts", "out/a.m3u8");
+  expect(parts.outs).toEqual([folder, path.join(repo, "out")]);
+  expect((await ffmpeg("-i", "src/a.test.ts", `${scratch}/in/%d.png`)).folders).toEqual([`${scratch}/in`]);
+  // Everything in these would be taken for one of them.
+  expect((await ffmpeg("-i", "src/a.test.ts", "/tmp/%d.png")).refused).toContain("/tmp/%d.png");
+  expect((await ffmpeg("-i", "src/a.test.ts", "%d.png")).outs).toEqual([]); // (what git doesn't ignore comes back anyway)
 });
 
 test("ignored files that a command could miss there are named, but not packages, caches and what is taken care of", async () => {

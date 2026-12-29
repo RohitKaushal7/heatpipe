@@ -31,7 +31,7 @@ const IDENTITY = {
  * are on the laptop's disk, not what git would store. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "allowFail">) {
+function commandFor(ctx: GitCtx, args: string[]): { cmd: string[]; cwd?: string; env: RunOptions["env"] } {
   const settings = [
     "core.fsmonitor=false",
     "core.untrackedCache=false",
@@ -46,8 +46,8 @@ function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "al
     ...(ctx.machine ? ["core.trustctime=false", "core.checkStat=minimal"] : []),
   ];
   const as = ctx.user ? ["setpriv", "--reuid", ctx.user, "--regid", ctx.user, "--init-groups", "--"] : [];
-  return run([...as, "git", ...settings.flatMap((s) => ["-c", s]), ...args], {
-    ...o,
+  return {
+    cmd: [...as, "git", ...settings.flatMap((s) => ["-c", s]), ...args],
     cwd: ctx.workTree,
     env: {
       ...IDENTITY,
@@ -67,7 +67,11 @@ function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "al
       GIT_TERMINAL_PROMPT: "0",
       LC_ALL: "C",
     },
-  });
+  };
+}
+function spawnGit(ctx: GitCtx, args: string[], o: Pick<RunOptions, "input" | "allowFail">) {
+  const { cmd, ...where } = commandFor(ctx, args);
+  return run(cmd, { ...o, ...where });
 }
 
 export async function gitBytes(ctx: GitCtx, args: string[], input?: Uint8Array | string): Promise<Uint8Array> {
@@ -94,6 +98,53 @@ export async function gitList(ctx: GitCtx, args: string[], input?: Uint8Array | 
     .toString()
     .split("\0")
     .filter(Boolean);
+}
+
+/** Asks one git, which stays, about one path after the other: whether the ignore rules of a work tree are about it. The path may
+ * not be there, but what leads to it can't be a link. Throws once git can't say. */
+export function ignores(ctx: GitCtx): { has(file: string): Promise<boolean>; end(): void } {
+  let asked: { ask(file: string): Promise<boolean>; end(): void } | null = null;
+  const start = () => {
+    const { cmd, cwd, env } = commandFor({ ...ctx, globs: true }, [
+      ...["check-ignore", "--no-index", "--verbose", "--non-matching", "-z", "--stdin"],
+    ]);
+    const proc = Bun.spawn(cmd, {
+      ...{ cwd, env: { ...process.env, ...env } },
+      ...{ stdin: "pipe", stdout: "pipe", stderr: "ignore" },
+    });
+    const reader = proc.stdout.getReader();
+    let held = Buffer.alloc(0);
+    const next = async (): Promise<string> => {
+      for (;;) {
+        const at = held.indexOf(0);
+        if (at >= 0) {
+          const word = held.toString("utf8", 0, at);
+          held = held.subarray(at + 1);
+          return word;
+        }
+        const { done, value } = await reader.read();
+        if (done) throw new Error("git doesn't say what it ignores");
+        held = Buffer.concat([held, value]);
+      }
+    };
+    return {
+      async ask(file: string) {
+        proc.stdin.write(`./${file}\0`);
+        await proc.stdin.flush();
+        // Which file has the rule, its line, the rule itself, and the path. All but the last are empty when there is none.
+        const [, , rule] = [await next(), await next(), await next(), await next()];
+        return rule !== "" && !rule!.startsWith("!");
+      },
+      end: () => proc.kill(),
+    };
+  };
+  return {
+    has(file) {
+      asked ??= start();
+      return asked.ask(file);
+    },
+    end: () => asked?.end(),
+  };
 }
 
 /** Puts what is on disk into the index: tracked files as they are, and of the new files that git doesn't ignore, those that

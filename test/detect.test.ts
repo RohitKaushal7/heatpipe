@@ -211,6 +211,8 @@ test("what is proposed as heavy: tests and type checks, never what watches or bu
     (await heavy({ "package-lock.json": "{}", "package.json": json({ scripts: { test: "node --test" } }) })).commands,
   ).toEqual(["npm test", "node --test"]);
   expect((await heavy({ "bun.lock": "x", "package.json": "{}", "a.test.ts": "" })).commands).toEqual(["bun test"]);
+  const both = { "bun.lock": "x", "package.json": json({ scripts: { test: "bun test --bail" } }), "a.test.ts": "" };
+  expect((await heavy(both)).commands).toEqual(["bun test", "bun run test"]);
   expect((await heavy({ "Cargo.toml": "[package]\n" })).commands).toEqual([
     "cargo test",
     "cargo clippy",

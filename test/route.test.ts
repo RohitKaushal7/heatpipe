@@ -35,6 +35,9 @@ for (const [line, want] of [
   ["ffmpeg -v error -i a.mp4 b.mp4", "ffmpeg"],
   ["hyperframes render --out x", "hyperframes render"],
   ["cargo +nightly test --release", "cargo test"],
+  ["tsc -b", "tsc"],
+  ["tsc -p web", "tsc"],
+  ["vitest run -t w", "vitest"],
 ] as const)
   test(`${line}  is  ${want}`, () => expect(rule(line)).toBe(want));
 
@@ -52,6 +55,15 @@ for (const line of [
   "tsc -w",
   "tsc --version",
   "tsc --watch -p .",
+  "tsc --watch=true",
+  "tsc -bw",
+  "tsc -b -w",
+  "pnpm test -w",
+  "pnpm test --watch=all",
+  "pnpm test -- --watch",
+  "vitest --ui",
+  "vitest --watch=true",
+  "vitest bench -w",
   "vitest --help",
   "vitest watch",
   "vitest dev",
@@ -89,6 +101,32 @@ test("the same command has the same key however it is typed, and another one ano
   for (const other of ["pnpm test b.test.ts", "pnpm test", "pnpm --filter x test a.test.ts"])
     expect(key(other)).not.toBe(one);
   expect(matchRule(["tsc", "a b"], RULES)!.key).not.toBe(matchRule(["tsc", "a", "b"], RULES)!.key);
+});
+
+test("bun's own words are something else than scripts of the same name", () => {
+  const is = (rule: string, line: string) => matchRule(words(line), { commands: [rule], renders: [] }) !== null;
+  expect([is("bun test", "bun test a"), is("bun run test", "bun run test a")]).toEqual([true, true]);
+  expect([is("bun test", "bun run test"), is("bun run test", "bun test")]).toEqual([false, false]);
+  expect([is("bun run test", "bun --silent run test"), is("bun run test", "bun run --silent test")]).toEqual([
+    true,
+    true,
+  ]);
+  expect([is("bun lint", "bun run lint"), is("bun run lint", "bun lint")]).toEqual([true, true]); // (these are the same)
+  expect(wordsOf(["bun run test"])).toEqual(["test"]);
+});
+
+test("a script that goes on for ever, or waits for keys in a terminal, stays here", () => {
+  const go = (line: string, script: string, isTerminal = false) =>
+    matchRule(words(line), RULES, { isTerminal, script: (name) => (name === "test" ? script : null) })?.rule ?? null;
+  expect([go("pnpm test", "vitest"), go("pnpm test", "vitest", true)]).toEqual(["pnpm test", null]);
+  expect([go("pnpm test", "vitest run", true), go("pnpm test run", "vitest", true)]).toEqual([
+    "pnpm test",
+    "pnpm test",
+  ]);
+  for (const forEver of ["jest --watch", "NODE_ENV=test jest --watchAll", "vitest watch", "tsc -w"])
+    expect([forEver, go("pnpm run test", forEver)]).toEqual([forEver, null]);
+  expect(go("pnpm test", "tsc && vitest", true)).toBeNull();
+  expect(go("pnpm typecheck", "vitest watch")).toBe("pnpm typecheck");
 });
 
 test("a rule can be written with spaces in it, and one that is empty matches nothing", () => {

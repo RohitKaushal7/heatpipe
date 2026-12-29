@@ -34,16 +34,19 @@ const folderOf = (p: Places) => path.join(p.share, "stand-ins");
 const inDouble = (text: string) => text.replace(/["$`\\]/g, "\\$&");
 const inSingle = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
-/** The rules in one configuration. A mistake in it is for whoever uses that project to hear of. */
-async function rulesIn(file: string): Promise<string[]> {
+/** The rules in one configuration. Null if there is a mistake in it, which is for whoever uses that project to hear of. */
+async function rulesIn(file: string): Promise<string[] | null> {
+  const text = await readFile(file, "utf8").catch(() => "");
   try {
-    const { route } = Bun.TOML.parse(await readFile(file, "utf8")) as { route?: Record<string, unknown> };
+    const { route } = Bun.TOML.parse(text) as { route?: Record<string, unknown> };
     const lists = [route?.commands, route?.renders].filter(Array.isArray).flat();
     return lists.filter((r): r is string => typeof r === "string");
   } catch {
-    return [];
+    return null;
   }
 }
+/** What was written last: a hash of all it depends on, the repos' own configurations, and each file's rules. */
+type Made = { of: string; carried: string[]; rules?: Record<string, string[]> };
 
 /** Writes the stand-ins and the hook if a configuration has changed since. `carried`: a repo's own configuration, to be looked at
  * from now on as well. Only once somebody has switched routing on: that is what `force` is for. True if anything was written. */
@@ -52,7 +55,7 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
   const mark = path.join(p.share, "made.json");
   const made = (await Bun.file(mark)
     .json()
-    .catch(() => null)) as { of: string; carried: string[] } | null;
+    .catch(() => null)) as Made | null;
   if (!made && !o.force) return false;
   const carried = [...new Set([...(made?.carried ?? []), ...(o.carried ? [o.carried] : [])])];
   const own = path.join(p.configDir, "projects");
@@ -62,7 +65,9 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
   const of = Bun.hash(JSON.stringify([files, times, p.program, hook, standIn])).toString(16);
   if (made?.of === of && !o.force) return false;
 
-  const rules = (await Promise.all(files.map(rulesIn))).flat();
+  // (one that somebody is just editing keeps the rules it had)
+  const each = await Promise.all(files.map(async (f) => [f, (await rulesIn(f)) ?? made?.rules?.[f] ?? []] as const));
+  const rules = each.flatMap(([, own]) => own);
   const words = wordsOf(rules).map((w) => `*${inSingle(w)}*`);
   const folder = folderOf(p);
   await mkdir(folder, { recursive: true });
@@ -71,9 +76,9 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
     .filter((d) => d !== folder)
     .join(":");
   const programs = rules.map((r) => plainForm(r.split(/\s+/).filter(Boolean))[0] ?? "");
-  const wanted = [...new Set([...STARTERS, ...programs])].filter(
-    (n) => /^[\w.+-]+$/.test(n) && Bun.which(n, { PATH: real }),
-  );
+  const wanted = [...STARTERS, ...programs].filter((n) => /^[\w.+-]+$/.test(n) && Bun.which(n, { PATH: real }));
+  // None is ever removed: a shell that is open remembers where a program was, and wouldn't look for it elsewhere.
+  const all = new Set([...wanted, ...(await readdir(folder))]);
   const fill = (text: string, name = "") =>
     text
       .replaceAll("@DIR@", inDouble(folder))
@@ -89,10 +94,9 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
     await chmod(part, mode);
     await rename(part, file);
   };
-  for (const name of wanted) await put(path.join(folder, name), fill(standIn, name), 0o755);
-  for (const old of await readdir(folder)) if (!wanted.includes(old)) await rm(path.join(folder, old), { force: true });
+  for (const name of all) await put(path.join(folder, name), fill(standIn, name), 0o755);
   await put(path.join(p.share, "hook.sh"), fill(hook), 0o644);
-  await put(mark, JSON.stringify({ of, carried }), 0o644);
+  await put(mark, JSON.stringify({ of, carried, rules: Object.fromEntries(each) } satisfies Made), 0o644);
   return true;
 }
 

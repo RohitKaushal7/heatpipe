@@ -1,14 +1,15 @@
-import { readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { run } from "../shared/proc.ts";
-import { looksSecret, NO_GIT_ENV } from "./snapshot.ts";
+import { looksSecret } from "../shared/secrets.ts";
+import { NO_GIT_ENV } from "./snapshot.ts";
 
 export type Named = {
   /** Files and folders in the project, from its root. */
   inside: string[];
   /** Folders outside of it that have to go along. */
   folders: string[];
-  /** Files that aren't there yet. */
+  /** Files that aren't there yet, and folders that get many. */
   outs: string[];
   /** Why the machine can't have all of it. */
   refused: string | null;
@@ -33,6 +34,20 @@ async function placeOf(file: string): Promise<{ at: string; isThere: boolean; is
   return isDir ? { at: path.join(dir, path.basename(file)), isThere: false, isFolder: false } : null;
 }
 
+/** The first link on the way to a file in the project, from its root. */
+async function linkTo(file: string, root: string): Promise<string | null> {
+  if (!isIn(file, root) || file === root) return null;
+  let at = root;
+  for (const name of path.relative(root, file).split("/")) {
+    at = path.join(at, name);
+    if ((await lstat(at).catch(() => null))?.isSymbolicLink()) return path.relative(root, at);
+  }
+  return null;
+}
+/** Names that stand for many files, and files that others are written beside. */
+const MANY = /%\d*d|[*?]/;
+const WITH_OTHERS = /\.(m3u8|mpd)$/i;
+
 /** What a command names of the laptop's files. When in doubt whether a word is a path, it isn't: then it has to be there by
  * itself, as what git knows is. */
 export async function whatItNames(argv: string[], o: Where): Promise<Named> {
@@ -50,6 +65,7 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
   /** `as`: what is known about it from where it stands. */
   async function take(word: string, as: "in" | "out" | null): Promise<void> {
     if (!word || word === "-" || word === "/dev/null" || /^[a-z][a-z0-9+.-]*:\/\//i.test(word)) return;
+    if (as === "out" && (MANY.test(word) || WITH_OTHERS.test(word))) return takeMany(word);
     const file = path.resolve(o.cwd, word);
     const s = await stat(file).catch(() => null);
     if (/^\/(dev|proc)\//.test(file) || (s && !s.isFile() && !s.isDirectory()))
@@ -60,6 +76,8 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
     if (!p.isThere && as !== "out" && (!looksLikeOne || /[*?{[]/.test(word))) return;
     const isOut = as === "out" || !p.isThere;
     if (p.at === o.root) return;
+    const link = p.isThere ? await linkTo(file, o.root) : null;
+    if (link && !isPackage(link)) add(named.inside, link); // (git may ignore it, and the command goes by its name)
     if (isIn(p.at, o.root)) {
       const own = path.relative(o.root, p.at);
       if (isPackage(own)) return;
@@ -82,8 +100,20 @@ export async function whatItNames(argv: string[], o: Where): Promise<Named> {
       );
   }
 
+  /** Of an output that becomes many files, all that is new in its folder comes back. */
+  async function takeMany(word: string): Promise<void> {
+    const folder = path.dirname(path.resolve(o.cwd, word));
+    const p = await placeOf(folder);
+    if (!p?.isFolder || MANY.test(folder)) return refuse(`there is no folder for ${word}`);
+    if (p.at === o.root) return; // (what git doesn't ignore comes back by itself)
+    if (isIn(p.at, o.root)) return add(named.outs, p.at);
+    if (p.at === "/tmp") return refuse(`${word} becomes many files in /tmp, which holds others too`);
+    if (isIn(p.at, "/tmp") && !o.accountFolders.some((f) => isIn(p.at, f))) return add(named.outs, p.at);
+    await take(folder, "in");
+  }
+
   const words = argv.slice(1);
-  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take);
+  if (o.isFfmpeg) await takeFfmpeg(words, o.cwd, take, refuse);
   else
     for (const word of words) {
       const value = word.match(/^-[^=]*=(.*)$/s)?.[1];
@@ -99,7 +129,13 @@ async function takeFfmpeg(
   words: string[],
   cwd: string,
   take: (word: string, as: "in" | "out" | null) => Promise<void>,
+  refuse: (why: string) => void,
 ): Promise<void> {
+  /** One that is there and that git ignores isn't on the machine: there it would be written without a word. */
+  const isKept = async (word: string) => {
+    const s = MANY.test(word) || words.includes("-y") ? null : await stat(path.resolve(cwd, word)).catch(() => null);
+    return s?.isFile() ?? false;
+  };
   const last = words.length - 1;
   for (const [i, word] of words.entries()) {
     const before = words[i - 1];
@@ -115,14 +151,16 @@ async function takeFfmpeg(
         for (const [, quoted, bare] of text.matchAll(/^\s*file\s+(?:'([^']*)'|(\S+))/gm))
           await take(path.resolve(cwd, path.dirname(word), quoted ?? bare ?? ""), "in");
       }
-    } else if (i === last) await take(word, "out");
-    else if (word.startsWith("-")) continue;
+    } else if (i === last) {
+      if (await isKept(word)) refuse(`${word} is there already, and ffmpeg asks before it replaces that`);
+      else await take(word, "out");
+    } else if (word.startsWith("-")) continue;
     else {
       for (const [, file] of word.matchAll(
         /\b(?:subtitles|ass|movie|amovie|fontfile|textfile|filename|file)=([^:,;'\]\s]+)/g,
       ))
         await take(file!, "in");
-      if (!word.includes("=")) await take(word, null);
+      if (!word.includes("=")) await take(word, /%\d*d/.test(word) || WITH_OTHERS.test(word) ? "out" : null);
     }
   }
 }

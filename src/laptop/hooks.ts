@@ -18,18 +18,20 @@ export type HookPlace = {
 
 /** The shells' start-up files that this laptop has, and Claude Code's settings: that takes a shell's functions from its start-up
  * file, but not its PATH. Codex takes both. None for a heatpipe that keeps its things elsewhere, as in tests, unless told. */
-export async function places(o?: { home: string; share: string }): Promise<HookPlace[]> {
+export async function places(o?: { home: string; share: string; has?(shell: string): boolean }): Promise<HookPlace[]> {
   const { home, share } = o ?? {
     home: process.env.HEATPIPE_HOME || (isElsewhere() ? "" : homedir()),
     share: shareDir(),
   };
   if (!home) return [];
   const hook = path.join(share, "hook.sh").replace(new RegExp(`^${RegExp.escape(home)}/`), "~/");
-  const line = `[ -f ${hook} ] && . ${hook}`;
+  const line = `if [ -f ${hook} ]; then . ${hook}; fi`;
   const reads = (all: string) => all.includes("heatpipe/hook.sh") || all.includes(hook); // (however it was written)
   const text = (file: string) => readFile(file, "utf8").catch(() => null);
   const found: HookPlace[] = [];
+  const has = o?.has ?? ((shell: string) => Bun.which(shell) !== null);
   for (const name of [".bashrc", ".zshrc"]) {
+    if (!has(name.slice(1, -2))) continue;
     const file = path.join(home, name);
     const now = await text(file);
     if (now === null) continue;

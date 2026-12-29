@@ -32,7 +32,7 @@ export type BaseRequest = {
 
 /** What a command, the daemon and a machine's runner say to each other, as one number. Versions of heatpipe with the same one work
  * together, so an update doesn't have to wait for what runs. Raised when that changes; a test says when it did. */
-export const SPEAKS = 2;
+export const SPEAKS = 3;
 
 /** What a machine or an image has ready. `bases`: each project's, by the project's key and the base's id. `setup`: heatpipe's own
  * part by its version, the day of Ubuntu's last updates, and each project's system packages and script, by its key. */
@@ -61,6 +61,8 @@ export type RunRequest = {
   cpus?: number;
   /** Laptop paths to bring back afterwards, under any of the folders or /tmp. */
   out: string[];
+  /** Folders that the laptop has where the command works or writes, though git may not know of them. */
+  known: string[];
   /** Bring back what the command made or changed as well, though nobody named it. */
   changes?: {
     /** Files that git ignores and are wanted all the same. */
@@ -86,7 +88,7 @@ export type RunRequest = {
 export type Changes = {
   deleted: string[];
   /** `bytes`: of all that would have come, and the path is the largest of it. */
-  left: { path: string; why: "ignored" | "starts something" | "too large"; bytes?: number }[];
+  left: { path: string; why: "ignored" | "starts something" | "secret" | "too large"; bytes?: number }[];
 };
 
 /** How busy a machine is. Cores are counted in cores: 2.5 is two and a half of them. */

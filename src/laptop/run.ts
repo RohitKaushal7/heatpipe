@@ -22,6 +22,8 @@ export type RunOn = {
   cpus?: number;
   /** Absolute laptop paths. */
   out: string[];
+  /** Folders that are here, whether git knows of them or not. */
+  folders?: string[];
   spec: BaseSpec | null;
   depsKey: string | null;
   tools?: ToolVersions;
@@ -97,12 +99,13 @@ export async function packRun(r: RunOn, have: Have): Promise<{ req: RunRequest; 
       ...{ laptopPath: root, shallow, whole, packBytes },
     };
   });
-  const { argv, env, cpus, out, spec, depsKey, tools = {}, setup = null, maxMs, tty = null, keep = false, changes } = r;
+  const { argv, env, cpus, out, folders: known = [], spec, depsKey, tools = {}, setup = null, maxMs } = r;
+  const { tty = null, keep = false, changes } = r;
   const req = {
     folder: folders[0]!,
     withs: folders.slice(1),
     cwd: r.snapshot.cwd,
-    ...{ argv, env, cpus, out, spec, depsKey, tools, setup, maxMs, tty, keep, changes },
+    ...{ argv, env, cpus, out, known, spec, depsKey, tools, setup, maxMs, tty, keep, changes },
   };
   return { req, body: Buffer.concat(packs.map((p) => p.bytes)) };
 }

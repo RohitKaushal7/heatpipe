@@ -36,8 +36,9 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   const { route } = p.project;
   if (!route) return `${p.project.name} has no [route] in its configuration`;
   const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const match = matchRule(argv, route, { cwd: path.relative(p.root, cwd), isTerminal });
-  if (!match) return `none of ${p.project.name}'s rules is about it`;
+  const script = await scriptsAt(cwd, p.root);
+  const match = matchRule(argv, route, { cwd: path.relative(p.root, cwd), isTerminal, script });
+  if (!match) return `none of ${p.project.name}'s rules is about it, or it would go on for ever`;
   const db = openDb(stateRoot());
   const plain = plainForm(argv);
   const isFfmpeg = plain[0] === "ffmpeg";
@@ -73,6 +74,26 @@ async function planFor(argv: string[], cwd = process.cwd()): Promise<Plan | stri
   return { p, route, match, named, files, verdict, db };
 }
 
+/** For heatpipe's own notes, which are none of the command's concern: the disk may be full. */
+function quietly<T>(work: () => T): T | null {
+  try {
+    return work();
+  } catch {
+    return null;
+  }
+}
+/** What the nearest package calls a script. */
+async function scriptsAt(cwd: string, root: string): Promise<(name: string) => string | null> {
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    const file = Bun.file(path.join(dir, "package.json"));
+    if (await file.exists()) {
+      const { scripts = {} } = await file.json().catch(() => ({}));
+      return (name) => (typeof scripts[name] === "string" ? scripts[name] : null);
+    }
+    if (dir === root || dir === path.dirname(dir)) return () => null;
+  }
+}
+
 /** The command goes on the laptop now, whatever the machine does. */
 class GivenUpError extends Error {}
 /** Beyond its patience, for everything else that has to happen before a run is sent. */
@@ -85,35 +106,28 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     if (!(e instanceof NoAccountError)) say(`heatpipe: ${e.message}\nheatpipe: so this runs here`);
     return null;
   });
-  void refresh().catch(() => {});
   if (!plan || typeof plan === "string") return runHere(argv);
   const { p, route, match, named, files, verdict, db } = plan;
 
   const here = async (because: Because, reason: string): Promise<number> => {
     const isLate = because === "late" || because === "no-machine";
     const day = new Date().toDateString();
+    const isNew = () => quietly(() => db.sayOnce(`here ${p.key} ${because} ${reason} ${day}`)) ?? true;
     if (isLate) say(`heatpipe: ${reason}, so this runs here`);
-    else if (because !== "short" && because !== "input" && db.sayOnce(`here ${p.key} ${because} ${reason} ${day}`))
+    else if (because !== "short" && because !== "input" && isNew())
       say(`heatpipe: ${reason}, so this runs here (said once a day)`);
     const at = Date.now();
     const code = await runHere(argv, { low: isLate });
     const command = argv.join(" ").slice(0, 200);
-    db.ranHere({
-      project: p.key,
-      command,
-      ...{ rule: match.rule, key: match.key },
-      because,
-      reason,
-      at,
-      endedAt: Date.now(),
-      code,
-    });
+    const what = { project: p.key, command, rule: match.rule, key: match.key, because, reason };
+    quietly(() => db.ranHere({ ...what, at, endedAt: Date.now(), code }));
     return code;
   };
   if (verdict.where === "here") return here(verdict.because, verdict.why);
 
   const { patience, why } = verdict;
   let isSent = false;
+  let isGiven = false;
   let isGivenUp = false;
   const job = inFolder(
     {
@@ -127,6 +141,9 @@ export async function caughtCommand(argv: string[]): Promise<number> {
         check() {
           if (isGivenUp) throw new GivenUpError();
         },
+        given() {
+          isGiven = true;
+        },
         sent(is) {
           isSent = is;
         },
@@ -138,7 +155,8 @@ export async function caughtCommand(argv: string[]): Promise<number> {
   const ignored = ignoredBut(p.root, { packages, kept, needs: route.needs, brings: route.brings }).catch(() => []);
   const tooLong = async () => {
     await Bun.sleep(patience + SLACK);
-    while (isSent) await Bun.sleep(1000); // (then it is there, for as long as it takes)
+    // Once there is a machine, it takes what it takes: the first look at a large repo is a slow one.
+    while (isGiven || isSent) await Bun.sleep(1000);
     isGivenUp = true;
     throw new LaterError("no machine was ready in time");
   };

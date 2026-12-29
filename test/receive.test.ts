@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstat, readdir, readlink, symlink } from "node:fs/promises";
+import { chmod, lstat, readdir, readlink, symlink } from "node:fs/promises";
 import path from "node:path";
 import { receiver } from "../src/laptop/receive.ts";
 import { type Snapshot, takeSnapshot } from "../src/laptop/snapshot.ts";
@@ -112,21 +112,87 @@ function memory() {
 
 test("changes are taken anywhere in the folders that went along, but for what starts something by itself", async () => {
   const [dir, other] = [await tempDir({ "a.txt": "a\n" }), await tempDir()];
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
   await later();
-  const { put } = receiver([`${dir}/docs/package.json`], [], Date.now(), { within: [dir], packages: ["**/vendor"] });
+  const within = { within: [dir], packages: ["**/vendor"], starts: ["scripts/hooks"] };
+  const { put, notes } = receiver([`${dir}/docs/package.json`], [sent], Date.now(), within);
   await put(file(`${dir}/a.txt`, "changed"));
   await put(file(`${dir}/new/b.snap`, "new"));
   await put(file(`${dir}/docs/package.json`, "asked for by name"));
   expect(await Bun.file(`${dir}/a.txt`).text()).toBe("changed");
   expect(await Bun.file(`${dir}/docs/package.json`).text()).toBe("asked for by name");
-  for (const f of [
+  const never = [
     ...["package.json", "sub/package.json", ".envrc", "mise.toml", ".mise.toml", ".npmrc", ".husky/pre-push"],
     ...[".vscode/tasks.json", "sub/.claude/settings.json", ".cursor/x", ".gitattributes", ".github/workflows/x.yml"],
     ...["node_modules/x/index.js", "p/node_modules/.bin/tsc", "vendor/x.js", ".Husky/x", "PACKAGE.JSON"],
-  ])
-    await expect(put(file(`${dir}/${f}`))).rejects.toThrow("didn't ask for");
-  await expect(put(file(`${other}/x`))).rejects.toThrow("didn't ask for");
-  await expect(put(file(`${dir}/.git/config`))).rejects.toThrow();
+    ...[".mcp.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "uv.lock"],
+    ...[".mise/config.toml", ".config/mise/config.toml", ".cargo/config.toml", ".lefthook.yml", "lefthook-local.yml"],
+    ...[
+      "flake.nix",
+      "CLAUDE.md",
+      "sub/AGENTS.md",
+      ".pnp.cjs",
+      ".yarn/releases/yarn.cjs",
+      ".exrc",
+      "scripts/hooks/pre-push",
+    ],
+    ...[".env", "sub/.env.local", "dev.key", "id_rsa"],
+  ];
+  // Each is refused and named, and doesn't stop what comes after it.
+  for (const f of never) await put(file(`${dir}/${f}`));
+  expect(notes.length).toBe(never.length);
+  for (const [i, f] of never.entries()) expect(notes[i]).toContain(`${dir}/${f}`);
+  for (const f of [`${other}/x`, `${dir}/.git/config`, `${dir}/../up.txt`]) await put(file(f));
+  expect(notes.length).toBe(never.length + 3);
+  await put(file(`${dir}/last.txt`, "last"));
+  expect((await readdir(dir)).sort()).toEqual(["a.txt", "docs", "last.txt", "new"]);
+  expect(await readdir(other)).toEqual([]);
+});
+
+test("a file that was never sent isn't replaced by a change, and it says so", async () => {
+  const dir = await tempRepo({ ".gitignore": "*.db\ncoverage/\n", "a.txt": "a\n" });
+  await write(dir, { "notes.md": "mine\n", "local.db": "mine\n", "coverage/x.json": "old\n", "dump.json": "mine\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir(), exclude: ["/notes.md", "/dump.json"] });
+  await later();
+  const o = { within: [dir], brings: ["coverage/"] };
+  const { put, notes } = receiver([`${dir}/dump.json`], [sent], Date.now(), o);
+  for (const f of ["notes.md", "local.db", "new.db", "coverage/x.json", "dump.json"])
+    await put(file(`${dir}/${f}`, "theirs"));
+  const text = (f: string) => Bun.file(`${dir}/${f}`).text();
+  expect([await text("notes.md"), await text("local.db")]).toEqual(["mine\n", "mine\n"]);
+  expect(await text("notes.md.from-heatpipe")).toBe("theirs");
+  // Wanted back by the project, or named for the command: these are to be replaced.
+  expect([await text("coverage/x.json"), await text("dump.json")]).toEqual(["theirs", "theirs"]);
+  // What git ignores here is refused, whether it is there or not: the machine should have left it out.
+  expect([await Bun.file(`${dir}/new.db`).exists(), await Bun.file(`${dir}/local.db.from-heatpipe`).exists()]).toEqual([
+    false,
+    false,
+  ]);
+  expect(notes.length).toBe(3);
+});
+
+test("a link among the changes can't lead out of what was sent", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "sub/b.txt": "b\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  const { put, notes } = receiver([], [sent], Date.now(), { within: [dir] });
+  await put(link(`${dir}/sub/ok`, "../a.txt"));
+  await put(link(`${dir}/abs-ok`, `${dir}/sub`));
+  for (const [i, to] of ["/etc/passwd", "../../x", "../.git/config", `${dir}/.git`].entries())
+    await put(link(`${dir}/sub/bad${i}`, to));
+  expect((await readdir(`${dir}/sub`)).sort()).toEqual(["b.txt", "ok"]);
+  expect(notes.length).toBe(4);
+});
+
+test("a file that can't be written here is named, and those after it come", async () => {
+  const dir = await tempRepo({ "a.txt": "a\n", "shut/b.txt": "b\n" });
+  const sent = await takeSnapshot(dir, { stateRoot: await tempDir() });
+  await chmod(`${dir}/shut`, 0o555);
+  const { put, notes, failed } = receiver([], [sent], Date.now(), { within: [dir] });
+  await put(file(`${dir}/shut/new.txt`));
+  await put(file(`${dir}/after.txt`, "after"));
+  await chmod(`${dir}/shut`, 0o755);
+  expect([failed.length, notes.length, await Bun.file(`${dir}/after.txt`).text()]).toEqual([1, 0, "after"]);
+  expect(failed[0]).toContain("shut/new.txt");
 });
 
 test("a file that heatpipe wrote for another command meanwhile is replaced, and one that a person edited isn't", async () => {

@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { openDb } from "../src/laptop/db.ts";
 import { isOff, refresh, turn } from "../src/laptop/stand-ins.ts";
@@ -127,29 +127,77 @@ test("the hook notes the variables there are, never a long value, and is the sam
     expect(known).toContain(word);
   expect(known).not.toContain(secret);
   expect(PATH!.split(":").filter((d) => d.endsWith("stand-ins")).length).toBe(1);
-  expect(p.run("compgen -v | grep -i heatpipe_").out.split("\n")).not.toContain("heatpipe_name");
+  expect(p.run("compgen -v; compgen -A function").out).not.toMatch(/^(name|value|heatpipe_note)$/m);
 });
 
+/** Says which variables count as set for a command. */
+const ASK = `'${process.execPath}' '${path.resolve(import.meta.dir, "ask-variables.ts")}'`;
+
 test("which variables were set for a command, as real shells hand them on", async () => {
-  const file = path.resolve(import.meta.dir, "../src/laptop/variables.ts");
-  await write(p.dir, {
-    "ask.ts": `import { setForIt } from ${JSON.stringify(file)}; console.log(setForIt(process.env, process.env.HEATPIPE_KNOWN).join(" "));`,
-  });
-  const ask = `'${process.execPath}' ask.ts`;
-  const env = { CI: "1", LONG: "something longer", UE: "ü" };
+  const env = { CI: "1", LONG: "something longer", UE: "ü", WORD: "übe" };
   for (const [script, want] of [
-    [ask, ""],
-    [`FOO=1 ${ask}`, "FOO"],
-    [`export FOO=1; ${ask}`, "FOO"],
-    [`FOO=1 timeout 5 ${ask}`, "FOO"],
-    [`FOO=1 bash -c "${ask}"`, "FOO"],
-    [`S=1; ${ask}`, ""],
-    [`CI=0 ${ask}`, "CI"],
-    [`LONG=else ${ask}`, "LONG"],
-    [`env -u CI ${ask}`, "CI"],
-    [`f() { :; }; export -f f; ${ask}`, ""],
-  ] as const)
+    [ASK, ""],
+    [`FOO=1 ${ASK}`, "FOO"],
+    [`export FOO=1; ${ASK}`, "FOO"],
+    [`FOO=1 timeout 5 ${ASK}`, "FOO"],
+    [`FOO=1 bash -c "${ASK}"`, "FOO"],
+    [`S=1; ${ASK}`, ""],
+    [`LONG=else ${ASK}`, "LONG"],
+    [`env -u LONG ${ASK}`, "LONG"],
+    [`f() { :; }; export -f f; ${ASK}`, ""],
+  ] as const) {
     expect([script, p.run(script, { env }).out]).toEqual([script, want]);
+    // Lengths are counted in other ways where no language is set.
+    expect([script, p.run(script, { env: { ...env, LANG: "C", LC_ALL: "C" } }).out]).toEqual([script, want]);
+  }
+});
+
+test("lists, names without a value and odd settings in a shell's start-up file don't count", async () => {
+  // mise does the first by itself, in every shell where it is active.
+  for (const before of [
+    "export -a list=(a b)",
+    "export NOTHING",
+    "declare -Ax map=([a]=b)",
+    "IFS=:",
+    "set -u",
+    "set -e",
+  ]) {
+    const r = p.run(`${before}; unset heatpipe_read HEATPIPE_KNOWN; . '${p.share}/hook.sh'; ${ASK}`);
+    expect([before, r.out, r.err]).toEqual([before, "", ""]);
+  }
+});
+
+test("a variable stays one that was set, also when the hook is read again further in", async () => {
+  const hook = `. '${p.share}/hook.sh'`;
+  const inner = `${hook}; ${ASK}`;
+  for (const [script, want] of [
+    [`export FOO=1; ${inner}`, "FOO"], // (as with `source ~/.bashrc`)
+    [`FOO=1 bash -c "${inner}"; :`, "FOO"], // (as an agent does that was started like this)
+    [`FOO=1 timeout 9 setsid -w bash -c "${inner}"; :`, "FOO"],
+    [`FOO=1 bash --norc -ic "${inner}" 2>/dev/null; :`, "FOO"],
+  ] as const)
+    expect([script, p.run(script).out]).toEqual([script, want]);
+  // The shell that noted them is no more: all of these came from somewhere else, as in a desktop that a login shell started.
+  expect(p.run(`FOO=1 exec timeout 9 bash -c "${inner}"`).out).toBe("");
+});
+
+test("a new terminal begins anew, whatever it was started from", async () => {
+  await write(p.dir, { rc: `. '${p.share}/hook.sh'\n` });
+  let seen = "";
+  const known = p.run('echo "$HEATPIPE_KNOWN|$HEATPIPE_KNOWN_BY"').out.split("|") as [string, string];
+  const mine = (await Bun.file("/proc/self/stat").text()).replace(/\) .*/s, ")");
+  const t = Bun.spawn(["bash", "--rcfile", "rc", "-i"], {
+    ...{ cwd: p.dir, env: { ...p.env, FOO: "1", HEATPIPE_KNOWN: known[0], HEATPIPE_KNOWN_BY: mine, TERM: "dumb" } },
+    terminal: {
+      ...{ cols: 200, rows: 50 },
+      data(_, b) {
+        seen += Buffer.from(b).toString();
+      },
+    },
+  });
+  t.terminal!.write(`echo "A:$(${ASK}):"; BAR=1 bash -c "echo \\"B:\\$(${ASK}):\\""; exit\r`);
+  await t.exited;
+  expect([seen.match(/^A:.*:\r?$/m)?.[0].trim(), seen.match(/^B:.*:\r?$/m)?.[0].trim()]).toEqual(["A::", "B:BAR:"]);
 });
 
 test("new rules reach the stand-ins when the configuration changes, and only then is anything written", async () => {
@@ -168,8 +216,34 @@ test("new rules reach the stand-ins when the configuration changes, and only the
   expect(q.run("pnpm test").out).toBe("CAUGHT [pnpm] [test]");
   expect(await names()).toContain("ffmpeg");
   await write(q.config, { "projects/two.toml": "this is [no toml\n" });
-  await refresh(q.as); // (a mistake in one doesn't take the others with it)
-  expect(q.run("npx tsc").out).toBe("CAUGHT [npx] [tsc]");
+  await refresh(q.as); // (a mistake in one takes nothing away, not even its own)
+  expect(q.run("npx tsc; pnpm test").out).toBe("CAUGHT [npx] [tsc]\nCAUGHT [pnpm] [test]");
+  await rm(path.join(q.config, "projects/two.toml"));
+  await refresh(q.as);
+  expect(q.run("pnpm test").out).toBe("pnpm [test]");
+  // A shell that is open may know where it was, and wouldn't look for the program elsewhere.
+  expect(await names()).toContain("ffmpeg");
+  expect(q.run("ffmpeg -i a b").out).toBe("ffmpeg [-i] [a] [b]");
+});
+
+test("however its folder is written in PATH, a stand-in starts the real program and not itself", async () => {
+  const [odd, link] = [`${p.share}/stand-ins/`, path.join(await tempDir(), "link")];
+  await symlink(`${p.share}/stand-ins`, link);
+  for (const first of [odd, `${odd}/`, `${p.share}/./stand-ins`, link, `${link}:${odd}:${p.share}/stand-ins`]) {
+    const r = Bun.spawnSync(
+      ["timeout", "5", "sh", "-c", 'PATH=$FIRST:$PATH; export PATH; pnpm add "a  b"; pnpm test'],
+      {
+        env: { ...p.env, FIRST: first },
+        stdin: "ignore",
+      },
+    );
+    expect([first, r.stdout.toString()]).toEqual([first, "pnpm [add] [a  b]\nCAUGHT [pnpm] [test]\n"]);
+  }
+  // Empty ones stand for the folder one is in, and stay.
+  await writeFile(path.join(p.dir, "npx"), "#!/bin/sh\necho from the folder\n", { mode: 0o755 });
+  const r = Bun.spawnSync([`${p.share}/stand-ins/npx`, "x"], { cwd: p.dir, env: { ...p.env, PATH: `:${p.env.PATH}` } });
+  expect(r.stdout.toString()).toBe("from the folder\n");
+  await rm(path.join(p.dir, "npx"));
 });
 
 test("where nobody has switched it on, nothing is written", async () => {
@@ -199,7 +273,7 @@ test("a command that isn't caught loses at most 5 ms", async () => {
 
 test("with mise active in an interactive shell, also after it changed PATH", async () => {
   if (!Bun.which("mise")) return;
-  await write(p.dir, { "mise.toml": "[env]\nX = '1'\n" });
+  await write(p.dir, { "mise.toml": "[tools]\n" });
   const rc = path.join(p.dir, "rc");
   await writeFile(rc, `eval "$('${Bun.which("mise")}' activate bash)"\n. '${p.share}/hook.sh'\nPS1='$ '\n`);
   let seen = "";
@@ -218,12 +292,16 @@ test("with mise active in an interactive shell, also after it changed PATH", asy
     "cd /; cd -",
     'echo "B:$(mise exec -- pnpm test)"',
     "mise --version >/dev/null; echo C:$?",
+    `echo "D:$(${ASK}):"; echo "E:$(FOO=1 ${ASK}):"`,
     "exit",
   ]) {
     await Bun.sleep(250);
     t.terminal!.write(`${line}\r`);
   }
   await t.exited;
-  const said = Object.fromEntries([...seen.matchAll(/^([ABC]):(.*?)\r?$/gm)].map((m) => [m[1], m[2]]));
-  expect(said).toEqual({ A: "CAUGHT [pnpm] [test]", B: "CAUGHT [mise] [exec] [--] [pnpm] [test]", C: "0" });
+  const said = Object.fromEntries([...seen.matchAll(/^([A-E]):(.*?)\r?$/gm)].map((m) => [m[1], m[2]]));
+  expect(said).toEqual({
+    ...{ A: "CAUGHT [pnpm] [test]", B: "CAUGHT [mise] [exec] [--] [pnpm] [test]", C: "0" },
+    ...{ D: ":", E: "FOO:" }, // (what mise itself sets isn't set for a command)
+  });
 });

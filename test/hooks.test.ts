@@ -10,18 +10,19 @@ const SHARE = "/home/x/.local/share/heatpipe";
 test("the line is added at the end of each shell's start-up file there is, once, also through a link", async () => {
   const [home, dotfiles] = [await tempDir({ ".zshrc": "echo z\n" }), await tempDir({ bashrc: "echo b" })];
   await symlink(path.join(dotfiles, "bashrc"), path.join(home, ".bashrc"));
-  const all = await places({ home, share: SHARE });
+  expect((await places({ home, share: SHARE, has: (shell) => shell !== "zsh" })).length).toBe(1); // (a file that nothing reads)
+  const all = await places({ home, share: SHARE, has: () => true });
   expect(all.map((p) => [path.basename(p.file), p.isThere])).toEqual([
     [".bashrc", false],
     [".zshrc", false],
   ]);
   for (const p of all) await p.add();
-  const line = `[ -f ${SHARE}/hook.sh ] && . ${SHARE}/hook.sh`;
+  const line = `if [ -f ${SHARE}/hook.sh ]; then . ${SHARE}/hook.sh; fi`;
   expect(await read(dotfiles, "bashrc")).toBe(
     `echo b\n\n# heatpipe: heavy commands go to a cloud machine by themselves\n${line}\n`,
   );
   expect(await read(home, ".zshrc")).toStartWith("echo z\n\n# heatpipe");
-  const again = await places({ home, share: SHARE });
+  const again = await places({ home, share: SHARE, has: () => true });
   expect(again.map((p) => p.isThere)).toEqual([true, true]);
   for (const p of again) await p.add();
   expect((await read(dotfiles, "bashrc")).split(line).length).toBe(2);
@@ -30,7 +31,9 @@ test("the line is added at the end of each shell's start-up file there is, once,
 test("under the home folder it is written with ~, as a person would", async () => {
   const home = await tempDir({ ".bashrc": "" });
   const [p] = await places({ home, share: path.join(home, ".local/share/heatpipe") });
-  expect(p!.shown).toBe("[ -f ~/.local/share/heatpipe/hook.sh ] && . ~/.local/share/heatpipe/hook.sh");
+  expect(p!.shown).toBe("if [ -f ~/.local/share/heatpipe/hook.sh ]; then . ~/.local/share/heatpipe/hook.sh; fi");
+  // Without heatpipe it does nothing, and isn't a mistake either, as the last line of a file is read for one.
+  expect(sh(home, "bash", "-c", `export HOME='${home}'; set -e; ${p!.shown}; echo $?`)).toBe("0");
 });
 
 test("Claude Code gets a hook of its own, beside the ones there are, in the file's own style", async () => {

@@ -1,10 +1,11 @@
-import { mkdir, realpath } from "node:fs/promises";
+import { mkdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
 import { allowedOn, isCloud, type Resolved, readSettings, resolveProject } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
 import { matchRule } from "../laptop/heavy.ts";
+import { endBy, leave } from "../laptop/here.ts";
 import { RunnerError } from "../laptop/link.ts";
 import type { Route } from "../laptop/messages.ts";
 import { keepOutput, sweepOutput } from "../laptop/output.ts";
@@ -12,10 +13,11 @@ import { pathRewriter } from "../laptop/paths.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { receiver } from "../laptop/receive.ts";
 import { runOn } from "../laptop/run.ts";
-import { takeSnapshot } from "../laptop/snapshot.ts";
+import { NO_GIT_ENV, takeSnapshot } from "../laptop/snapshot.ts";
 import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
 import { placeAndLanguage } from "../laptop/variables.ts";
 import { depsKey } from "../shared/deps.ts";
+import { run } from "../shared/proc.ts";
 import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { FAILED, raise, say, write } from "./common.ts";
@@ -50,6 +52,8 @@ export type Routed = {
   brings: string[];
   /** Throws if it runs on the laptop by now. */
   check(): void;
+  /** There is a machine for it. */
+  given(): void;
   /** From here on it is there, and nowhere else. False: the machine took nothing after all. */
   sent(is: boolean): void;
 };
@@ -129,8 +133,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
   const start = performance.now();
   const began = Date.now();
   const cwd = process.cwd();
-  const leave = () => process.exit(130); // (until there is a run that a Ctrl-C could be for)
-  process.on("SIGINT", leave);
+  const quit = () => {
+    if (!asShell) endBy("SIGINT");
+    leave(130);
+  };
+  process.on("SIGINT", quit); // (until there is a run that a Ctrl-C could be for)
   const [p, settings] = await Promise.all([resolveProject(cwd, configDir()), readSettings(configDir())]);
   if (!settings.keepOutput) await sweepOutput({ stateRoot: stateRoot(), now: began, keep: false });
   const withs = await Promise.all(
@@ -180,7 +187,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     return m ? { rule: m.rule, key: m.key, because: null, reason: null } : undefined;
   };
   const opening = timed("connect", machine.first());
-  opening.catch(() => {}); // (the snapshot's complaint comes first when both have one)
+  opening.then(routed?.given, () => {}); // (the snapshot's complaint comes first when both have one)
   const snapshots = await timed(
     "snapshot",
     Promise.all([
@@ -225,13 +232,19 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
       out,
       snapshots,
       began,
-      routed ? { wrote, within, packages: spec?.packages, brings: routed.brings } : { wrote },
+      routed
+        ? { wrote, within, packages: spec?.packages, brings: routed.brings, starts: await hooksIn(p.root) }
+        : { wrote },
     );
     const env = {
       ...placeAndLanguage(process.env),
       ...Object.fromEntries(p.project.env.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]]))),
     };
-    if (process.stdout.isTTY) Object.assign(env, { TERM: process.env.TERM ?? "xterm-256color", FORCE_COLOR: "1" });
+    if (process.stdout.isTTY)
+      Object.assign(env, {
+        TERM: process.env.TERM ?? "xterm-256color",
+        ...(env.NO_COLOR || env.FORCE_COLOR ? {} : { FORCE_COLOR: "1" }),
+      });
     let returning = false;
     let first = 0;
     const link = losses(
@@ -239,7 +252,8 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     );
     const stop = async (code: number) => {
       await Promise.all([back.drop(), kept?.end()]);
-      process.exit(code);
+      if (!asShell) endBy(code === 130 ? "SIGINT" : "SIGTERM");
+      leave(code);
     };
     // Not before the machine is there: until then Ctrl-C is to end this in the usual way.
     const terminal = asShell ? takeTerminal() : null;
@@ -265,6 +279,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         env,
         cpus: o.cpus,
         out,
+        folders: await foldersOf([cwd, ...out.map((f) => path.dirname(f))]),
         spec,
         depsKey: spec && (await depsKey(snapshot!.ctx, snapshot!.tree, spec.deps, needs.tools)),
         ...needs,
@@ -307,7 +322,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     // The first Ctrl-C is the command's, to end in its own way. When it has ended and only results are on their way, or when it
     // is asked again and again, heatpipe stops itself, which takes whatever still runs with it.
     let presses = 0;
-    process.off("SIGINT", leave);
+    process.off("SIGINT", quit);
     process.on("SIGINT", () => {
       if (returning || link.away || ++presses > 2) void stop(130);
       else job.signal(presses === 1 ? "SIGINT" : "SIGTERM");
@@ -333,9 +348,15 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     const code = end?.code ?? FAILED;
     const rest = rewrite.map((r) => r?.end() ?? new Uint8Array());
     for (const text of rest) kept?.push(text);
-    await machine.ended(job.id, code, end ?? undefined);
+    await machine.ended(job.id, code, end ?? undefined).catch(() => {}); // (a note, and the command has ended)
+    // (all that comes from there is an exit code, also for a command that ended by the signal it was sent)
+    if (code === 130 && presses > 0) endBy("SIGINT");
+    if (code === 143 && asked) endBy("SIGTERM");
     for (const [i, text] of rest.entries()) await write(streams[i]!, text);
-    for (const n of back.notes) say(`heatpipe: ${n}`);
+    for (const n of back.notes.slice(0, 10)) say(`heatpipe: ${n}`);
+    if (back.notes.length > 10) say(`heatpipe: and ${back.notes.length - 10} more files like these`);
+    if (back.failed.length > 0)
+      say(`heatpipe: these came back from the machine, but can't be written here: ${listed(back.failed)}`);
     if (o.timing && end) {
       const { pack, wait, apply, verify, command } = end.ms;
       const parts = {
@@ -350,13 +371,13 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     }
     if (o.keep && code !== 0) say(`heatpipe: its folder is held for an hour. To look: heatpipe shell --run ${job.id}`);
     if (timeUp) throw timeUp;
-    return code;
+    return code === 0 && back.failed.length > 0 ? FAILED : code;
   } catch (e) {
     if (e instanceof RunnerError && e.code === "tools" && p.project.file && !routed)
       throw new Error(`${e.message}\nWhat this project needs is set in ${p.project.file}.`);
     throw e;
   } finally {
-    process.off("SIGINT", leave);
+    process.off("SIGINT", quit);
     if (started) await kept?.end();
     machine.close();
   }
@@ -366,6 +387,26 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
 const MAX_BACK = 50_000_000;
 const listed = (files: string[]) =>
   files.length > 10 ? `${files.slice(0, 10).join(", ")} and ${files.length - 10} more` : files.join(", ");
+
+/** Those of them that are here, though git may not know of them: they are ignored, or empty. */
+async function foldersOf(all: string[]): Promise<string[]> {
+  const is = (dir: string) =>
+    stat(dir).then(
+      (s) => s.isDirectory(),
+      () => false,
+    );
+  const found = await Promise.all([...new Set(all)].map(async (dir) => ((await is(dir)) ? [dir] : [])));
+  return found.flat();
+}
+
+/** Where git finds the hooks that it starts, if the repo says so and it is in the repo. */
+async function hooksIn(root: string): Promise<string[]> {
+  const ask = ["git", "config", "--type=path", "core.hooksPath"];
+  const r = await run(ask, { cwd: root, allowFail: true, env: NO_GIT_ENV });
+  const said = Buffer.from(r.stdout).toString().trim();
+  const own = said && path.relative(root, path.resolve(root, said));
+  return own && !own.startsWith("..") ? [own] : [];
+}
 
 /** What a routed command wrote or deleted there and isn't so here. */
 async function tellChanges(c: Changes, p: Resolved): Promise<void> {
@@ -379,16 +420,21 @@ async function tellChanges(c: Changes, p: Resolved): Promise<void> {
     say(
       `heatpipe: it changed ${listed(starters)} on the machine, but not here: such files can start something by themselves. If you want them back, name them in ${brings}`,
     );
+  const secrets = names("secret");
+  if (secrets.length > 0)
+    say(
+      `heatpipe: it made ${listed(secrets)} on the machine, but not here: that looks like a secret. If you want it back, name it in ${brings}`,
+    );
   for (const l of because("too large"))
     say(
       `heatpipe: what it wrote is ${Math.round(l.bytes! / 1e6)} MB, too much to bring back unasked, so all of it stayed on the machine. The largest is ${short(l.path)}. heatpipe run --out brings what you name.`,
     );
-  await nameOnce(`${p.key}.back`, names("ignored"), (some) => {
-    say(
-      `heatpipe: it wrote ${some} on the machine, which git ignores. If you want such files back, name them in ${brings}`,
-    );
-  });
+  const ignored = names("ignored").filter((f) => !NOBODY_MISSES.test(f));
+  if (ignored.length > 0) say(`heatpipe: git ignores ${listed(ignored)}, so that stayed on the machine (${brings})`);
 }
+/** Caches that tools leave behind. */
+const NOBODY_MISSES =
+  /(^|\/)(\.cache|\.turbo|\.eslintcache|\.parcel-cache|\.vite|\.swc|__pycache__|\.(pytest|mypy|ruff)_cache)(\/|$)|\.(tsbuildinfo|pyc)$/;
 
 /** Once per list: agents run this hundreds of times a day. */
 export async function nameOnce(key: string, files: string[], tell: (some: string) => void): Promise<void> {
@@ -396,8 +442,10 @@ export async function nameOnce(key: string, files: string[], tell: (some: string
   const mark = path.join(stateRoot(), "named", `${key}.${Bun.hash(files.join("\0")).toString(16)}`);
   if (await Bun.file(mark).exists()) return;
   tell(listed(files));
-  await mkdir(path.dirname(mark), { recursive: true });
-  await Bun.write(mark, "");
+  try {
+    await mkdir(path.dirname(mark), { recursive: true });
+    await Bun.write(mark, "");
+  } catch {} // (then it is said again)
 }
 const nameLeftOut = (key: string, files: string[]) =>
   nameOnce(key, files, (some) => {

@@ -30,7 +30,8 @@ max_send = 10            # MB of files it names that the machine lacks: with mor
 
 A rule is the command as you'd type it. `pnpm run test`, `mise exec -- pnpm test` and `pnpm --filter shop test` are all `pnpm test`, and `npx tsc`,
 `pnpm exec tsc` and `node_modules/.bin/tsc` are all `tsc`. The rule's words have to be there in this order with nothing but options between them, and
-`*` stands for anything within a word. `--watch`, `--help` and `--version` never go.
+`*` stands for anything within a word. `--watch`, `--help` and `--version` never go, and neither does a script that comes to `vitest watch` or the like.
+`bun test` and `bun run test` are two rules: the first is Bun's own test runner, the second your script.
 
 What a program starts by itself isn't caught: a script that calls ffmpeg from inside Node counts by its own rule or not at all.
 
@@ -58,16 +59,24 @@ Until a command has been sent, whatever goes wrong means that it runs here. And 
 - **Files it names.** One in the project goes along, also when git ignores it. For one outside, its folder goes along if the account lists that under
   `folders`. Anything else, and whatever looks like a secret, keeps the command here.
 - **Files it doesn't name.** The machine has what a fresh checkout has, and `needs`. If git ignores others, heatpipe says once which.
-- **Variables.** `SLOW_TESTS=1 pnpm test` goes only if `env` names `SLOW_TESTS`. There is no guessing which variables are secrets.
+- **Variables.** `SLOW_TESTS=1 pnpm test` goes only if `env` names `SLOW_TESTS`. There is no guessing which variables are secrets. The same counts for one that
+  you exported in this terminal, and for one that mise sets in this folder. `CI`, `NO_COLOR` and the like always go along.
 - **Input.** A command that is given a file or a pipe to read runs here.
+- **ffmpeg's questions.** Without `-y`, a film that is there already keeps the command here.
 - **Time zone and language** are the laptop's.
 
-Afterwards the files it made or changed come back, up to 50 MB: all that git doesn't ignore, what it named, and `brings`. These don't:
+Afterwards the files it made or changed come back, up to 50 MB: all that git doesn't ignore, what it named, and `brings`. For `frames/%04d.png` or `live.m3u8` that
+is all that is new in the folder. These don't come back, and each time heatpipe says which:
 
-- Files that start something by themselves, as `package.json`, `.envrc` or `.husky/`, unless they are named. Others can log in to a rented machine, and it must not
-  get to run code on your laptop.
-- What it deleted. That is said, and stays.
-- A file you edited meanwhile stays yours, and the other version lies beside it as `<name>.from-heatpipe`.
+- Files that start something by themselves, as `package.json`, a lock file, `.envrc`, `.husky/` or `CLAUDE.md`, and links that lead out of the project. Others can
+  log in to a rented machine, and it must not get to run code on your laptop.
+- What looks like a secret, and what git ignores. Naming a file in the command or in `brings` brings it all the same.
+- What it deleted.
+
+And it never replaces what the machine didn't have. A file that you edited meanwhile, or that was never sent, stays yours, and the other version lies beside it as
+`<name>.from-heatpipe`.
+
+If one of the files can't be written here, the others still come, and the exit code is the command's own, or 125 if that was 0.
 
 ## How it works
 

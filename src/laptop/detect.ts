@@ -137,7 +137,8 @@ async function heavyOf(f: Files, manager: string): Promise<Pick<Found, "heavy" |
   ];
   return {
     heavy: [
-      ...named.map((name) => `${manager} ${name}`),
+      // (Bun has a test runner of its own by that name)
+      ...named.map((name) => (manager === "bun" && name === "test" ? "bun run test" : `${manager} ${name}`)),
       ...(isTested ? ["node --test"] : []),
       ...(has("typescript") && f.names.some((n) => /(^|\/)tsconfig[^/]*\.json$/.test(n)) ? ["tsc"] : []),
       ...["vitest", "jest"].filter((t) => has(t) && Object.values(scripts).some((s) => s.includes(t) && !watches(s))),
@@ -201,9 +202,8 @@ const KINDS: Record<Kind, (f: Files) => Promise<Found | null>> = {
     if (!f.has("bun.lock") && !f.has("bun.lockb")) return null;
     const tests = f.names.some((n) => /[._](test|spec)\.[cm]?[jt]sx?$/.test(n));
     const { heavy, renders } = await heavyOf(f, "bun");
-    const own = tests && !heavy.includes("bun test") ? ["bun test"] : [];
     return {
-      ...{ heavy: [...own, ...heavy], renders },
+      ...{ heavy: [...(tests ? ["bun test"] : []), ...heavy], renders },
       what: "Bun project",
       install: "bun install --frozen-lockfile",
       packages: PACKAGES,

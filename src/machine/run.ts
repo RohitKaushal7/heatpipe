@@ -1,5 +1,6 @@
 import { lstat, open, readdir, readlink, rm } from "node:fs/promises";
 import path from "node:path";
+import { run } from "../shared/proc.ts";
 import type { BaseInfo, RunRequest, ToLaptop } from "../shared/protocol.ts";
 import { keptMounts } from "./base.ts";
 import { changesOf, type Looked } from "./changes.ts";
@@ -75,6 +76,16 @@ export async function runRequest(
     cgroup,
   };
 
+  const sent = [layer!, ...others].map(
+    (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
+  );
+  // The innermost folder that holds a path is the one it is about.
+  const places = [
+    ...sent.sort((a, b) => b.laptop.length - a.laptop.length),
+    { laptop: "/tmp", here: path.join(scratch, "tmp") },
+  ];
+  await makeKnown(req.known, places);
+
   if (req.spec?.install && layer!.base?.depsKey !== req.depsKey) {
     const line = layer!.base
       ? "the packages differ from the base's, so they are installed first"
@@ -97,14 +108,6 @@ export async function runRequest(
   const { argv, cpus, tty } = req;
   const here = path.join(req.folder.laptopPath, req.cwd); // (what a person expects to see in a shell)
   const ended = await runIn({ ...enter, argv, cpus, tty, at: tty ? here : undefined }, send, onStart);
-  const sent = [layer!, ...others].map(
-    (l, i): Place => ({ laptop: folders[i]!.laptopPath, here: l.root, layer: { ...l, isProject: i === 0 } }),
-  );
-  // The innermost folder that holds a path is the one it is about.
-  const places = [
-    ...sent.sort((a, b) => b.laptop.length - a.laptop.length),
-    { laptop: "/tmp", here: path.join(scratch, "tmp") },
-  ];
   const same = new Map<Place, Promise<Set<string>>>();
   const packages = (req.spec?.packages ?? []).map((g) => new Bun.Glob(g));
   const kept = (req.spec?.kept ?? []).filter((k) => !/^[~/]/.test(k)).map((k) => path.normalize(k).replace(/\/+$/, ""));
@@ -121,7 +124,7 @@ export async function runRequest(
               const part = all.slice(0, i + 1).join("/");
               return kept.includes(part) || packages.some((g) => g.match(part));
             }),
-          asked: (file) => req.out.some((o) => file === o || file.startsWith(`${o}/`)),
+          asked: req.out,
         });
       }),
     );
@@ -169,6 +172,20 @@ export async function runIn(
 
 type Place = { laptop: string; here: string; layer?: Layer & { isProject: boolean } };
 
+const placeOf = (places: Place[], file: string) =>
+  places.find((p) => file === p.laptop || file.startsWith(`${p.laptop}/`));
+
+/** Folders that git doesn't carry, since they are empty or ignored. A command that writes into one doesn't make it. */
+async function makeKnown(known: string[], places: Place[]): Promise<void> {
+  const dirs = known.flatMap((dir) => {
+    const p = placeOf(places, dir);
+    return p && dir !== p.laptop ? [path.join(p.here, dir.slice(p.laptop.length + 1))] : [];
+  });
+  if (dirs.length === 0) return;
+  const as = ["setpriv", "--reuid", "hp", "--regid", "hp", "--init-groups", "--"];
+  await run([...as, "mkdir", "-p", "--", ...dirs], { allowFail: true }); // (the command says it better)
+}
+
 /** Sends a file or everything in a folder, but for what the command left as it was sent: the laptop has that, perhaps newer. */
 async function sendBack(
   file: string,
@@ -180,7 +197,7 @@ async function sendBack(
   send: Send,
 ): Promise<void> {
   if (known.skip.has(file)) return;
-  const place = places.find((p) => file === p.laptop || file.startsWith(`${p.laptop}/`));
+  const place = placeOf(places, file);
   const missing = () => send({ t: "file", path: file, kind: "missing", mode: 0 });
   if (!place) return missing();
   if (path.basename(file) === ".git") return; // (a stand-in for the laptop's own)

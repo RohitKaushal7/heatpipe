@@ -12,6 +12,8 @@ import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
 import { watcherCommand } from "./commands/watcher.ts";
 import { runDaemon } from "./laptop/daemon.ts";
+import { leave } from "./laptop/here.ts";
+import { refresh } from "./laptop/stand-ins.ts";
 
 const HELP = `heatpipe runs a command on a cloud machine, in an exact copy of the folder you're in.
 
@@ -63,6 +65,8 @@ The exit code is the command's own, or 125 when heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
+  // (rules may have changed since; one that is new may have a word that no stand-in looks for yet)
+  if (first !== "daemon" && first !== "check") void refresh().catch(() => {});
   if (first === "run") return runCommand(args.slice(1));
   if (first === "shell") return shellCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
@@ -87,7 +91,7 @@ async function main(args: string[]): Promise<number> {
 // `heatpipe run … | head`: the reader has what it wanted, so there is nothing to say.
 process.stdout.on("error", () => process.exit(0));
 main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
+  (code) => leave(code),
   (e) => {
     say(e instanceof UsageError ? e.message : `heatpipe: ${e.message}`);
     process.exit(FAILED);

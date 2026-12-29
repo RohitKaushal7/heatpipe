@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { addAll, type GitCtx, git, gitList, gitMaybe } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
+import { looksSecret, NEVER_SENT } from "../shared/secrets.ts";
 import { LargePackError, MAX_SEND } from "./pack.ts";
 
 export type Snapshot = {
@@ -41,14 +42,8 @@ export type SnapshotOptions = {
   plain?: boolean;
 };
 
-/** New files that are never sent, whatever a project says. Tracked ones are in the repo already. */
-const NEVER_SENT = [".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*"];
-
 /** What a name's bytes become here that aren't UTF-8. Written back they'd name another file, which isn't there. */
 const NOT_UTF8 = "\ufffd";
-
-const SECRETS = NEVER_SENT.map((p) => new Bun.Glob(p));
-export const looksSecret = (file: string): boolean => SECRETS.some((g) => g.match(path.basename(file)));
 
 export class UnsupportedRepoError extends Error {}
 
