@@ -72,9 +72,8 @@ const fits = (u: Use) => u.speaks === speaks();
 /** Keeps in touch with a machine: one SSH connection, made again whenever it breaks, and over it a word every few seconds. All
  * commands' connections go through it, and one for each project's next command is opened beforehand. */
 export function contact(
-  /** Or how to find out, asked before each try. `failed`: the last one didn't get there. `patience`: for how many seconds this one may try.
-   * `byRecord`: nobody has looked, so it may be out of date. */
-  to: SshTarget | ((o: { failed: boolean; patience: number }) => Promise<{ to: SshTarget; byRecord: boolean }>),
+  /** Or how to find out, asked before each try. `patience`: for how many seconds it may try to connect. */
+  to: SshTarget | ((o: { patience: number }) => Promise<SshTarget>),
   o: { name: string; here(): Here },
 ): Contact {
   const short = Bun.hash(o.name).toString(36).slice(0, 8); // (a socket's path has to be short)
@@ -86,8 +85,6 @@ export function contact(
   let usedAt = performance.now();
   let up = false;
   let everUp = false;
-  /** The try that is going on, or was the last, went by the record. */
-  let byRecord = false;
   let outdated = false;
   let wantsOwn = false;
   let stopped = false;
@@ -137,10 +134,7 @@ export function contact(
     const { version } = await ownRunner();
     // Short tries right after a break: one that began while the network was away hangs, also when it is back.
     const patience = typeof to === "function" && everUp && failures <= SHORT_TRIES ? 3 : 8;
-    byRecord = false;
-    const found = typeof to === "function" ? await to({ failed: failures > 0, patience }) : { to, byRecord: false };
-    const at = found.to;
-    ({ byRecord } = found);
+    const at = typeof to === "function" ? await to({ patience }) : to;
     if (stopped) throw new StoppedError();
     tunnel = await openTunnel(at, inner, patience);
     const greet = async (): Promise<Link | null> => {
@@ -155,7 +149,6 @@ export function contact(
       );
     };
     let l = (await greet()) as Link | null;
-    if (!l && byRecord) throw new Error("nobody answers where heatpipe was"); // (so the next try looks first)
     // Closed first: another laptop's run may be on its way to it.
     const replace = l !== null && use!.version !== version && isFree() && (await request(l, CLOSE, "closed")).ok;
     if (!l || replace) {
@@ -306,7 +299,7 @@ export function contact(
       if (!up && typeof to === "function") wanted.resolve();
       while (!up) {
         if (stopped) throw new StoppedError();
-        if (how.firstTry && failures > before && failure && !byRecord) throw failure;
+        if (how.firstTry && failures > before && failure) throw failure;
         await changed.promise;
       }
     },

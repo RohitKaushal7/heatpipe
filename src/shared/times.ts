@@ -33,6 +33,8 @@ const TIMES = {
   /** A look at a machine of one's own is given up after this, and a change there after the next. */
   look: 30 * SECOND,
   change: 2 * MINUTE,
+  /** With a connection that lasts, it is looked at again after this, when a command comes. */
+  lookAgain: 5 * MINUTE,
   /** Setting heatpipe up there is given up after this. A command with another account to go to waits for less. */
   settle: 10 * MINUTE,
   settleWait: 2 * MINUTE,

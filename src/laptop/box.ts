@@ -2,7 +2,7 @@ import net from "node:net";
 import { run } from "../shared/proc.ts";
 import { times } from "../shared/times.ts";
 import type { HandAccount } from "./config.ts";
-import { settle, setupVersion } from "./settle.ts";
+import { BOOTED, settle, setupVersion } from "./settle.ts";
 import type { SshTarget } from "./tunnel.ts";
 
 // A machine of somebody's own is used through one container on it. `heatpipe init` makes it, `heatpipe remove` takes it away, and
@@ -227,6 +227,7 @@ $asks $but6 ip6 daddr @host6 reject"
 if [ ! -f ${ADDRESSES} ] || [ "$new" != "$(cat ${ADDRESSES})" ]; then
   echo "$new" > ${ADDRESSES}
   if [ -f $lib/setup-version ]; then
+  ${BOOTED}
     if ! systemctl restart heatpipe-firewall 2>/dev/null; then
       rm -f ${ADDRESSES} # (which keeps the runner from starting, and has the next look try again)
       echo "the firewall in heatpipe's container doesn't load, so nothing runs there" >&2

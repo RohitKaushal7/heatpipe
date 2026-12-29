@@ -7,6 +7,11 @@ export const setupVersion = new Bun.CryptoHasher("sha256")
   .digest("hex")
   .slice(0, 12);
 
+/** Shell that waits until systemd has started everything, for a minute at most. */
+export const BOOTED = `for i in $(seq 600); do
+    case $(systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac; sleep 0.1
+  done`;
+
 /** Waits until a new machine lets us in, and sets it up unless its image had that done. */
 export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> {
   const mark = `${LIB}/setup-version`;
@@ -30,6 +35,10 @@ export async function settle(to: SshTarget, giveUp: AbortSignal): Promise<void> 
 exec 9> /run/heatpipe-setup.lock
 flock 9
 [ "$(cat ${mark} 2>/dev/null)" != ${setupVersion} ] || exit 0
+# A container that was made a moment ago may still be starting, and can't be told anything until then.
+if [ -f /etc/heatpipe/box ]; then
+  ${BOOTED}
+fi
 mkdir -p ${LIB}
 ${filesAsScript(LIB, machineFiles)}
 # The cloud's own first steps come before ours: they change where packages come from.

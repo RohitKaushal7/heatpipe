@@ -182,12 +182,19 @@ export async function runDaemon(): Promise<void> {
     settlingSince: number | null;
     /** One look or change at a time. */
     using: Promise<SshTarget> | null;
+    /** As performance.now() counts. */
+    lookedAt: number;
   };
   const owns = new Map<string, Own>();
   const leavingOwn = new AbortController();
   function ownContact(account: HandAccount): Contact {
     const name = ownName(account);
-    const own: Own = owns.get(name) ?? { account, settlingSince: null, using: null };
+    const own: Own = owns.get(name) ?? {
+      account,
+      settlingSince: null,
+      using: null,
+      lookedAt: Number.NEGATIVE_INFINITY,
+    };
     own.account = account;
     owns.set(name, own);
     /** Looks at the container and has it as the account says. */
@@ -202,6 +209,7 @@ export async function runDaemon(): Promise<void> {
           },
         });
         if (JSON.stringify(box) !== JSON.stringify(db.box(a.name))) db.setBox(a.name, box);
+        own.lookedAt = performance.now();
         return targetOf(a, box, key.file);
       })().finally(() => {
         own.settlingSince = null;
@@ -216,22 +224,13 @@ export async function runDaemon(): Promise<void> {
         ...{ busy: isWaitedFor(name), closing: false },
         ...{ idle: times().idle, lost: times().lost, watcher: false },
       });
-      // By the record first: that takes one connection, and looking takes two.
-      const target = async ({ failed, patience }: { failed: boolean; patience: number }) => {
-        const known = db.box(own.account.name);
-        if (failed || !known || !isCurrent(own.account, known)) return { to: await use(patience), byRecord: false };
-        // It is looked at all the same: the machine can have another address by now, which commands aren't to reach.
-        void contacts
-          .get(name)
-          ?.up()
-          .then(lookLater, () => {});
-        return { to: targetOf(own.account, known, (await ownKey(stateRoot())).file), byRecord: true };
-      };
-      c = contact(target, { name, here });
+      // Never by the record alone: the machine can have other addresses by now, which no command is to reach, not even the first.
+      c = contact(({ patience }) => use(patience), { name, here });
       contacts.set(name, c);
     } else if (c.isUp && !own.using) {
       const known = db.box(account.name);
-      if (known && !isCurrent(account, known)) lookLater(); // (new limits)
+      const isOld = performance.now() - own.lookedAt > times().lookAgain;
+      if (isOld || (known && !isCurrent(account, known))) lookLater(); // (new limits)
     }
     return c;
   }
@@ -614,7 +613,7 @@ export async function runDaemon(): Promise<void> {
           since = now; // (it is there, and only has something to do first)
         else if (isAway.has(c.name)) return "";
         else if (failed instanceof BoxError && failed.isFinal) return failed.message;
-        // SSH itself lets nobody in. (The first try goes by the record, which can be out of date.)
+        // SSH itself lets nobody in, and not because of the moment.
         else if (there && !wasHere && !(failed instanceof BoxError) && c.failures > before + 1)
           return `${failed?.message}.`;
         // It is there, but not ready: just starting, or busy, or the network is slow.

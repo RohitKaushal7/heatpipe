@@ -259,6 +259,9 @@ test("without its firewall nothing runs there, and heatpipe says so", async () =
 test("an address that the machine has since its last start is out of reach from the first command on", async () => {
   await newDaemon();
   await docker("restart", "-t", "2", d.name);
+  // Another laptop is there first, and the machine gets its new address only after that.
+  const early = await laptop({ config: onDesk("memory = 1.5\ncpus = 1"), env: d.env, times: { here: 300 } });
+  expect((await early.heatpipe(dir, ["run", "--", "true"])).code).toBe(0);
   await write(d.bin, {
     ip: '#!/bin/sh\necho "2: eth0    inet 198.51.100.8/24 scope global eth0"\necho "2: eth0    inet6 2001:db8:7::5/64 scope global"\necho "2: eth0    inet6 2001:db8:9::7/128 scope global"\n',
   });
@@ -324,7 +327,7 @@ test("a container that another laptop has made anew is found by the first comman
   await removeBox(d.account, await d.inspect("{{.Id}}"));
   await makeBox(d.account, { memory: 1.5 * 1024 ** 3, cpus: 1 }, () => {});
   const r = await run("cat", "b.txt");
-  expect([r.code, r.stdout]).toEqual([0, "not committed\n"]);
+  expect(r).toMatchObject({ code: 0, stdout: "not committed\n" });
 }, 90_000);
 
 test("one that can't be made leaves nothing", async () => {
