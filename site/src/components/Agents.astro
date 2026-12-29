@@ -3,7 +3,7 @@ import { MINUTES } from "../agents/model.ts";
 import { FIRST, MOST, pictureOf, slowness } from "../agents/picture.ts";
 
 const first = pictureOf(FIRST);
-const names = ["Laptop alone", "With heatpipe"];
+const names = ["Laptop only", "With heatpipe"];
 const ticks = [0, 3, 6, 9, 12, 15];
 const ramp = [1, 1.5, 2.2, 3, 4].map(slowness).join(", ");
 ---
@@ -23,7 +23,7 @@ const ramp = [1, 1.5, 2.2, 3, 4].map(slowness).join(", ");
       <span data-who>{first.who}</span>,<br />one laptop
     </h2>
     <p class="text-[clamp(17px,1.35vw,20px)] text-soft">
-      Each edits for a minute, runs something heavy, and waits for it. On one laptop they wait for each other.
+      Coding agents run the tests after every change. Put a few of them on one laptop and they mostly wait for CPU.
       <b class="font-semibold text-ink" data-sums aria-live="polite">{first.sums}</b>
     </p>
   </div>
@@ -98,13 +98,12 @@ const ramp = [1, 1.5, 2.2, 3, 4].map(slowness).join(", ");
   </div>
 
   <div class="mt-3 flex flex-wrap items-baseline gap-x-7 gap-y-1.5 text-sm text-soft">
-    <span>as fast as usual<i class="mx-2.5 inline-block h-[9px] w-[120px] rounded-full" style={`background:linear-gradient(90deg, ${ramp})`}></i>4 times slower</span>
-    <span><i class="mr-2.5 inline-block h-[9px] w-[18px] rounded-[2px] bg-cold"></i>waits for the machine to start</span>
+    <span>normal speed<i class="mx-2.5 inline-block h-[9px] w-[120px] rounded-full" style={`background:linear-gradient(90deg, ${ramp})`}></i>4× slower</span>
+    <span><i class="mr-2.5 inline-block h-[9px] w-[18px] rounded-[2px] bg-cold"></i>waiting for the machine to boot</span>
     <details>
-      <summary class="cursor-pointer underline decoration-spine underline-offset-4">A model, not a measurement</summary>
+      <summary class="cursor-pointer underline decoration-spine underline-offset-4">Simulated. How it works</summary>
       <p class="mt-2 max-w-[88ch]">
-        An 8-core laptop that slows down when hot, a 16-core machine whose cores are a quarter slower one by one, a 45 s cold start. Each agent edits
-        for a minute or so, then runs tests, a type check or a render, and waits for it.
+        It compares an 8-core laptop that throttles when it gets hot with a 16-core cloud machine that has 25% slower cores and takes 45 s to boot. Each agent edits for about a minute, runs the tests, a type check or a render, waits for the result, and starts over.
       </p>
     </details>
   </div>

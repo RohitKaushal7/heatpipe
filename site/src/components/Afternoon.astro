@@ -50,7 +50,7 @@ const cost = `$${((minutes / 60) * PRICE).toFixed(2)}`;
 ---
 
 <section class="part">
-  <h2 class="title">There when a command needs it, gone ten minutes later</h2>
+  <h2 class="title">Machines are deleted after 10 idle minutes</h2>
   <div class="mt-14" role="img" aria-label={`An example afternoon from 13:00 to 18:00 with three machines, up for ${long} in all`}>
     <div class="relative h-[76px] bg-ground-b">
       {
@@ -79,17 +79,16 @@ const cost = `$${((minutes / 60) * PRICE).toFixed(2)}`;
     </div>
   </div>
   <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-1.5 text-[15px] text-soft">
-    <li><i class="key bg-cold"></i>starting, 45 s</li>
-    <li><i class="key" style={`background:${warm(1)}`}></i>working, by load</li>
-    <li><i class="key bg-idle"></i>idle, at most ten minutes</li>
+    <li><i class="key bg-cold"></i>booting, 45 s</li>
+    <li><i class="key" style={`background:${warm(1)}`}></i>busy</li>
+    <li><i class="key bg-idle"></i>idle, up to 10 minutes</li>
     <li><i class="key bg-ground-b outline outline-hairline"></i>no machine</li>
   </ul>
   <p class="mt-8 max-w-[31ch] text-[clamp(22px,2.3vw,32px)] leading-[1.3] tracking-[-.02em]">
-    An example afternoon: {long} of a 16&#8209;core machine. At ${PRICE.toFixed(2)} an hour, counted by the second, that is {cost}.
+    This example afternoon used {long} of a 16&#8209;core machine. At ${PRICE.toFixed(2)} an hour, billed by the second, that's {cost}.
   </p>
   <p class="mt-6 max-w-[62ch] text-soft">
-    When your laptop sleeps and stays away, a machine can stay on until it is back. A small watcher in your own Cloudflare account sees to that, if you
-    want one: <a href="/docs/machines#if-your-laptop-stays-away">what it can cost, with and without</a>.
+    If your laptop goes to sleep and stays asleep, a machine can keep running until it wakes up. There is an optional watcher for that, which runs in your own Cloudflare account and deletes the machine: <a href="/docs/machines#if-your-laptop-stays-away">what a night costs with and without it</a>.
   </p>
 </section>
 

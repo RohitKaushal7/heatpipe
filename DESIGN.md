@@ -169,6 +169,8 @@ The same black, the same scale and the same rules, made for somebody who has nev
   have a colour, yellow (`heat-6`) for the machine. What can be pressed lies on `chosen`, and is ink or yellow when it is on.
 - **Shown by doing.** Each section has one thing to try, and says the same without it. Nothing moves that isn't seen, and with less motion asked for, the
   end is there at once. A page about hot laptops stays under 8% of one core.
+- **Words.** As one developer explains it to another: plain, specific, in full sentences. No slogans, no pairs of opposites ("there when…, gone when…"), nothing
+  that heatpipe "knows" or "wants". If a sentence sounds good and says little, it goes.
 - **True.** What is a model, an example or a simulation says so beside it. What is measured has its date and conditions.
 
 ## Do's and Don'ts

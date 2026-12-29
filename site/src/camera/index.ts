@@ -29,8 +29,8 @@ function say(): void {
   find("[data-degrees]").textContent = `${work.degrees}°`;
   const { isRouted } = work;
   find("[data-name]").textContent = isRouted ? "16-core machine" : "no machine";
-  find("[data-busy]").textContent = isRouted ? `${work.busy} cores busy` : "nothing to pay";
-  const rows = work.jobs.map((j) => [j.name, isRouted ? `${j.count} cores` : "waiting"]);
+  find("[data-busy]").textContent = isRouted ? `${work.busy} cores busy` : "$0.00 an hour";
+  const rows = work.jobs.map((j) => [j.name, isRouted ? `${j.count} cores` : "on laptop"]);
   const text = rows.flat().join();
   if (jobs.dataset.says === text) return;
   jobs.dataset.says = text;

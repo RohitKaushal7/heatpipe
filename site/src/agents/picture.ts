@@ -30,7 +30,7 @@ function side(o: Outcome, count: number): Side {
         all.push({ key: `${agent}.${n}${what}`, left: percent(from), width: percent(to - from), top, color, says });
       const wait = r.begins - r.from;
       if (wait > 2)
-        add("c", r.from, r.begins, "var(--cold)", `Agent ${agent + 1} waits ${long(wait)} for a machine to start`);
+        add("c", r.from, r.begins, "var(--cold)", `Agent ${agent + 1} waits ${long(wait)} for the machine to boot`);
       const took = r.to - r.begins;
       const about = `${r.isDone ? long(took) : "still running"}, usually ${long(r.usual)}`;
       if (took > 0) add("r", r.begins, r.to, slowness(took / r.usual), `Agent ${agent + 1}, ${r.name}: ${about}`);
@@ -44,7 +44,7 @@ function side(o: Outcome, count: number): Side {
   return {
     ...{ bars, line, lines: o.runs.map((_, agent) => middle(agent)) },
     waiting: `${Math.round(o.waiting * 100)}%`,
-    done: `of ${count === 1 ? "its" : "their"} time is waiting. ${o.done} commands done`,
+    done: `of ${count === 1 ? "its" : "their"} time spent waiting, ${o.done} commands finished`,
     degrees: `laptop at ${Math.round(o.temperatures.at(-1)!)}°`,
   };
 }
@@ -54,6 +54,6 @@ export function pictureOf(count: number): Picture {
   return {
     sides: [side(alone, count), side(withHeatpipe, count)],
     who: count === 1 ? "agent" : "agents",
-    sums: `In the same ${MINUTES} minutes ${count === 1 ? "it gets" : "they get"} ${withHeatpipe.done} commands done instead of ${alone.done}.`,
+    sums: `In ${MINUTES} minutes ${count === 1 ? "it finishes" : "they finish"} ${withHeatpipe.done} commands with heatpipe and ${alone.done} without.`,
   };
 }

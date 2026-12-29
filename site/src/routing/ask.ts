@@ -20,9 +20,9 @@ export type Answer = {
 };
 export const QUESTIONS = [
   "Is it on the list?",
-  "Can all it needs go along?",
-  "Is it worth the trip?",
-  "Is a machine there?",
+  "Can everything it needs be sent?",
+  "Is it slow enough to be worth sending?",
+  "Is a machine running?",
 ] as const;
 
 const ROUTE = {
@@ -37,8 +37,8 @@ const STAND_INS = new Set([
 /** What starts others, and finds them as a shell does: by the stand-ins. */
 const STARTS_OTHERS = /^(bash|sh|zsh|fish|make|just|xargs|watch)$/;
 const NO_RULE = `here: none of ${SHOP.name}'s rules is about it, or it is one that always stays here`;
-const HERE = "It runs on your laptop";
-const THERE = "It runs on the machine";
+const HERE = "Runs on your laptop";
+const THERE = "Runs on the machine";
 
 /** The command behind `time`, `timeout 60` and the like, which find it as a shell does. What `env` sets counts as set. */
 function behind(words: string[], set: string[]): string[] {
@@ -77,10 +77,14 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   };
   const pass = (answer: string) => rows.push({ question: QUESTIONS[rows.length]!, answer });
 
-  if (argv.length === 0)
-    return end(false, "Type a command, and heatpipe says where it would run", [], "Nothing to run yet");
+  if (argv.length === 0) return end(false, "Type a command first", [], "Nothing to run yet");
   if (/[;&|`]|\$\(/.test(text))
-    return end(false, "In a shell, each part of such a line is looked at by itself", [], "Try them one by one");
+    return end(
+      false,
+      "This box takes one command. In a shell, heatpipe checks each part of the line separately",
+      [],
+      "Try them one at a time",
+    );
   const isTerminal = o.isTerminal ?? true;
   const script = (name: string) => SHOP.package.scripts[name] ?? null;
   const match = matchRule(argv, ROUTE, { isTerminal, script });
@@ -90,23 +94,17 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
     // The same without what makes it stay, to tell one from the other.
     const calm = argv.filter((w) => !/^(--(watch(All)?|help|version)(=.*)?|-[wvh])$/.test(w));
     const isOne = matchRule(calm, ROUTE) !== null;
-    if (isOne)
-      return end(false, "It is, but not in this form: it would go on for ever, or only print a line", [NO_RULE]);
-    if (isCaught) return end(false, `No, so the real ${program} starts at once`, [NO_RULE]);
+    if (isOne) return end(false, "It is, but watch modes and --help always run locally", [NO_RULE]);
+    if (isCaught) return end(false, `No, so ${program} runs as usual`, [NO_RULE]);
     if (STARTS_OTHERS.test(program))
-      return end(
-        false,
-        `Not itself, but what ${program} starts is looked at, each by itself`,
-        [],
-        "It depends on what it starts",
-      );
-    return end(false, `No. Nothing on it starts with ${program}, so it runs as if heatpipe weren't there`, [NO_RULE]);
+      return end(false, `${program} isn't, but heatpipe checks the commands it runs`, [], "Depends on what it runs");
+    return end(false, `No, so ${program} runs as usual`, [NO_RULE]);
   }
   const rule = `rule: ${match.rule}, in ${SHOP.config}`;
   if (set.includes("HEATPIPE=off"))
-    return end(false, "HEATPIPE=off says not to ask", ["here: HEATPIPE=off is set", rule]);
+    return end(false, "HEATPIPE=off skips all of this", ["here: HEATPIPE=off is set", rule]);
   const isAsTyped = plainForm(argv).join(" ") === argv.join(" ");
-  pass(isAsTyped ? `Yes: ${match.rule}` : `Yes. It is another way to type ${match.rule}`);
+  pass(isAsTyped ? "Yes" : `Yes, it counts as ${match.rule}`);
 
   // Files that it names, also as an option's value. Whether they are there, the page can't know.
   const named = argv.slice(1).map((w) => (w.startsWith("-") ? (w.match(/^-[^=]*=(.*)$/s)?.[1] ?? "") : w));
@@ -128,19 +126,19 @@ export function ask(line: string, o: { ms: number | null; up: boolean; isTermina
   );
   const { why } = verdict;
   if (verdict.where === "here" && verdict.because !== "quick") return end(false, `No: ${why}`, [`here: ${why}`, rule]);
-  pass("Yes: the folder as it is now, and it asks for nothing else");
+  pass("Yes, it only needs the project folder");
   if (verdict.where === "here") return end(false, `No: ${why}`, [`here: ${why}`, rule]);
-  pass(o.ms === null ? "Maybe: it was never run before, and may take minutes" : `Yes: ${why}`);
-  if (o.up) return end(true, "Yes, so it starts there right away", ["on the machine: one is up", rule]);
+  pass(o.ms === null ? "Probably. It hasn't run before, so there is no time to go by" : `Yes, ${why}`);
+  if (o.up) return end(true, "Yes, so it starts right away", ["on the machine: one is up", rule]);
   if (verdict.patience === 0)
-    return end(false, "No, and this is too short to wait for one. A machine starts for the next command", [
-      `here, while a machine starts: none is up, and ${why}`,
-      rule,
-    ]);
+    return end(
+      false,
+      "No, and this is too quick to wait for one. heatpipe boots one in the background for the next command",
+      [`here, while a machine starts: none is up, and ${why}`, rule],
+    );
   const seconds = verdict.patience / 1000;
-  return end(
-    true,
-    `No, so one is started. If it isn't ready within ${seconds} s, the command runs on your laptop after all`,
-    [`on the machine, if one is ready within ${seconds} s, else here: none is up, and ${why}`, rule],
-  );
+  return end(true, `No, so heatpipe boots one. If that takes more than ${seconds} s, the command runs on your laptop`, [
+    `on the machine, if one is ready within ${seconds} s, else here: none is up, and ${why}`,
+    rule,
+  ]);
 }

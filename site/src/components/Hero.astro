@@ -8,8 +8,7 @@ import Nav from "./Nav.astro";
   <div class="absolute top-[78px] left-gutter z-1 w-[calc(100%-2*var(--spacing-gutter))] min-[760px]:w-[min(800px,100%-2*var(--spacing-gutter)-31vw)] md:top-[clamp(88px,11.5svh,150px)]" data-text>
     <h1 class="text-[clamp(38px,12.2vw,44px)] leading-[1.02] min-[760px]:text-[clamp(44px,min(6.1vw,10.5svh),96px)] font-semibold tracking-[-.032em] text-balance">Take the heat off your laptop.</h1>
     <p class="mt-3.5 max-w-[47ch] text-base leading-[1.5] text-[#ded5d8] md:mt-[22px] md:text-[clamp(17px,1.35vw,20px)]">
-      heatpipe runs your tests, type checks and renders on a cloud machine, on the exact folder you have now, uncommitted edits included. You type what you
-      always typed.
+      heatpipe runs your tests, type checks and renders on a cloud machine instead. It sends the folder as it is, uncommitted changes and all, and you keep typing <code>pnpm test</code>.
     </p>
     <div class="mt-4 flex flex-wrap items-center gap-x-7 gap-y-3 md:mt-7">
       <div class="js-only flex items-center gap-3 font-mono text-base leading-none font-medium whitespace-nowrap max-[359px]:text-[14px]" role="group" aria-label="heatpipe route" data-switch>
@@ -19,7 +18,7 @@ import Nav from "./Nav.astro";
           <button type="button" data-route="off" aria-pressed="true">off</button>
         </span>
       </div>
-      <a href="#setup" data-last>Set it up</a>
+      <a href="#setup" data-last>Install</a>
     </div>
   </div>
   <div aria-hidden="true">
@@ -30,9 +29,9 @@ import Nav from "./Nav.astro";
     <p class="says" data-machine hidden><b data-name></b><br /><span data-busy></span></p>
     <p class="says jobs" data-jobs hidden></p>
   </div>
-  <p class="js-only absolute right-gutter bottom-4 z-1 text-[13px] text-dim max-lg:hidden">A simulation. Touch the keyboard, or type.</p>
+  <p class="js-only absolute right-gutter bottom-4 z-1 text-[13px] text-dim max-lg:hidden">This is a simulation. Try typing.</p>
 </header>
-<p class="js-only px-gutter pt-4 text-[13px] text-dim lg:hidden">A simulation. Touch the keyboard.</p>
+<p class="js-only px-gutter pt-4 text-[13px] text-dim lg:hidden">This is a simulation. Tap the keys.</p>
 <noscript>
   <style>
     #hero {

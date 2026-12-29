@@ -18,10 +18,10 @@ const times: [says: string, ms: string][] = [
   ["2 s", "2000"],
   ["12 s", "12000"],
   ["90 s", "90000"],
-  ["never run", ""],
+  ["not run yet", ""],
 ];
 const list = (all: string[]) => `[${all.map((c) => `<b>"${c}"</b>`).join(", ")}]`;
-const config = `<span class="d"># what init wrote for a project named ${SHOP.name}</span>
+const config = `<span class="d"># ${SHOP.config}</span>
 [route]
 commands = ${list(SHOP.commands)}
 renders = ${list(SHOP.renders)}`;
@@ -30,22 +30,21 @@ const failed = `${prompt} <b>pnpm test</b>
  <span class="text-good">✓</span> src/cart.test.ts      <span class="d">14 tests</span>
  <span class="text-bad">✗</span> src/refunds.test.ts   <span class="d"> 1 of 9 failed</span>
 <span class="h">heatpipe: this ran on the machine. HEATPIPE=off in front of it runs it here.</span>
-${prompt} <b>HEATPIPE=off pnpm test</b>   <span class="d"># this one stays</span>
-${prompt} <b>heatpipe route off</b>       <span class="d"># all of them stay</span>`;
+${prompt} <b>HEATPIPE=off pnpm test</b>   <span class="d"># run this one locally</span>
+${prompt} <b>heatpipe route off</b>       <span class="d"># run everything locally</span>`;
 ---
 
 <section id="route" class="part">
-  <h2 class="title">How does it know what's heavy?</h2>
+  <h2 class="title">How it decides what to send</h2>
   <p class="mt-5 max-w-[40ch] text-[clamp(20px,2vw,28px)] leading-[1.35] tracking-[-.015em]">
-    It doesn't guess. Your project has a short list, and heatpipe keeps the time.
+    Each project has a list of heavy commands. When you run one, heatpipe looks at how long it took last time and picks where to run it.
   </p>
 
   <div class="pair">
     <div>
-      <h3 class="subtitle">The list is yours</h3>
+      <h3 class="subtitle">You choose the commands</h3>
       <p class="mt-3 max-w-[50ch] text-soft">
-        <code>heatpipe init</code> reads your project and proposes one: its test and type check scripts, its test runners, its renders. You strike out what
-        should stay. Builds aren't on it, as what they make would stay on the machine.
+        <code>heatpipe init</code> looks at your project and suggests a list: test and type check scripts, test runners, renders. Edit it however you like. It leaves out builds, because git usually ignores their output, so it wouldn't be copied back.
       </p>
     </div>
     <Term class="pt-1.5" html={config} />
@@ -53,23 +52,22 @@ ${prompt} <b>heatpipe route off</b>       <span class="d"># all of them stay</sp
 
   <div class="pair">
     <div>
-      <h3 class="subtitle">Only those are caught</h3>
+      <h3 class="subtitle">Small wrappers catch them</h3>
       <p class="mt-3 max-w-[50ch] text-soft">
-        Tiny programs named <code>pnpm</code>, <code>node</code> or <code>tsc</code> stand in front of the real ones, and look for your list in what was
-        typed. So it works the same for you, a script, a git hook, Claude Code and Codex.
+        heatpipe puts wrapper scripts named <code>pnpm</code>, <code>node</code>, <code>tsc</code> and so on first in your <code>PATH</code>. If the command isn't on your list, the wrapper starts the real program, which adds about 3 ms. Scripts, git hooks, Claude Code and Codex all go through the same wrappers.
       </p>
     </div>
     <ul class="grid content-start gap-6 pt-2 text-[clamp(14px,1.12vw,16px)]">
       <li class="way straight"><code>git status</code><i class="wire"></i><span>git</span></li>
-      <li class="way"><code>pnpm install</code><i class="wire"></i><i class="gate"></i><i class="wire"></i><span>pnpm <small>3 ms later</small></span></li>
+      <li class="way"><code>pnpm install</code><i class="wire"></i><i class="gate"></i><i class="wire"></i><span>pnpm <small>+3 ms</small></span></li>
       <li class="way caught"><code>pnpm test</code><i class="wire"></i><i class="gate"></i><i class="wire"></i><span>heatpipe decides</span></li>
     </ul>
   </div>
 
   <div id="try" class="mt-[clamp(56px,6.4vw,96px)] scroll-mt-10">
-    <h3 class="subtitle">Then it asks if the trip is worth it</h3>
+    <h3 class="subtitle">Then it picks where to run them</h3>
     <p class="mt-3 max-w-[50ch] text-soft">
-      <span class="js-only">Type any command. The answer comes from heatpipe's own code, running here in your browser.</span>
+      <span class="js-only">Type a command to see what would happen. This is heatpipe's own routing code, running in your browser.</span>
     </p>
     <form autocomplete="off">
       <label class="line">
@@ -91,8 +89,8 @@ ${prompt} <b>heatpipe route off</b>       <span class="d"># all of them stay</sp
         <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2" role="group" aria-labelledby="a-machine">
           <span id="a-machine">A machine is</span>
           <span class="inline-flex rounded-full bg-chosen p-[3px]">
-            <button type="button" class="chip pick" data-up="yes" aria-pressed="true">up</button>
-            <button type="button" class="chip pick" data-up="no" aria-pressed="false">not up</button>
+            <button type="button" class="chip pick" data-up="yes" aria-pressed="true">running</button>
+            <button type="button" class="chip pick" data-up="no" aria-pressed="false">not running</button>
           </span>
         </div>
       </div>
@@ -120,10 +118,9 @@ ${prompt} <b>heatpipe route off</b>       <span class="d"># all of them stay</sp
 
   <div class="pair">
     <div>
-      <h3 class="subtitle">When in doubt, it runs on your laptop</h3>
+      <h3 class="subtitle">If something goes wrong, it runs locally</h3>
       <p class="mt-3 max-w-[50ch] text-soft">
-        Until a command has been sent, whatever goes wrong means that it runs where it always did, as if heatpipe weren't there. If one fails on the
-        machine, heatpipe says where it ran, so you never wonder.
+        If a command can't be sent, because you're offline or no machine is available, it runs on your laptop as usual. If it fails on the machine, heatpipe adds a line saying that it ran there, in case that turns out to be the reason.
       </p>
     </div>
     <Term class="pt-1.5" html={failed} />

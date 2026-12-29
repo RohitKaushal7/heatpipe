@@ -174,7 +174,7 @@ test("what only starts another command is looked through, as a shell would find 
       expect.stringMatching(/heatpipe why -- pnpm test$/),
     ]);
   expect(says("env API_URL=1 pnpm test").why[0]).toStartWith("here: API_URL is set for it");
-  expect(says("bash -c 'pnpm test'")).toMatchObject({ verdict: "It depends on what it starts", why: [] });
+  expect(says("bash -c 'pnpm test'")).toMatchObject({ verdict: "Depends on what it runs", why: [] });
 });
 
 test("in a browser, the patterns for secrets match what they do in Bun", () => {

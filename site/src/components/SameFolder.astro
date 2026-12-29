@@ -12,23 +12,23 @@ const digits = [
     .update(`blob ${Buffer.byteLength(code)}\0${code}`)
     .digest("hex"),
 ].map((c) => Number.parseInt(c, 16));
-const same = "The same, so it starts.";
+const same = "The hashes match, so the command starts.";
 ---
 
 <section id="same" class="part">
-  <h2 class="title">The same folder, or it doesn't start</h2>
+  <h2 class="title">The machine runs exactly what you have</h2>
   <p class="mt-6 max-w-[58ch] text-soft">
-    The laptop takes a fingerprint of every byte it sends. The machine works out its own, and runs nothing until the two match.
-    <span class="js-only">Change the file and see.</span>
+    heatpipe hashes the files it sends. The machine hashes its own copy, and only starts the command if both hashes are the same.
+    <span class="js-only">Edit the file to try it.</span>
   </p>
   <div class="mt-14 grid gap-x-[clamp(24px,5vw,80px)] gap-y-9 md:grid-cols-2">
     <div class="min-w-0">
-      <h3 class="font-semibold">Your laptop <span class="font-normal text-dim">src/cart.ts, not committed</span></h3>
+      <h3 class="font-semibold">Your laptop <span class="font-normal text-dim">src/cart.ts, uncommitted</span></h3>
       <textarea class="file bg-chosen caret-glow" readonly rows="6" spellcheck="false" autocapitalize="off" aria-label="src/cart.ts on your laptop" set:text={code} />
       <div class="digits" data-bars aria-hidden="true">{digits.map((d) => <i style={`--digit:${d}`} />)}</div>
     </div>
     <div class="min-w-0">
-      <h3 class="font-semibold">The machine <span class="font-normal text-dim">src/cart.ts, as it arrived</span></h3>
+      <h3 class="font-semibold">The machine <span class="font-normal text-dim">its copy of src/cart.ts</span></h3>
       <pre class="file text-soft" data-theirs set:text={code} />
       <div class="digits" data-bars aria-hidden="true">{digits.map((d) => <i style={`--digit:${d}`} />)}</div>
     </div>
@@ -38,11 +38,11 @@ const same = "The same, so it starts.";
     aria-live="polite"
     data-verdict
     data-same={same}
-    data-differs="Not the same yet. Nothing runs. One file is on its way."
+    data-differs="The hashes don't match yet. heatpipe is sending the change."
   >
     {same}
   </p>
-  <p class="max-w-[58ch] text-soft">New files that look like secrets, as <code>.env</code>, stay on the laptop, and so does what git ignores, unless you name it.</p>
+  <p class="max-w-[58ch] text-soft">New files that look like secrets, such as <code>.env</code>, are never sent. Files that git ignores aren't either, unless you ask for them.</p>
 </section>
 
 <script>

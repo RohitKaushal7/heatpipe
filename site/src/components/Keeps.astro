@@ -1,23 +1,26 @@
 ---
 const promises = [
   [
-    "No server and no account of ours",
-    "Your laptop talks to machines in your own cloud account, or to one that you have. Nothing sits in between.",
-  ],
-  ["Keeps your logins at home", "No tokens, dotfiles or SSH agent go to a rented machine."],
-  [
-    "Never deletes what it didn't make",
-    "Your laptop deletes one only if its own record and the cloud's name, id and tag all agree.",
+    "No heatpipe server",
+    "There is nothing to sign up for. Your laptop connects directly to machines in your own cloud account, or to a Linux machine you already have.",
   ],
   [
-    "Goes on when you don't",
-    "Close the lid during a run, and it goes on. Be back within the hour, and the command picks it up again.",
+    "Your credentials stay on your laptop",
+    "heatpipe never copies your API tokens, dotfiles or SSH agent to a machine.",
+  ],
+  [
+    "It only deletes its own machines",
+    "Before your laptop deletes a machine, heatpipe's own record has to match the name, id and tag in the cloud.",
+  ],
+  [
+    "You can close the lid",
+    "The command keeps running. If you're back within an hour, it reconnects and carries on where it was.",
   ],
 ];
 ---
 
 <section class="part">
-  <h2 class="title">It keeps to itself</h2>
+  <h2 class="title">Safety and privacy</h2>
   <ul class="mt-12 grid gap-x-gap gap-y-8 md:grid-cols-2">
     {
       promises.map(([what, how]) => (
