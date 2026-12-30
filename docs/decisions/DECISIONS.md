@@ -286,4 +286,6 @@ Which machine is the extra one isn't stored. It is any that is there while an ol
 nothing has to be changed when the first one goes. Commands fill the oldest first, so the extra one runs empty by itself. It isn't saved: it knows nothing that the
 first doesn't. The limit counts every machine in the record, also one that is being deleted or may never have been made, because each of them could cost money. The
 price: for a minute or two there may be one machine less than allowed, and for up to an hour if the cloud never said whether it made one. A connection that breaks for a moment is
-no reason to start one either, though nobody can tell then how long the wait is. At Oracle this is only tested against a stand-in for its API.
+no reason to start one either, though nobody can tell then how long the wait is. The three runs of D-31 that failed together all passed at DigitalOcean with
+two machines allowed, after 124, 238 and 244 s: the second machine was asked for after a minute and took the third run. At Oracle this is only tested against a stand-in
+for its API.
