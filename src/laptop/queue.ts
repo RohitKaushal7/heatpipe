@@ -19,6 +19,13 @@ const gb = (bytes: number) => {
   const n = bytes / 2 ** 30;
   return n >= 10 ? Math.round(n) : Number(n.toFixed(1));
 };
+/** Why there is no room, for somebody who asks beforehand. */
+export function whyNoRoom(w: Pick<Waits, "lacks" | "needs" | "free">): string {
+  if (w.lacks === "cpus") return "its CPUs are busy";
+  return w.lacks === "turn"
+    ? "others have waited longer"
+    : `${gb(w.free)} GB free, and it needs about ${gb(w.needs)} GB`;
+}
 const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th"}`;
 export function howLong(ms: number): string {
   return ms < 60_000 ? "less than a minute" : `about ${Math.round(ms / 60_000)} min`;
@@ -45,16 +52,17 @@ export function makeQueue(o: {
   let last: Plan["wait"] = [];
   let looking: Timer | null = null;
 
+  const asking = (now: number) =>
+    [...all.values()].map(({ id, may, needs, cpus, isNow, since }): Asking => {
+      return { id, may, needs, cpus, isNow, waited: Math.max(0, now - since) };
+    });
   function look(): void {
     if (looking) clearTimeout(looking);
     looking = null;
     last = [];
     if (all.size === 0) return;
     const now = o.now();
-    const queue = [...all.values()].map(({ id, may, needs, cpus, isNow, since }): Asking => {
-      return { id, may, needs, cpus, isNow, waited: Math.max(0, now - since) };
-    });
-    const { give, wait } = plan(o.places(), queue, o.options);
+    const { give, wait } = plan(o.places(), asking(now), o.options);
     for (const { id, place } of give) {
       const e = all.get(id)!;
       all.delete(id);
@@ -83,6 +91,11 @@ export function makeQueue(o: {
     },
     /** How it stands with one that waits. Null if it doesn't. */
     of: (id: string): Waits | null => (all.has(id) ? (last.find((w) => w.id === id) ?? null) : null),
+    /** How it would stand with one that asks now, on this machine. Null: it would go at once. */
+    would(w: Omit<Asking, "id" | "waited" | "may">, place: Place): Waits | null {
+      const one: Asking = { ...w, id: "would", waited: 0, may: [place.account] };
+      return plan([place], [...asking(o.now()), one], o.options).wait.find((x) => x.id === "would") ?? null;
+    },
     has: (id: string): boolean => all.has(id),
     get size() {
       return all.size;

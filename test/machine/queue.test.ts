@@ -18,6 +18,8 @@ let d: Awaited<ReturnType<typeof desk>>;
 beforeAll(async () => {
   d = await desk("queue");
   await makeBox({ ...d.account, memory: 2, cpus: 4 }, { memory: 2 * GB, cpus: 4 }, () => {});
+  const s = await start();
+  await s.l.heatpipe(s.dir, ["run", "--", "true"]); // (which sets heatpipe up in it)
 }, 300_000);
 afterEach(closeLaptops);
 afterAll(closeLaptops);

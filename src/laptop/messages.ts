@@ -48,8 +48,9 @@ export type ToDaemon =
   /** Said before a run is sent, so that no run is ever unknown here. */
   | { t: "run"; id: string; machine: string; command: string; route?: Route }
   | { t: "ended"; id: string; code: number; cpuMs?: number; ram?: number }
-  /** `live`: from someone who goes on looking and asks every second, so what costs something is left as it was. */
-  | { t: "status"; live?: boolean }
+  /** `live`: from someone who goes on looking and asks every second, so what costs something is left as it was. `for`: how would this
+   * command fare that isn't there yet? */
+  | { t: "status"; live?: boolean; for?: { project: string; key: string; rule: string | null } }
   /** `stray`: also one that isn't in the record; a person has typed its name. */
   | { t: "down"; name?: string; force: boolean; stray?: boolean }
   /** Forget the saved image of this account, or of the only one. */
@@ -80,8 +81,9 @@ export type Waiting = {
   for: number;
   why: "machine" | "base";
   /** Its machine is up and full, and this is how it stands in the queue. */
-  room?: Pick<Waits, "nth" | "lacks" | "needs" | "free" | "ms">;
+  room?: Room;
 };
+export type Room = Pick<Waits, "nth" | "lacks" | "needs" | "free" | "ms">;
 export type Status = {
   accounts: (
     | (AccountStatus & {
@@ -102,4 +104,6 @@ export type Status = {
   /** It was asked for as `live`, and this daemon knows what that means. */
   live?: true;
   waiting?: Waiting[];
+  /** For the command that was asked about: how it would stand on each machine that is up, by its name. Null: it would go at once. */
+  would?: Record<string, Room | null>;
 };

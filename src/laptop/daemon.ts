@@ -23,12 +23,12 @@ import { type Needs, openDb, type RunRow } from "./db.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
 import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
-import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts";
+import type { FromDaemon, Need, Room, Status, ToDaemon, Waiting } from "./messages.ts";
 import { sweepOutput } from "./output.ts";
 import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import { makeQueue } from "./queue.ts";
-import type { Going, Job, Place } from "./room.ts";
+import type { Going, Job, Place, Waits } from "./room.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
@@ -41,6 +41,7 @@ import { askWatcher, keyName } from "./watcher.ts";
 
 /** Where the daemon listens. */
 export const daemonSocket = () => path.join(socketDir(), "daemon.sock");
+const roomOf = ({ nth, lacks, needs, free, ms }: Waits): Room => ({ nth, lacks, needs, free, ms });
 const isAlive = (p: { pid: number; start: string }) => whereIs(p.pid, p.start) === "running";
 
 /** On the desktop, if there is one. The commands say it too. */
@@ -391,8 +392,11 @@ export async function runDaemon(): Promise<void> {
           db.endRun(msg.id, { code, at: Date.now(), cpuMs, ram });
           if (command) command.isIn = false;
           queue.look();
-        } else if (msg.t === "status") await wire.send({ t: "status", status: await status(msg.live === true) });
-        else if (msg.t === "down") {
+        } else if (msg.t === "status") {
+          const now = await status(msg.live === true);
+          if (msg.for) now.would = await wouldBe(msg.for);
+          await wire.send({ t: "status", status: now });
+        } else if (msg.t === "down") {
           const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
           await wire.send(got);
         } else if (msg.t === "rebuild") {
@@ -438,7 +442,7 @@ export async function runDaemon(): Promise<void> {
       const { account } = one;
       const w = queue.of(one.id);
       if (w) {
-        const room = { nth: w.nth, lacks: w.lacks, needs: w.needs, free: w.free, ms: w.ms };
+        const room = roomOf(w);
         const said = { command, project: project.key, account, machine: w.place, for: performance.now() - waitsSince };
         return [{ ...said, why: "machine", room }];
       }
@@ -755,6 +759,17 @@ export async function runDaemon(): Promise<void> {
     label: (name) => owns.get(name)?.account.host ?? "the machine",
     options: { mayStart: [], after: () => Number.POSITIVE_INFINITY },
   });
+  /** How a command would fare that isn't there yet, on each machine that is up. */
+  async function wouldBe(c: { project: string; key: string; rule: string | null }): Promise<Status["would"]> {
+    const up = (await all()).filter((x) => x.isUp);
+    const needs = needsOf(c.project, c);
+    return Object.fromEntries(
+      up.map((x) => {
+        const w = queue.would({ needs }, placeOf(x));
+        return [x.name, w && roomOf(w)];
+      }),
+    );
+  }
   /** Waits until its machine has room for the command. False: the machine went, or can't be reached for a while. */
   async function hasRoom(command: Command, c: Contact, say: Say): Promise<boolean> {
     if (!commands.has(command)) return true; // (it left. What it asked for comes all the same, for the next one)

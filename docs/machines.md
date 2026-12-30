@@ -16,6 +16,30 @@ run of the maximum length might not finish before the machine is 23 hours old.
 
 heatpipe doesn't start a machine if the monthly limit (`monthly_limit`) is reached, or while there is a machine that it can't delete.
 
+## When a machine is full
+
+Commands on a machine run at the same time as long as there is room for them. A command waits if the machine doesn't have enough free memory for it, or if
+it and the running commands together would use more than one and a half times the machine's cores. While it waits, it tells you why, where it is in the
+queue and about how long it will take:
+
+```
+heatpipe: waiting for room on the machine: needs about 13 GB, 5 GB free. 2nd in line, about 3 min
+```
+
+- **It runs your files as they were when you pressed Enter**, even if you edit, commit or switch branches while it waits.
+- **First come, first served.** A command that fits may go ahead of one that doesn't, but for no longer than two minutes. After that, the room is kept
+  for the one that has been waiting.
+- **Small commands don't wait**: those that took less than 20 seconds and less than 2 GB in their last three runs. `heatpipe shell` doesn't wait either.
+- A command that needs more than the whole machine runs when nothing else does.
+- Ctrl-C takes it out of the queue. If the laptop goes to sleep, the queue continues when it wakes up.
+
+heatpipe knows how much a command needs from its last three runs on a machine: the most memory and the most cores (on average over a run) that it used. If
+the command has never run, heatpipe uses what is usual for commands with the same rule, or else a quarter of the machine. After a minute it goes by
+what the command is really using. `--cpus N` counts as N cores.
+
+If a command runs out of memory anyway, the kernel stops one of its programs. heatpipe tells you how much memory the run had, and the next time it waits
+until there is more. It never runs a command again by itself.
+
 ## When a machine is deleted
 
 - **After ten idle minutes** (`idle_minutes`). A machine isn't idle while a command is running, a result hasn't been fetched yet, `--keep` is holding

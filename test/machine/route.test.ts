@@ -58,6 +58,9 @@ function type(s: Cloudy, script: string, env: Record<string, string> = {}) {
   return { proc, end: async () => all.then(([out, err, code]) => ({ out, err, code })) };
 }
 const go = (s: Cloudy, script: string, env?: Record<string, string>) => type(s, script, env).end();
+const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
+/** What `heatpipe why` says of a line that somebody types. */
+const whyOf = async (s: Cloudy, line: string) => (await go(s, `'${process.execPath}' '${CLI}' why -- ${line}`)).out;
 /** As if commands like it had taken so long. */
 function took(s: Place, seconds: number) {
   const row = { command: "bun heavy.ts", rule: "bun heavy.ts", because: "short", reason: "a test says so" };
@@ -104,7 +107,14 @@ test.concurrent("on a full machine a long command waits beyond its patience for 
   const start = performance.now();
   const second = go(s, "bun heavy.ts 'echo second'");
   await Bun.sleep(2000);
+  // (the free part and the needed one are of the same memory, whatever this laptop has)
+  expect(await whyOf(s, "bun heavy.ts 'echo second'")).toMatch(
+    /^on the machine, after about \d min: [\d.]+ GB free, and it needs about [\d.]+ GB\nrule: /,
+  );
   took(s, 3);
+  expect(await whyOf(s, "bun heavy.ts 'echo third'")).toMatch(
+    /^on your laptop: the machine has no room at the moment, and similar commands take about 3 s\nrule: /,
+  );
   expect(await go(s, "bun heavy.ts 'echo third'")).toEqual({ out: "here\nthird\n", err: "", code: 0 });
   expect(performance.now() - start).toBeLessThan(10_000);
   const { out, err, code } = await second;
@@ -390,10 +400,7 @@ test.concurrent("a command that fails there says that it was there, and how to r
 
 test.concurrent("heatpipe why says where a command would run and because of what, and runs nothing", async () => {
   const s = await start();
-  const why = async (...argv: string[]) => {
-    const line = `'${process.execPath}' '${path.resolve(import.meta.dir, "../../src/cli.ts")}' why -- ${argv.join(" ")}`;
-    return (await go(s, line)).out;
-  };
+  const why = (...argv: string[]) => whyOf(s, argv.join(" "));
   expect(await why("bun", "heavy.ts")).toMatch(
     /^on the machine, if one is ready within 75 s, otherwise on your laptop: none is up, and it has never run/,
   );

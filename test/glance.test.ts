@@ -10,7 +10,17 @@ const NONE: Past = { machines: [], runs: [], minutes: [], routing: [], images: [
 const of = (boxes: (typeof FLEETS)["one"], o: Partial<Status> = {}) => glance(statusOf(boxes, NOW, o), NOW);
 
 test("nothing up is said in as many words, with nothing that changes by itself", () => {
-  const none = { v: 1, state: "none", machines: 0, heat: [], first: null, more: 0, goesAt: null, needs: null };
+  const none = {
+    v: 1,
+    state: "none",
+    machines: 0,
+    heat: [],
+    first: null,
+    more: 0,
+    waiting: 0,
+    goesAt: null,
+    needs: null,
+  };
   expect(of(FLEETS.none)).toEqual(none as ReturnType<typeof glance>);
   expect(glance(statusOf([], NOW + 5000), NOW + 5000)).toEqual(of(FLEETS.none));
 });
@@ -50,6 +60,8 @@ test("one command is named, short, and the others are counted", () => {
   const g = of(FLEETS.three);
   expect([g.machines, g.more]).toEqual([3, 4]);
   expect(g.first).toEqual({ command: "python train.py --epochs 3", at: NOW - 108 * SECOND, waits: false });
+  // How many wait for room on a full machine is told apart from what else there is.
+  expect([of(FLEETS.three).waiting, of(FLEETS.full).waiting, of(FLEETS.full).more]).toEqual([0, 3, 4]);
   expect(of([FLEETS.three[1]!]).first).toEqual({ command: "go test ./...", at: NOW - 11 * SECOND, waits: true });
   const long = statusOf(FLEETS.one, NOW);
   long.running = [{ ...long.running[0]!, command: `bash -c export A=1; pnpm test ${"x".repeat(500)}\u001b[31m\nmore` }];

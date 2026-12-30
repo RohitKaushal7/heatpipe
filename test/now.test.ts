@@ -121,6 +121,55 @@ test("what waits says what for", () => {
   expect(sent.s.lines()[rowOf(sent.s, "go vet")]).toContain("on its way");
 });
 
+test("what waits for room is a list of its own, in its order, with what each needs and when it should start", () => {
+  for (const size of SIZES) {
+    const { s, spots } = draw(FLEETS.full, { size });
+    const [title, first, second, third] = ["Waiting for room", "packages/reel", "cargo build", "bun run render"].map(
+      (t) => rowOf(s, t),
+    ) as [number, number, number, number];
+    expect([first, second, third]).toEqual([title + 1, title + 2, title + 3]);
+    expect(title).toBeGreaterThan(rowOf(s, "● pnpm test packages/co"));
+    expect(rowOf(s, "Finished")).toBeGreaterThan(third);
+    const line = (y: number) => s.lines()[y]!.trimEnd();
+    expect(line(title)).toMatch(/needs .*starts$/);
+    expect(line(first)).toMatch(/◌ pnpm test packages\/reel .*shop .*13\.0 GB +~30 s$/);
+    expect(line(second)).toMatch(/9\.2 GB +~4 min$/);
+    expect(line(third)).toMatch(/8\.0 GB$/); // (nobody can tell)
+    expect(s.lines()[3]).toContain("2 runs on 1 machine   3 wait for room");
+    // They can be chosen like all others, and don't hang from the machine.
+    expect(spots.filter((x) => "run" in x.is && x.y >= first && x.y <= third).length).toBe(3);
+    expect(line(first)).not.toMatch(/[│╰]/);
+  }
+  const wide = draw(FLEETS.full, { size: [123, 38] }).s;
+  expect(wide.lines()[rowOf(wide, "packages/reel")]).toContain("for CPUs");
+  expect(wide.lines()[rowOf(wide, "cargo build")]).toContain("for memory");
+  expect(wide.lines()[rowOf(wide, "bun run render")]).toContain("for its turn");
+  // The numbers are above one another, with those of the commands that run and that are over.
+  const ends = (y: number) => /^.*? GB/.exec(wide.lines()[y]!)![0].length;
+  expect(ends(rowOf(wide, "packages/reel"))).toBe(ends(rowOf(wide, "● pnpm test packages/pl")));
+});
+
+test("a long queue, and a small window: the queue gives way before what runs does, and says how many there are more", () => {
+  const long = { ...FLEETS.full[0]!, queue: Array.from({ length: 30 }, (_, i) => ({ ...FLEETS.full[0]!.queue![0]!, command: `job ${i}` })) }; // biome-ignore format: a line
+  for (const size of SIZES)
+    for (const boxes of [[long], [long, ...FLEETS.three.slice(1)]]) {
+      const { s } = draw(boxes, { size });
+      for (const text of ["● pnpm test packages/pl", "● pnpm test packages/co"]) rowOf(s, text);
+      const shown = s.lines().filter((l) => /◌ job \d+ /.test(l)).length;
+      expect(shown).toBeGreaterThan(0);
+      expect(s.toString()).toContain(`and ${30 - shown} more`);
+      expect(s.lines()[rowOf(s, "◌ job 0 ") - 1]).toContain("Waiting for room");
+    }
+  const runs = Array.from({ length: 14 }, (_, i) => ({
+    ...FLEETS.one[0]!.runs![0]!,
+    id: `m${i}`,
+    command: `run ${i}`,
+  }));
+  const { s } = draw([{ ...long, runs }], { size: [80, 24] });
+  expect(s.lines().filter((l) => /● run \d+ /.test(l)).length).toBeGreaterThan(9);
+  expect(s.lines()[3]).toContain("30 wait for room");
+});
+
 test("machines lose their graphs before they lose the gap between them", () => {
   /** Lines from one machine's name to the next one's, less its commands. */
   const shape = (n: number, height: number) => {

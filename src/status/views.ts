@@ -1,6 +1,6 @@
 import { type Account, isCloud, type Listed } from "../laptop/config.ts";
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
-import { GOING, type Status } from "../laptop/messages.ts";
+import { GOING, type Status, type Waiting } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
 import {
   allBusy,
@@ -68,6 +68,8 @@ export type RunNow = {
   state: "waits" | "runs" | "held" | "over";
   /** `way`: it has its machine, and is being sent there. */
   waitsFor?: "machine" | "base" | "way" | "room";
+  /** It waits for room on its machine, and this is how it stands in the queue. */
+  room?: NonNullable<Waiting["room"]>;
   /** When it began, or began to wait. */
   at: number;
   endedAt: number | null;
@@ -188,7 +190,8 @@ export function nowView(
     const isUp = w.machine !== null && machines.some((m) => m.name === w.machine && m.state !== "starting");
     return {
       ...{ id: `waits ${n} ${text}`, command: w.command, project: projectName(w.project), machine, state: "waits" },
-      ...{ waitsFor: w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
+      ...{ waitsFor: w.room ? "room" : w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
+      ...(w.room ? { room: w.room } : {}),
       ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null, stayed: null },
     };
   });
@@ -220,7 +223,7 @@ export function nowView(
     machines: machines.toSorted((a, b) => Number(a.own) - Number(b.own) || (a.madeAt ?? 0) - (b.madeAt ?? 0)),
     runs: [
       ...running.map((r) => runOf(r, "runs")),
-      ...waiting,
+      ...waiting.toSorted((a, b) => (a.room?.nth ?? 0) - (b.room?.nth ?? 0)),
       ...over.slice(0, OVER).map((r) => runOf(r, held.has(r.id) ? "held" : "over")),
     ],
     share: stayed(p, heardAt || Date.now(), 30)?.share ?? null,

@@ -3,7 +3,7 @@ import type { Status } from "../laptop/messages.ts";
 import { isOff } from "../laptop/stand-ins.ts";
 import { brokenBase, watcherTrouble } from "../status/needs.ts";
 import { projectName } from "../status/past.ts";
-import { clean, cut } from "../status/sheet.ts";
+import { clean, cut, memory } from "../status/sheet.ts";
 import { UsageError } from "./common.ts";
 import { askOnce } from "./down.ts";
 import { shellCommand } from "./shell.ts";
@@ -80,6 +80,13 @@ export function statusText(s: Status, now: number, isTurnedOff = false): string 
   for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${typed(k.command)}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");
   for (const r of s.running) lines.push(`  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(now - r.at)})`);
+  const queue = (s.waiting ?? []).flatMap((w) => (w.room ? [{ ...w, room: w.room }] : []));
+  if (queue.length > 0) lines.push("", "waiting for room");
+  for (const { room, ...w } of queue.toSorted((a, b) => a.room.nth - b.room.nth)) {
+    const why = { memory: "waits for memory", cpus: "waits for CPUs", turn: "waits for its turn" }[room.lacks];
+    const starts = room.ms === null ? "" : `, starts in about ${span(room.ms)}`;
+    lines.push(`  ${typed(w.command)}  (${projectName(w.project)}, needs ${memory(room.needs)}, ${why}${starts})`);
+  }
   const ended = s.last.filter((r) => r.endedAt !== null);
   if (ended.length > 0) lines.push("", "last");
   for (const r of ended)

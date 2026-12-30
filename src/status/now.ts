@@ -32,6 +32,8 @@ const SHAPES: Shape[] = [
   { head: 1, gap: 1 },
   { head: 1, gap: 0 },
 ];
+/** With a blank line and a title, and the most of it that others make room for. */
+const queueLines = (queued: number) => (queued > 0 ? Math.min(6, queued) + 2 : 0);
 type Group = { machine: MachineNow; runs: RunNow[]; more: number };
 type Columns = { x: number; end: number; right: number; isWide: boolean; hasRam: boolean };
 /** The axis from `x` to `end`, and the numbers after it. Too narrow for an axis, the numbers alone say it. */
@@ -48,22 +50,27 @@ function columns(s: Sheet, head: 1 | 3): Columns {
  * the finished ones go before a machine does, and a machine before an output that is open. */
 function arrange(
   n: NowView,
-  o: { top: number; foot: number; isOpen: boolean },
+  o: { top: number; foot: number; isOpen: boolean; queued: number },
 ): { shape: Shape; groups: Group[]; left: number } {
-  const { top, foot, isOpen } = o;
+  const { top, foot, isOpen, queued } = o;
   const all = n.machines.map((machine) => ({
     machine,
-    runs: n.runs.filter((r) => r.machine === machine.name && (r.state === "runs" || r.state === "waits")),
+    runs: n.runs.filter((r) => r.machine === machine.name && (r.state === "runs" || r.state === "waits") && !r.room),
   }));
   const heads = ({ head, gap }: Shape, k = all.length) => Math.max(0, k * (head + gap) - gap);
   const some = all.reduce((sum, g) => sum + Math.min(8, g.runs.length), 0);
   // (a blank line, a title, and the finished ones)
-  const good = SHAPES.find((shape) => top + heads(shape) + some + 2 + FINISHED <= foot);
+  const good = SHAPES.find((shape) => top + heads(shape) + some + queueLines(queued) + 2 + FINISHED <= foot);
   const shape = good ?? SHAPES.at(-1)!;
   /** What the first k machines take, each with a line for its commands, and the line that says how many more there are. */
   const base = (k: number) => heads(shape, k) + (k < all.length ? 1 : 0);
   const least = (k: number) => base(k) + all.slice(0, k).filter((g) => g.runs.length > 0).length;
-  const rooms = [foot - top - 2 - (good || isOpen ? FINISHED : 1), ...(isOpen ? [] : [foot - top])];
+  // The queue has a few lines if that costs no command that runs its own.
+  const every = heads(SHAPES.at(-1)!) + all.reduce((sum, g) => sum + g.runs.length, 0);
+  const few = queueLines(Math.min(2, queued));
+  const till =
+    top + every + few + (isOpen ? 2 + FINISHED : 0) <= foot ? foot - (good ? queueLines(queued) : few) : foot;
+  const rooms = [till - top - 2 - (good || isOpen ? FINISHED : 1), ...(isOpen ? [] : [till - top])];
   const room = rooms.find((lines) => least(all.length) <= lines) ?? rooms.at(-1)!;
   let machines = all.length;
   while (machines > 1 && least(machines) > room) machines--;
@@ -108,7 +115,9 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
   const foot = s.height - 3;
   const top = drawLead(s, n, isOld, now);
   const chosen = n.runs.find((r) => r.id === v.run) ?? null;
-  const { shape, groups, left } = arrange(n, { top, foot, isOpen: v.open && chosen !== null });
+  const queue = n.runs.filter((r) => r.room);
+  const isOpen = v.open && chosen !== null;
+  const { shape, groups, left } = arrange(n, { top, foot, isOpen, queued: queue.length });
   const c = columns(s, shape.head);
   const lit = chosen?.state === "runs" ? chosen : null;
   const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0, several: n.several };
@@ -138,8 +147,9 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
   if (left > 0) s.text(`and ${left} more ${left === 1 ? "machine" : "machines"}`, LEFT, y++, C.dim);
   if (groups.length === 0) y = drawNothing(s, n, top);
 
-  const under = drawLaptop(pen, n, groups, heads, { top, foot, below: y });
-  drawBelow(pen, n, { v, output, chosen, y: Math.max(y + 1, under + 1), foot });
+  const under = drawLaptop(pen, n, groups, heads, { top, foot: foot - queueLines(queue.length), below: y });
+  const below = drawQueue(pen, queue, { y: Math.max(y + 1, under + 1), foot, isOpen });
+  drawBelow(pen, n, { v, output, chosen, y: below, foot });
   drawEnd(s, v, n, now);
   return spots;
 }
@@ -175,7 +185,9 @@ function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
   s.text(lead, EDGE, 3, C.ink, { bold: true });
   const starting = n.machines.filter((m) => m.state === "starting").length;
   const more = starting > 0 ? (on > 0 ? `${starting} more starting` : `${count(starting, "machine")} starting`) : "";
-  const said = isOld ? askingAgain(n.heardAt) : more;
+  const queued = n.runs.filter((r) => r.room).length;
+  const queue = queued > 0 && running.length > 0 ? `${queued} ${queued === 1 ? "waits" : "wait"} for room` : "";
+  const said = isOld ? askingAgain(n.heardAt) : [more, queue].filter(Boolean).join("   ");
   const at = EDGE + lead.length + 3;
   if (n.isOff && !isOld) {
     const what = "heatpipe is off";
@@ -391,8 +403,8 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const waits = {
     machine: "waits for the machine",
     base: "waits for the packages",
-    room: "waits for room",
     way: "on its way",
+    room: "waits for room", // (those are in a list of their own)
   }[r.waitsFor ?? "way"];
   let end = c.isWide ? c.x - 2 : c.end - 1;
   if (r.state === "waits") {
@@ -442,6 +454,38 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
   pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
+}
+/** What waits for room, in its order, from the left edge. Gives the line after it, and one more. */
+function drawQueue(pen: Pen, queue: RunNow[], o: { y: number; foot: number; isOpen: boolean }): number {
+  const { s, c, chosen, isOld } = pen;
+  const { y, foot, isOpen } = o;
+  const free = foot - y - 1 - (isOpen ? 2 + FINISHED : 0);
+  if (queue.length === 0 || free < 1) return y;
+  // (a few of the finished ones beneath it, if it has some lines itself)
+  const rows = Math.min(queue.length, Math.max(Math.min(free, 2), free - 3));
+  const shown = queue.slice(0, rows < queue.length ? rows - 1 : rows);
+  const [needs, end] = [c.end + (c.hasRam ? 20 : 10), c.isWide ? c.x - 2 : c.end - 1];
+  s.text("Waiting for room", EDGE, y, C.ink, { bold: true });
+  s.right("needs", needs, y, C.dim);
+  s.right("starts", c.right, y, C.dim);
+  for (const [i, r] of shown.entries()) {
+    const at = y + 1 + i;
+    const isOn = r.id === chosen;
+    if (isOn) {
+      s.ground(EDGE, at, c.right - EDGE, 1, C.chosen);
+      s.text("›", EDGE - 2, at, heat(0.72), { bold: true });
+    }
+    s.text("◌", EDGE, at, C.cold);
+    s.text(fit(gist(r.command), end - 22 - EDGE - 2), EDGE + 2, at, isOld ? C.soft : C.ink);
+    s.text(fit(r.project, 9), end - 21, at, isOn ? C.soft : C.dim);
+    const why = { memory: "for memory", cpus: "for CPUs", turn: "for its turn" }[r.room!.lacks];
+    if (c.isWide) s.text(why, c.x, at, isOn ? C.soft : C.dim);
+    s.right(memory(r.room!.needs), needs, at, C.memory);
+    if (r.room!.ms !== null) s.right(`~${about(r.room!.ms)}`, c.right, at, isOld ? C.dim : C.soft);
+    pen.spots.push({ x: EDGE - 2, y: at, w: c.right - EDGE + 2, h: 1, is: runSpot(r) });
+  }
+  if (shown.length < queue.length) s.text(`and ${queue.length - shown.length} more`, EDGE + 2, y + rows, C.dim);
+  return y + rows + 2;
 }
 /** A run, and what can be done with it. */
 const runSpot = (r: RunNow): Spot["is"] => ({

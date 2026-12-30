@@ -43,15 +43,17 @@ cloud.
 
 | Your machine                                                          | What happens to the command                                                                              |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| answers                                                               | it runs there, even if the machine is busy                                                               |
+| answers                                                               | it runs there, and waits if there is no room for it                                                      |
 | is off                                                                | it waits 2 seconds, then goes to the next account. Later commands don't wait                             |
 | was reachable a minute ago but isn't now                              | it waits 10 seconds, so that a short Wi-Fi dropout doesn't start a machine that costs money              |
 | answers but isn't ready: just switched on, slow, or Docker is stopped | it waits up to 30 seconds and says what for, then goes to the next account                               |
 | is back                                                               | the next command runs there again                                                                        |
 | can't be reached while a command is running                           | the command keeps running for up to an hour, and your terminal reconnects if the machine is back by then |
 
+What "no room" means is explained in [machines.md](machines.md#when-a-machine-is-full). It goes by the limits that you gave heatpipe on that machine.
+
 A project that you allowed with `heatpipe allow` only uses that one account. `heatpipe allow desk` also moves a project there that has been running
-somewhere else. `heatpipe why -- <command>` shows which machine is up.
+somewhere else. `heatpipe why -- <command>` shows which machine is up, and whether the command would have to wait.
 
 ## What a command can reach
 

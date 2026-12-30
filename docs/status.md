@@ -8,18 +8,20 @@ Keeping the page open doesn't keep a machine alive, and it asks the cloud for ne
 
 ## Now
 
-This screen shows your laptop, a line to each machine, and under each machine the commands that are running on it or waiting for it.
+This screen shows your laptop, a line to each machine, and under each machine the commands that are running on it or waiting for it. If a machine is
+[full](machines.md#when-a-machine-is-full), the commands that wait for room are in a list below, in the order in which they will start.
 
-| On the page                       | What it means                                                                                                                                                                    |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a square                          | one core, coloured by its load over the last second. In a small window, or with more than 48 cores, a square stands for several cores                                            |
-| `cpu`, `ram`                      | the whole machine over the last two and a half minutes. `ram` is the memory that isn't available to a new program                                                                |
-| `6.6 cores  4.9 GB` next to a run | what the run is using, including everything it has started, even processes that only lived for a moment. The memory is what its processes don't share with others                |
-| the same next to a finished run   | its average number of cores, and the most memory it used                                                                                                                         |
-| `waits for the machine`           | the machine is starting. `waits for the packages` means that a base (the project's installed packages and caches) is being built, and `on its way` that the folder is being sent |
-| `on laptop`                       | a heavy command that ran on the laptop, with the reason                                                                                                                          |
-| `44 h of work moved off it`       | processor time used on machines since the first of the month                                                                                                                     |
-| `61°`                             | the temperature of the laptop's processor, if the system reports it. Above 70 the line below it turns red                                                                        |
+| On the page                       | What it means                                                                                                                                                                                                                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a square                          | one core, coloured by its load over the last second. In a small window, or with more than 48 cores, a square stands for several cores                                                                                                                                        |
+| `cpu`, `ram`                      | the whole machine over the last two and a half minutes. `ram` is the memory that isn't available to a new program                                                                                                                                                            |
+| `6.6 cores  4.9 GB` next to a run | what the run is using, including everything it has started, even processes that only lived for a moment. The memory is what its processes don't share with others                                                                                                            |
+| the same next to a finished run   | its average number of cores, and the most memory it used                                                                                                                                                                                                                     |
+| `waits for the machine`           | the machine is starting. `waits for the packages` means that a base (the project's installed packages and caches) is being built, and `on its way` that the folder is being sent                                                                                             |
+| `needs`, `starts`                 | in the list "Waiting for room": how much memory the command is expected to need, and in about how long it will start. `for CPUs` means that the machine has the memory but its cores are busy, and `for its turn` that the room is kept for a command that has waited longer |
+| `on laptop`                       | a heavy command that ran on the laptop, with the reason                                                                                                                                                                                                                      |
+| `44 h of work moved off it`       | processor time used on machines since the first of the month                                                                                                                                                                                                                 |
+| `61°`                             | the temperature of the laptop's processor, if the system reports it. Above 70 the line below it turns red                                                                                                                                                                    |
 
 Commands have short names here. `bash -c export A=1; time pnpm test` and `mise exec -- pnpm test` both show up as `pnpm test`. Above a command's
 output you can see it as it was typed, as far as it fits in the window.
@@ -134,7 +136,7 @@ After you switch to a smaller machine, only the minutes on that machine and on l
 
 - **A file to watch**: `heatpipe.json` in your runtime folder (`$XDG_RUNTIME_DIR`), which is kept in memory and which only you can read. The daemon
   writes it whenever something changes. It contains the state (starting, running, idle, or needs you), the load of the cores as six numbers, one
-  running command, and the time when the machine will be deleted. While a machine is up, the file is also written at least every 10 seconds. So if it
+  running command, how many commands wait for room, and the time when the machine will be deleted. While a machine is up, the file is also written at least every 10 seconds. So if it
   says that a machine is up but is more than 30 seconds old, the daemon that wrote it is gone. While no machine is up, nothing is written.
 - **`heatpipe status --follow`**, for as long as someone is looking closely. It prints one line of JSON with each machine, its account, cores and
   commands, the day in steps of five minutes, the latest commands and what each account has cost this month. When any of that changes it prints another

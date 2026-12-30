@@ -63,10 +63,14 @@ heatpipe uses the first line that applies:
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Something the command needs can't be sent (see below)                                       | on the laptop                                                  |
 | It always takes less than `always_here_under`                                               | on the laptop                                                  |
-| A machine is ready for the project                                                          | on the machine                                                 |
+| A machine is ready for the project and has room                                             | on the machine                                                 |
+| The machine is full, and the command took less than `here_under` last time                  | on the laptop                                                  |
+| The machine is full, and it took longer, or heatpipe has no times to go by                  | on the machine, [as soon as there is room][full]               |
 | No machine is ready, and it took less than `here_under` last time                           | on the laptop, while a machine starts in the background        |
 | No machine is ready, and it took longer, or heatpipe has no times to go by                  | on the machine if one is ready within 75 s, else on the laptop |
 | No machine is available: you're offline, the monthly limit is reached, or the cloud refuses | on the laptop                                                  |
+
+[full]: machines.md#when-a-machine-is-full
 
 "Last time" is the last run of the same command in the same folder. Runs on the laptop count first, and runs on the machine only if there are none. If
 this command has never run, heatpipe looks at the last 20 commands with the same rule and uses the time that three quarters of them stayed under. With
@@ -76,7 +80,9 @@ this command has never run, heatpipe looks at the last 20 commands with the same
 each of its cores is slower: a type check that takes 2 s on the laptop takes 6 s there, while 121 test files finish in half the time. heatpipe doesn't
 start a machine for such a command either.
 
-`heatpipe why -- pnpm test` shows where a command would run and why, without running it.
+The 75 seconds are for a machine that is still starting. A command that waits for room on a machine that is up stays in the queue for as long as it takes.
+
+`heatpipe why -- pnpm test` shows where a command would run and why, and whether it would have to wait, without running it.
 
 ## Getting the same result
 

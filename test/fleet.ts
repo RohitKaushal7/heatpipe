@@ -40,6 +40,15 @@ export type Box = {
   old?: boolean;
   runs?: Going[];
   waits?: { command: string; project: string; for: number; why: "machine" | "base" }[];
+  /** What waits for room on it, in its order. */
+  queue?: {
+    command: string;
+    project: string;
+    for: number;
+    gb: number;
+    ms: number | null;
+    lacks: "memory" | "cpus" | "turn";
+  }[];
 };
 const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
 const project = (name: string) => `${name}-0123abcd`;
@@ -85,6 +94,17 @@ const FILM: Going = { id: "f86a3b", command: "ffmpeg -i take-4.mov -preset slow 
 const TRAIN: Going = { id: "b05e61", command: "python train.py --epochs 3", project: "forecast", ago: 108 * SECOND, cores: 2.8, gb: 38, on: [0, 1, 2] }; // biome-ignore format: one thing a line
 
 const K3: Box = { name: "heatpipe-kvqmna", size: "c-16", cpus: 16, gb: 32, ago: 226 * SECOND, boot: 43 * SECOND, runs: [CARGO, WEB, FILM] }; // biome-ignore format: one thing a line
+/** Two large runs, and three more commands that wait for room. */
+const PLATFORM: Going = { id: "c1aa07", command: "pnpm test packages/platform", project: "shop", ago: 171 * SECOND, cores: 8.1, gb: 13.1, on: range(10) }; // biome-ignore format: one thing a line
+const CORE: Going = { id: "e90b14", command: "pnpm test packages/core", project: "shop", ago: 96 * SECOND, cores: 6.2, gb: 12.4, on: range(6, 10) }; // biome-ignore format: one thing a line
+const FULL: Box = {
+  ...{ name: "heatpipe-kvqmna", size: "c-16", cpus: 16, gb: 32, ago: 14 * MINUTE, boot: 47 * SECOND, runs: [PLATFORM, CORE] }, // biome-ignore format: a line
+  queue: [
+    { command: "pnpm test packages/reel", project: "shop", for: 95 * SECOND, gb: 13, ms: 30 * SECOND, lacks: "cpus" },
+    { command: "cargo build --release", project: "engine", for: 40 * SECOND, gb: 9.2, ms: 4 * MINUTE, lacks: "memory" },
+    { command: "bun run render.ts", project: "reel", for: 12 * SECOND, gb: 8, ms: null, lacks: "turn" },
+  ],
+};
 const NEW: Box = { name: "heatpipe-xhdwtr", size: "c-8", cpus: 8, gb: 16, ago: 12 * SECOND, boot: 44 * SECOND, state: "starting", waits: [{ command: "go test ./...", project: "ledger", for: 11 * SECOND, why: "machine" }] }; // biome-ignore format: one thing a line
 const OWN: Box = { name: "attic", size: "", cpus: 12, gb: 64, ago: 3 * DAY, boot: 0, own: true, runs: [TRAIN] };
 const shard = (id: string, n: number, on: number, cores: number, gb: number): Going => ({ id, command: `pnpm test --shard ${n}/2`, project: "shop", ago: 52 * SECOND, cores, gb, on: range(on) }); // biome-ignore format: one thing a line
@@ -103,7 +123,7 @@ const MANY: Box[] = [
   { name: "heatpipe-txpdgh", size: "c-48", cpus: 48, gb: 96, ago: 5 * MINUTE, boot: 51 * SECOND, runs: [shard("5c77e0", 2, 44, 37, 31)] }, // biome-ignore format: one thing a line
   { name: "heatpipe-mjgvcd", size: "c-4", cpus: 4, gb: 8, ago: 11 * MINUTE, boot: 39 * SECOND, idleFor: 6 * MINUTE },
 ];
-export const FLEETS = { one: [K3], three: [K3, NEW, OWN], seven: [K3, NEW, OWN, ...MANY], none: [] } satisfies Record<string, Box[]>; // biome-ignore format: one thing a line
+export const FLEETS = { one: [K3], three: [K3, NEW, OWN], seven: [K3, NEW, OWN, ...MANY], none: [], full: [FULL] } satisfies Record<string, Box[]>; // biome-ignore format: one thing a line
 
 /** The same with a second account, which has the machines of these names. */
 export function inTwo(s: Status, its: string[], account = "rohitkaushal7"): Status {
@@ -145,14 +165,23 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
         row({ id: r.id, machine: host(b), command: r.command, project: project(r.project), at: now - r.ago }),
       ),
     ),
-    waiting: boxes.flatMap((b) =>
-      (b.waits ?? []).map(
-        (w): Waiting => ({
-          ...{ ...w, project: project(w.project), account: "work" },
-          machine: w.why === "base" ? b.name : null,
-        }),
-      ),
-    ),
+    waiting: boxes.flatMap((b): Waiting[] => [
+      ...(b.waits ?? []).map((w) => ({
+        ...{ ...w, project: project(w.project), account: "work" },
+        machine: w.why === "base" ? b.name : null,
+      })),
+      ...(b.queue ?? []).map(({ command, gb, ms, lacks, ...w }, i) => ({
+        ...{
+          command,
+          project: project(w.project),
+          account: "work",
+          machine: host(b),
+          for: w.for,
+          why: "machine" as const,
+        },
+        room: { nth: i + 1, lacks, needs: gb * GB, free: 3 * GB, ms },
+      })),
+    ]),
     ...o,
   };
 }

@@ -18,6 +18,8 @@ export type Glance = {
   /** What has been running longest, or waiting if nothing runs. */
   first: { command: string; at: number; waits: boolean } | null;
   more: number;
+  /** How many wait for room on a machine that is full. They are among the others too. */
+  waiting: number;
   /** When the last of them goes, if none has anything to do. */
   goesAt: number | null;
   /** What only a person can put right, and costs money or keeps heatpipe from working. */
@@ -90,6 +92,7 @@ export function glance(s: Status | null, now: number, p = NONE): Glance {
     heat: sixths(working.flatMap((m) => m.load?.cores ?? [])),
     first: first ? { command: short(first.command), at: Math.round(first.at), waits: first.state === "waits" } : null,
     more: Math.max(0, going.length - 1),
+    waiting: going.filter((r) => r.room).length,
     goesAt: state === "idle" && goes.every((at) => at !== null) ? Math.round(Math.max(...goes)) : null,
     needs,
   };

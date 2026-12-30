@@ -1,6 +1,6 @@
 import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
-import { askDaemon, LaterError } from "../laptop/ask.ts";
+import { LaterError } from "../laptop/ask.ts";
 import {
   type Account,
   isCloud,
@@ -10,6 +10,7 @@ import {
   resolveProject,
   upToCloud,
 } from "../laptop/config.ts";
+import { daemonSocket } from "../laptop/daemon.ts";
 import { type Db, openDb } from "../laptop/db.ts";
 import { type Because, decide, type Verdict } from "../laptop/decide.ts";
 import { wrongFfmpeg } from "../laptop/ffmpeg.ts";
@@ -17,14 +18,18 @@ import { type Match, matchRule, plainForm } from "../laptop/heavy.ts";
 import { runHere } from "../laptop/here.ts";
 import { places as hookPlaces } from "../laptop/hooks.ts";
 import { RunnerError } from "../laptop/link.ts";
+import type { FromDaemon, Room, ToDaemon } from "../laptop/messages.ts";
 import { ignoredBut, type Named, whatItNames } from "../laptop/named.ts";
 import { LargePackError } from "../laptop/pack.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { whereIs } from "../laptop/process.ts";
+import { howLong, whyNoRoom } from "../laptop/queue.ts";
 import { UnsupportedRepoError } from "../laptop/snapshot.ts";
 import { isOff, refresh, turn } from "../laptop/stand-ins.ts";
 import { inputOf, setForIt } from "../laptop/variables.ts";
 import { type Guide, openGuide, words } from "../setup/guide.ts";
+import { times } from "../shared/times.ts";
+import { connectWire } from "../shared/wire.ts";
 import { asTyped, say, tilde, UsageError } from "./common.ts";
 import { inFolder, nameOnce, parseRun } from "./run.ts";
 import { OffError, turnTo } from "./turn.ts";
@@ -212,22 +217,33 @@ const tellIgnored = (p: Resolved, files: string[]): Promise<void> =>
 
 /** Where its commands can end up. */
 const mayGoTo = (p: Resolved): Account[] => upToCloud([p.account, ...p.others]);
-/** The account that has a machine up for this project. Nothing is started to find out. */
-async function whoIsReady(p: Resolved, db: Db): Promise<string | null> {
+/** What the daemon that runs answers within a few seconds. Null if it doesn't: this is only for somebody who wants to know. */
+async function soon(ask: ToDaemon): Promise<FromDaemon | null> {
+  const wire = await connectWire<FromDaemon, ToDaemon>(daemonSocket()).catch(() => null);
+  if (!wire) return null;
+  const answer = async () => {
+    await wire.send(ask);
+    for await (const { msg } of wire.frames()) if (msg.t !== "hello") return msg;
+    return null;
+  };
+  const got = await Promise.race([answer(), Bun.sleep(times().answer).then(() => null)]);
+  wire.close();
+  return got;
+}
+/** The account that has a machine up for this project, and how this command would stand there if it has no room. Nothing is started to
+ * find out. */
+async function whoIsReady(p: Resolved, m: Match, db: Db): Promise<{ account: Account; room: Room | null } | null> {
   const d = db.daemon();
   if (!d || whereIs(d.pid, d.start) !== "running") return null;
-  const may = mayGoTo(p);
-  let hands: string[] = [];
-  if (may.some((a) => !isCloud(a))) {
-    const { wire, hear } = await askDaemon();
-    await wire.send({ t: "status" });
-    const got = await hear();
-    wire.close();
-    if (got?.t === "status") hands = got.status.hands.filter((h) => h.up).map((h) => h.name);
+  const said = await soon({ t: "status", live: true, for: { project: p.key, key: m.key, rule: m.rule } });
+  const { hands = [], would = {} } = said?.t === "status" ? said.status : {};
+  for (const account of mayGoTo(p)) {
+    const name = isCloud(account)
+      ? db.machines(account.name).find((e) => e.state === "up")?.name
+      : hands.find((h) => h.up && h.name === `host:${account.name}:${account.host}`)?.name;
+    if (name) return { account, room: would[name] ?? null };
   }
-  const isUp = (a: Account) =>
-    isCloud(a) ? db.machines(a.name).some((m) => m.state === "up") : hands.includes(`host:${a.name}:${a.host}`);
-  return may.find(isUp)?.name ?? null;
+  return null;
 }
 
 /** The repo's own configuration, if that is the one that counts. */
@@ -245,15 +261,26 @@ export async function whyCommand(args: string[]): Promise<number> {
     return 0;
   }
   const { p, match, verdict, db } = plan;
-  const ready = await whoIsReady(p, db);
+  const ready = await whoIsReady(p, match, db);
   const may = mayGoTo(p).map((a) => a.name);
-  const before = may.slice(0, may.indexOf(ready ?? "")).map((n) => `"${n}"`);
+  const before = may.slice(0, may.indexOf(ready?.account.name ?? "")).map((n) => `"${n}"`);
   const not = before.length > 0 ? `. ${before.join(" and ")} would be tried first, but isn't up` : "";
   if (await isOff()) tell("on your laptop: heatpipe is off. Turn it on with heatpipe on");
   else if (process.env.HEATPIPE === "off") tell("on your laptop: HEATPIPE=off is set");
   else if (verdict.where === "here") tell(`on your laptop: ${verdict.why}`);
-  else if (ready !== null)
-    tell(may.length > 1 ? `on the machine of "${ready}", which is up${not}` : "on the machine: one is up");
+  else if (ready?.room && verdict.patience === 0)
+    tell(`on your laptop: the machine has no room at the moment, and ${verdict.why}`);
+  else if (ready?.room) {
+    const { account, room } = ready;
+    const where = !isCloud(account)
+      ? account.host
+      : may.length > 1
+        ? `the machine of "${account.name}"`
+        : "the machine";
+    const when = room.ms === null ? "when there is room" : `after ${howLong(room.ms)}`;
+    tell(`on ${where}, ${when}: ${whyNoRoom(room)}${not}`);
+  } else if (ready)
+    tell(may.length > 1 ? `on the machine of "${ready.account.name}", which is up${not}` : "on the machine: one is up");
   else if (verdict.patience === 0) tell(`on your laptop, while a machine starts: none is up, and ${verdict.why}`);
   else
     tell(

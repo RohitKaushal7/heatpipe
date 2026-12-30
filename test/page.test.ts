@@ -4,6 +4,7 @@ import { statusText } from "../src/commands/status.ts";
 import type { Status } from "../src/laptop/messages.ts";
 import { identity } from "../src/laptop/process.ts";
 import { tempDir } from "./fixtures.ts";
+import { FLEETS, statusOf } from "./fleet.ts";
 import { closeLaptops, laptop } from "./machine/laptop.ts";
 import { inWindow } from "./window.ts";
 
@@ -374,5 +375,13 @@ sea: $2.50 of $50 this month
 config.toml: a mistake
 mine:box: can't be reached
 ! the base of app can't be built, so heatpipe uses an older one or none: registry
+`);
+  // What waits for room is there too, in its order.
+  const full = statusText({ ...statusOf(FLEETS.full, NOW), accounts: [] }, NOW);
+  expect(full).toContain(`
+waiting for room
+  pnpm test packages/reel  (shop, needs 13.0 GB, waits for CPUs, starts in about 1 min)
+  cargo build --release  (engine, needs 9.2 GB, waits for memory, starts in about 4 min)
+  bun run render.ts  (reel, needs 8.0 GB, waits for its turn)
 `);
 });
