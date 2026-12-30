@@ -77,9 +77,11 @@ export function othersOn({ cores, ram, ramOf, whole }: Pick<Load, "cores" | "ram
 }
 /** What a command counts for on a machine of this size. */
 export function wantOf(j: Job, m: { cpus: number; ram: number }): Used {
+  const { cores, ram, seat } = j.needs;
+  const as = seat ? Math.min(j.cpus ?? m.cpus, m.cpus) / seat : 1;
   return {
-    cores: Math.min(m.cpus, j.cpus ?? j.needs.cores ?? m.cpus / 4),
-    ram: Math.min(m.ram, j.needs.ram ?? m.ram / 4),
+    cores: Math.min(m.cpus, j.cpus ?? (cores === null ? m.cpus / 4 : cores * as)),
+    ram: Math.min(m.ram, ram === null ? m.ram / 4 : ram * as),
   };
 }
 const isSmall = ({ longest, ram }: Needs): boolean =>
@@ -98,14 +100,18 @@ function usedBy(r: Going, m: Place, minute: number): Used {
     ram: Math.max(ram * SPARE, r.needs.isKnown ? want.ram : 0),
   };
 }
-/** How much longer it takes. One that is over its time, or that nobody knows, as long again as it has so far. */
+/** How much longer it takes. One that nobody knows as long again as it has so far, and one that is over its usual time as long again as it is
+ * over. A tenth of it in any case: half of all runs take a little longer than usual. */
 function restOf(r: Going): number {
   const { ms } = r.needs;
-  return Math.max(SECOND, ms !== null && ms > r.for ? ms - r.for : r.for);
+  return Math.max(SECOND, ms === null ? r.for : Math.max(ms / 10, Math.abs(ms - r.for)));
 }
+/** It doesn't stand in the way of one that needs the whole machine: it is over in a moment, or does next to nothing, as an open shell. */
+const isLight = (r: Going, used: Used, m: Place): boolean =>
+  isSmall(r.needs) || (used.cores <= m.cpus / 20 && used.ram <= m.ram / 20);
 
 /** A machine as the plan goes on: what is taken there, and until when. */
-type At = { m: Place; runs: (Used & { until: number })[] };
+type At = { m: Place; runs: (Used & { until: number; isLight: boolean })[] };
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
 const freeOf = ({ m, runs }: At): Used => ({
   cores: CROWDED * m.cpus - m.others.cores - sum(runs.map((r) => r.cores)),
@@ -115,7 +121,7 @@ const freeOf = ({ m, runs }: At): Used => ({
 function lacking(at: At, j: Job): "memory" | "cpus" | null {
   const { m, runs } = at;
   if (m.isUnknown) return null;
-  if (runs.length === 0 && m.others.ram <= m.ram / 4 && m.others.cores <= m.cpus / 4) return null;
+  if (runs.every((r) => r.isLight) && m.others.ram <= m.ram / 4 && m.others.cores <= m.cpus / 4) return null;
   const [free, want] = [freeOf(at), wantOf(j, m)];
   return want.ram > free.ram ? "memory" : want.cores > free.cores ? "cpus" : null;
 }
@@ -129,7 +135,13 @@ export type Options = {
 export function plan(places: Place[], queue: Asking[], o: Options): Plan {
   const { minute = 60 * SECOND } = o;
   const passed = PASSED * minute;
-  const all = places.map((m): At => ({ m, runs: m.runs.map((r) => ({ ...usedBy(r, m, minute), until: restOf(r) })) }));
+  const all = places.map((m): At => {
+    const runs = m.runs.map((r) => {
+      const used = usedBy(r, m, minute);
+      return { ...used, until: restOf(r), isLight: isLight(r, used, m) };
+    });
+    return { m, runs };
+  });
   const isTogether = (a: Asking, b: Asking) => a.may.some((x) => b.may.includes(x));
   const placesOf = (q: Asking) => q.may.flatMap((name) => all.filter((at) => at.m.name === name));
 
@@ -144,10 +156,11 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
       let to = open.find((at) => lacking(at, q) === null);
       if (q.isNow || isSmall(q.needs)) to ??= may[0];
       // What somebody does there who isn't heatpipe may go on all day.
-      else if (isLate && !q.starts?.length) to ??= open.find((at) => at.runs.length === 0);
+      else if (isLate && !q.starts?.length) to ??= open.find((at) => at.runs.every((r) => r.isLight));
       if (to) {
         give.push({ id: q.id, place: to.m.name });
-        to.runs.push({ ...wantOf(q, to.m), until: now + (q.needs.ms ?? SECOND) });
+        const isLight = q.isNow || isSmall(q.needs);
+        to.runs.push({ ...wantOf(q, to.m), until: now + (q.needs.ms ?? SECOND), isLight });
         waiting.splice(waiting.indexOf(q), 1);
       } else if (isLate) for (const at of may) kept.add(at);
     }

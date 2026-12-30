@@ -244,6 +244,49 @@ test("how often memory ran out is the container's count, or else the machine's",
   expect(timesOutOfMemory(read)).toBe(0);
 });
 
+test("when the kernel ends a program for lack of memory, the run with the most of it is meant, and no other", () => {
+  const m = machine();
+  m.memory(4_000_000, 3_000_000);
+  m.files.set("/sys/fs/cgroup/memory.max", "1000000000\n");
+  m.files.set("/sys/fs/cgroup/memory.current", "760000000\n");
+  const kills = (n: number) => m.files.set("/sys/fs/cgroup/memory.events", `low 0\noom 9\noom_kill ${n}\n`);
+  kills(3); // (from before)
+  const pages = (id: string, mb: number) => {
+    m.files.set(`/${id}/cpu.stat`, "usage_usec 0\n");
+    m.files.set(`/${id}/cgroup.procs`, `${id.length}\n`);
+    m.files.set(`/proc/${id.length}/statm`, `9 ${Math.round((mb * 1e6) / 4096)} 0 5 0 7 0\n`);
+  };
+  const load = m.load();
+  const [greedy, quiet, late] = ["a", "bb", "ccc"] as const;
+  for (const [id, mb] of [
+    [greedy, 600],
+    [quiet, 100],
+    [late, 50],
+  ] as const) {
+    pages(id, mb);
+    load.follow(id, `/${id}`);
+  }
+  load.tick();
+  m.pass(1);
+  load.tick();
+  kills(4);
+  pages(greedy, 10); // (its large program is gone, and the rest goes on)
+  m.pass(1);
+  load.tick();
+  m.pass(1);
+  load.tick();
+  expect([load.ranOut(quiet, 1), load.ranOut(late, 0)]).toEqual([null, null]);
+  // It had what the others hadn't, at that moment, more or less.
+  expect(load.ranOut(greedy, 1)! / 1e6).toBeCloseTo(0.9 * 850, 0);
+  expect(load.ranOut(greedy, 0)).toBeNull(); // (it dealt with it, so there is nothing to explain)
+  // One that takes everything within a second is gone before anybody looked: it is the one that ends right then.
+  kills(5);
+  expect(load.ranOut(late, 137)! / 1e6).toBeGreaterThan(600);
+  m.pass(1);
+  load.tick();
+  expect(load.ranOut(quiet, 1)).toBeNull();
+});
+
 test("in a container on somebody's machine it says what else goes on there, and nowhere else", () => {
   const cg = "/sys/fs/cgroup";
   const m = machine({ cores: 8 });

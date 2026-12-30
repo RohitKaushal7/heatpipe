@@ -6,7 +6,7 @@ import { write } from "../fixtures.ts";
 import { closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
 import { docker } from "./images.ts";
-import { closeLaptops, laptop, repo } from "./laptop.ts";
+import { closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
 import { type Machine, startMachine } from "./machine.ts";
 import { needed } from "./needs.ts";
 
@@ -40,6 +40,13 @@ afterEach(async () => {
 afterAll(() => host?.removeAll());
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
+/** The first line that `heatpipe why` says of this, in a shell that has read the hook. */
+async function whyOf(l: Laptop, dir: string, typed: string): Promise<string> {
+  const line = `. '${l.state}/share/hook.sh'; '${process.execPath}' '${CLI}' why -- ${typed}`;
+  const env = l.env as Record<string, string>;
+  const proc = Bun.spawn(["setsid", "--wait", "bash", "-c", line], { cwd: dir, env, stdin: "ignore", stdout: "pipe" });
+  return (await new Response(proc.stdout).text()).split("\n")[0]!;
+}
 /** What waits for a minute waits for two seconds here. */
 const TIMES = { here: 200, reach: 700, blip: 6000, getIn: 12_000, minute: 2000 };
 const account = (name: string, m: Machine) =>
@@ -172,6 +179,26 @@ test("when the wait is short, or a project may only run on one's own, no machine
   expect(s.names()).toEqual([]);
 }, 120_000);
 
+test("a machine that is out of reach for a moment is no reason to start one that costs money", async () => {
+  const times = { ...TIMES, minute: 6000, blip: 10_000 };
+  const s = await cloudy(host, { config: account("desk", a!) + CLOUD, times, saves: false });
+  const { l, dir } = s;
+  // It takes 24 s, which are four minutes here: less than the five that are worth a machine.
+  const one = await l.start(dir, await needed(l, dir, "echo one; sleep 24", 3, { seconds: 24 }));
+  await one.until("one");
+  const two = await l.start(dir, await needed(l, dir, "echo two", 3, { seconds: 1 }));
+  await two.until("in line", "err");
+  await Bun.sleep(8000); // (so it has waited for more than a minute)
+  for (let i = 0; i < 3; i++) {
+    l.cut();
+    await Bun.sleep(1500);
+  }
+  const end = await two.end();
+  expect([end.code, end.stdout, s.names()]).toEqual([0, "two\n", []]);
+  expect(end.stderr).not.toContain("because");
+  expect((await one.end()).code).toBe(0);
+}, 90_000);
+
 test("a project that was given to one of them by name waits for that one, whatever room the others have", async () => {
   const s = await cloudy(host, { config: BOTH() + CLOUD, times: TIMES, saves: false });
   const { l } = s;
@@ -190,6 +217,23 @@ test("a project that was given to one of them by name waits for that one, whatev
   ).toBe(false);
   expect(s.names()).toEqual([]);
 }, 60_000);
+
+test("heatpipe why doesn't name a machine that isn't ready for the project yet", async () => {
+  const [l, dir] = [await laptop({ config: BOTH(), times: TIMES }), await repo({ "job.sh": "echo job\n" }, "later")];
+  const base = BASE("later", "mkdir -p node_modules; [ $(cat /etc/which) = a ] || sleep 12");
+  await write(l.configDir, { "projects/later.toml": `${base}[route]\ncommands = ["sh job.sh"]\n` });
+  await l.heatpipe(dir, ["on"]);
+  expect((await l.heatpipe(dir, ["run", "--", "true"])).code).toBe(0);
+  await needed(l, dir, "x", 3, { seconds: 60, argv: ["sh", "job.sh"] });
+  const one = await l.start(dir, await needed(l, dir, "echo one; sleep 30", 3, { seconds: 240 }));
+  await one.until("one");
+  const two = await l.start(dir, await needed(l, dir, "cat /etc/which", 3));
+  await two.until("in line", "err"); // (so the second one is there by now, and is being made ready)
+  await Bun.sleep(1500);
+  expect(await whyOf(l, dir, "sh job.sh")).toMatch(/^on test-machine, after about \d min/);
+  await two.until("b\n");
+  expect(await whyOf(l, dir, "sh job.sh")).toContain('on the machine of "bigdesk"');
+}, 90_000);
 
 test("heatpipe why says which of them a command would go to, and what is with the ones before it", async () => {
   const [l, dir] = [await laptop({ config: BOTH(), times: TIMES }), await repo({ "job.sh": "echo job\n" }, "why")];

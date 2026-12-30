@@ -196,6 +196,9 @@ test("processors count too, as many as a command had the last times", async () =
 
 test("one that the kernel killed for its memory is told how much it had, and waits for more the next time", async () => {
   const s = await start();
+  // One that fails for its own reasons, long after that, and has next to nothing.
+  const quiet = await s.l.start(s.dir, "echo quiet; sleep 6; exit 1");
+  await quiet.until("quiet");
   const eat = `bun -e 'const all = []; for (;;) { all.push(Buffer.alloc(1e8, 1)); await Bun.sleep(60); }'`;
   const r = await s.l.heatpipe(s.dir, ["run", "--", "sh", "-c", eat]);
   expect(r.code).not.toBe(0);
@@ -204,6 +207,15 @@ test("one that the kernel killed for its memory is told how much it had, and wai
   );
   await until(() => s.l.db().lastRuns(1)[0]!.ram !== null);
   expect(s.l.db().lastRuns(1)[0]!.ram!).toBeGreaterThan(1.6 * GB);
+  const its = await quiet.end();
+  expect([its.code, its.stderr]).toEqual([1, ""]);
+  await until(() => s.l.db().openRuns().length === 0);
+  expect(
+    s.l
+      .db()
+      .lastRuns(2)
+      .find((r) => r.command.includes("quiet"))!.ram! / GB,
+  ).toBeLessThan(0.2);
   const one = await s.l.start(s.dir, s.needs("echo one; sleep 3", 0.5));
   await one.until("one");
   const again = await s.l.start(s.dir, eat);

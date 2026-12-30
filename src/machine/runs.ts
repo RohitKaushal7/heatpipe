@@ -103,15 +103,17 @@ export class Run {
       last = { t: "error", ...reasonFor(e as Error) };
     }
     clearTimeout(clock);
-    // (one that dealt with it and went on has nothing to explain)
-    const isOut = last.t === "exit" && last.code !== 0 && timesOutOfMemory() > ranOut;
+    // What it had when the kernel ended a program of it for lack of memory. Null if that isn't why it failed.
+    let had: number | null = null;
+    if (last.t === "exit" && last.code !== 0)
+      if (cgroup) had = this.loads.ranOut(this.id, last.code);
+      else if (timesOutOfMemory() > ranOut) had = 0; // (nobody can tell the runs apart here)
     const used = this.loads.end(this.id);
-    // It is looked at once a second, and may have taken the rest of the memory since: whatever the others hadn't, more or less.
-    if (used && isOut) used.ram = Math.max(used.ram, Math.round(0.9 * this.loads.left()));
+    if (used && had !== null) used.ram = Math.max(used.ram, had);
     if (cgroup) void Promise.allSettled([this.#working]).then(() => dropCgroup(cgroup!));
     // (a command that was over before anyone looked has no memory to speak of)
     if (last.t === "exit" && used) last = { ...last, cpuMs: used.cpuMs, ram: used.ram || undefined };
-    if (isOut) await this.#say({ t: "log", line: await outOfMemory(used?.ram) });
+    if (had !== null) await this.#say({ t: "log", line: await outOfMemory(used?.ram) });
     if (this.#stopped) last = { t: "error", ...this.#stopped, ran: this.#ran !== null };
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();

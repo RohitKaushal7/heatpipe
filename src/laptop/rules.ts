@@ -49,7 +49,10 @@ export function isExtra(e: MachineEntry, all: MachineEntry[], o: { now: number; 
   // (one that is too old for another run only finishes what it has, and the next was made to take over)
   const takes = (x: MachineEntry) => {
     const age = o.now - x.madeAt;
-    return age < times().young || age + o.maxRun <= times().oldAge;
+    // (nor does a command go to one that is silent, or can't be deleted. How long it is silent is told by the other's last word: so it
+    // is the same whoever asks, and also when nobody has listened for a while)
+    const isSilent = e.heard !== null && x.heard !== null && e.heard.at - x.heard.at >= times().unanswered;
+    return !x.refused && !isSilent && (age < times().young || age + o.maxRun <= times().oldAge);
   };
   return (
     isThere(e) && all.some((x) => x.account === e.account && x.name !== e.name && isThere(x) && isOlder(x) && takes(x))

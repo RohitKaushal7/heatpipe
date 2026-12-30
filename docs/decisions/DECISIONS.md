@@ -258,7 +258,8 @@ no difference, but without turns the machine's memory was promised twice 244 tim
 Three such runs at once on a machine of 32 GB, by mistake before the queue was in use, took all its memory, and all three failed after five minutes.
 
 What a command needs is read from its earlier runs, and nobody has to write it down. For its cores that is the most of ten runs and not of three: a few that had to share a
-machine had 5 cores each instead of 13.6, and would have been let in together again. The price: a first run is a guess (a quarter of the machine), and a command that
+machine had 5 cores each instead of 13.6, and would have been let in together again. A command that takes all the CPUs there are, with memory for each, is expected to take more on a larger machine: the same tests had
+3.2 GB on 4 CPUs and 13.5 GB on 16. The price: a first run is a guess (a quarter of the machine), and a command that
 suddenly needs more can still be ended by the kernel. heatpipe then says so and never runs it again by itself, because it may have changed something
 elsewhere. Left out, because they would have saved next to nothing: running on half of the CPUs instead of waiting, and going ahead when the wait is much longer than the command itself.
 
@@ -284,4 +285,5 @@ those weeks, and says nothing about how long the wait still is.
 Which machine is the extra one isn't stored. It is any that is there while an older one of its account is, so the daemon and the check that runs without it always agree, and
 nothing has to be changed when the first one goes. Commands fill the oldest first, so the extra one runs empty by itself. It isn't saved: it knows nothing that the
 first doesn't. The limit counts every machine in the record, also one that is being deleted or may never have been made, because each of them could cost money. The
-price: for a minute or two there may be one machine less than allowed. At Oracle this is only tested against a stand-in for its API.
+price: for a minute or two there may be one machine less than allowed, and for up to an hour if the cloud never said whether it made one. A connection that breaks for a moment is
+no reason to start one either, though nobody can tell then how long the wait is. At Oracle this is only tested against a stand-in for its API.

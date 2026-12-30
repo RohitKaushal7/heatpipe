@@ -125,7 +125,7 @@ test("runs: which are open, on which machine, and the last ones", async () => {
       code: null,
       cpuMs: null,
       ram: null,
-      ...{ rule: null, key: null, because: null, reason: null, cpus: null },
+      ...{ rule: null, key: null, because: null, reason: null, cpus: null, seat: null },
     },
   ]);
   expect(db.lastRuns(2).map((r) => r.id)).toEqual(["c", "b"]);
@@ -441,19 +441,19 @@ test("what a command needs: by its own last runs on a machine, or what is usual 
     db.ranHere({ ...row, endedAt: at + seconds * 1000, code: 0 });
   };
   const needs = (key: string, rule: string | null = "tsc") => db.needs("app-1", { key, rule });
-  const nothing = { cores: null, ram: null, ms: null, longest: null, isKnown: false };
+  const nothing = { cores: null, ram: null, ms: null, longest: null, isKnown: false, seat: null };
   expect(needs("a")).toEqual(nothing);
   expect(needs("a", null)).toEqual(nothing);
 
   here("a", 40);
   expect(needs("a")).toEqual({ ...nothing, ms: 40_000 }); // (the laptop knows how long, but not what it takes there)
   there("a", 100, { cores: 9, gb: 9 });
-  expect(needs("a")).toEqual({ cores: 9, ram: 9 * GB, ms: 100_000, longest: null, isKnown: true });
+  expect(needs("a")).toEqual({ ...nothing, cores: 9, ram: 9 * GB, ms: 100_000, isKnown: true });
   there("a", 60, { cores: 2, gb: 4 });
   there("a", 70, { cores: 6, gb: 3, code: 1 }); // (it did its work: a test failed)
   there("a", 65, { cores: 4, gb: 5 });
   // Memory by the last three. Cores by the last ten: on a crowded machine it got fewer than it could have used.
-  const now = { cores: 9, ram: 5 * GB, ms: 70_000, longest: 70_000, isKnown: true };
+  const now = { cores: 9, ram: 5 * GB, ms: 70_000, longest: 70_000, isKnown: true, seat: null };
   expect(needs("a")).toEqual(now);
   expect(needs("a", null)).toEqual(now); // (one that was sent by hand)
   for (const code of [125, 130, 143]) there("a", 1, { cores: 0.1, gb: 0.1, code }); // (stopped before it was done)
@@ -470,13 +470,13 @@ test("what a command needs: by its own last runs on a machine, or what is usual 
   expect(needs("b").cores).toBe(5); // (it has changed: ten runs later nobody remembers)
 
   there("tiny", 0.5, { cores: 1, gb: null }); // (over before anybody looked)
-  expect(needs("tiny")).toEqual({ cores: 1, ram: 0, ms: 500, longest: null, isKnown: true });
+  expect(needs("tiny")).toEqual({ ...nothing, cores: 1, ram: 0, ms: 500, isKnown: true });
 
   // Its kind says something once there are five of it.
   for (const n of [1, 2, 3, 4]) there(`v${n}`, n * 10, { cores: n, gb: n, rule: "vitest" });
   expect(needs("new", "vitest")).toEqual(nothing);
   there("v5", 50, { cores: 5, gb: 5, rule: "vitest" });
-  const kind = { cores: 4, ram: 4 * GB, ms: 40_000, longest: null, isKnown: false };
+  const kind = { ...nothing, cores: 4, ram: 4 * GB, ms: 40_000 };
   expect(needs("new", "vitest")).toEqual(kind);
   here("new", 7, "vitest");
   expect(needs("new", "vitest")).toEqual({ ...kind, ms: 7000 }); // (this very command, though on the laptop)
@@ -489,6 +489,53 @@ test("a run of before that says nothing of what it used says nothing of what it 
   db.startRun({ ...run, rule: "tsc", key: "k" });
   db.endRun("a1", { code: 0, at: 5000 });
   expect(db.needs("app-1", { key: "k", rule: "tsc" })).toEqual({
-    ...{ cores: null, ram: null, ms: 4000, longest: null, isKnown: false },
+    ...{ cores: null, ram: null, ms: 4000, longest: null, isKnown: false, seat: null },
   });
+});
+
+test("what a command needs is told for the CPUs it had: one that takes all there are takes more on a larger machine", async () => {
+  const db = openDb(await tempDir());
+  const GB = 1e9;
+  let at = 1_000_000;
+  const ran = (
+    key: string,
+    seat: number | undefined,
+    cores: number,
+    gb: number,
+    more: { cpus?: number; machine?: string } = {},
+  ) => {
+    at += 1000;
+    const { machine = "host:desk:desk", cpus } = more;
+    const run = { id: `r${at}`, machine, project: "p", command: "x", pid: 1, pidStart: "1", at };
+    db.startRun({ ...run, key, rule: key[0]!, seat, cpus });
+    db.endRun(run.id, { code: 0, at: at + 100_000, cpuMs: cores * 100_000, ram: gb * GB });
+  };
+  const needs = (key: string) => db.needs("p", { key, rule: key[0]! });
+  for (let i = 0; i < 3; i++) ran("a", 4, 3.5, 3.2);
+  expect(needs("a")).toMatchObject({ cores: 3.5, ram: 3.2 * GB, seat: 4 });
+  // Then on a larger one: all of them count, as they would have been there. This one had to share, and had 8 of the 16.
+  ran("a", 16, 8, 13);
+  expect(needs("a")).toMatchObject({ cores: 14, ram: 13 * GB, seat: 16 });
+  // One that has a core, or two of many, has the same anywhere.
+  for (const seat of [4, 16]) ran("b", seat, 1.5, 6);
+  expect(needs("b")).toMatchObject({ cores: 1.5, ram: 6 * GB, seat: null });
+  // With --cpus it is those, wherever it ran.
+  ran("c", 16, 3.6, 3.3, { cpus: 4 });
+  expect(needs("c").seat).toBe(4);
+  // One of before that nobody noted it of: a machine that heatpipe made is in the record with its size.
+  db.addMachine(machine({ name: "heatpipe-abcdef", cpus: 16 }));
+  ran("d", undefined, 13.6, 13.5, { machine: "heatpipe-abcdef" });
+  expect(needs("d").seat).toBe(16);
+  ran("e", undefined, 13.6, 13.5);
+  expect(needs("e").seat).toBeNull();
+});
+
+test("a run that is told again after a lost connection began when it began", async () => {
+  const db = openDb(await tempDir());
+  const run = { id: "a", machine: "m", project: "p", command: "x", pid: 1, pidStart: "1", key: "k", rule: null };
+  db.startRun({ ...run, at: 1000 });
+  db.startRun({ ...run, pid: 2, at: 596_000 });
+  expect(db.run("a")).toMatchObject({ at: 1000, pid: 2, endedAt: null });
+  db.endRun("a", { code: 0, at: 601_000, cpuMs: 1_200_000, ram: 1e9 });
+  expect(db.needs("p", { key: "k", rule: null })).toMatchObject({ cores: 2, ms: 600_000 });
 });

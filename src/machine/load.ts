@@ -84,7 +84,15 @@ const kilobytes = (text: string, name: string) => {
   return found ? Number(found[1]) * 1024 : null;
 };
 
-type Followed = { cgroup: string; usec: number; at: number; cores: number | null; ram: number; most: number } & {
+/** `had`: when the kernel ended a program of it for lack of memory, what it had then, in bytes. */
+type Followed = { had: number | null } & {
+  cgroup: string;
+  usec: number;
+  at: number;
+  cores: number | null;
+  ram: number;
+  most: number;
+} & {
   recent: Stretch[];
   on: number[];
 };
@@ -137,6 +145,20 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
     add(r.recent, Math.floor(up / STEP), seconds, r.cores, r.ram, STEPS);
   };
 
+  let outs = timesOutOfMemory(files);
+  /** How many programs the kernel has ended for lack of memory since this was asked last. */
+  const countOuts = (): number => {
+    const all = timesOutOfMemory(files);
+    const since = Math.max(0, all - outs);
+    outs = all;
+    return since;
+  };
+  /** What it had when there was no memory left: whatever the others hadn't, more or less. It is looked at once a second, and may have taken a lot
+   * since. */
+  const mostOf = (r: Followed): number => {
+    const others = [...runs.values()].reduce((sum, x) => sum + (x === r ? 0 : x.ram), 0);
+    return Math.max(r.most, Math.round(0.9 * Math.max(0, (memoryHere(files)?.ramOf ?? 0) - others)));
+  };
   const lookAround = (stat: string, at: number) => {
     if (files.read(IN_BOX) === null) return;
     const cores = coreTimes(stat, null);
@@ -180,6 +202,9 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
         before = { cores, at };
       }
       lookAround(stat ?? "", at);
+      // The kernel ends the largest program there is, so it is one of the run that had the most when it was looked at last.
+      const largest = [...runs.values()].filter((r) => r.had === null).sort((a, b) => b.ram - a.ram);
+      for (const r of largest.slice(0, countOuts())) r.had = mostOf(r);
       for (const r of runs.values()) look(r);
     },
     /** Undefined until it was looked at twice. */
@@ -204,15 +229,19 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
       if (!r || r.cores === null) return undefined;
       return { cores: r.cores, ram: r.ram, recent: r.recent.map(average), on: r.on };
     },
-    /** The memory that the runs it follows don't have, in bytes. */
-    left(): number {
-      const of = memoryHere(files)?.ramOf ?? 0;
-      return Math.max(0, of - [...runs.values()].reduce((sum, r) => sum + r.ram, 0));
+    /** What a run had, in bytes, if the kernel ended a program of it for lack of memory, and it failed. Null if not: one that dealt with it has
+     * nothing to explain, and what happened to others isn't its concern. */
+    ranOut(id: string, code: number): number | null {
+      const r = runs.get(id);
+      if (!r || code === 0) return null;
+      // (one that ends in the same second is the one: nobody has looked since)
+      if (countOuts() > 0) r.had = mostOf(r);
+      return r.had;
     },
     /** From its start, so that nothing it does is missed. */
     follow(id: string, cgroup: string): void {
       const from = { usec: usage(cgroup) ?? 0, at: now() };
-      runs.set(id, { cgroup, ...from, cores: null, ram: 0, most: 0, recent: [], on: [] });
+      runs.set(id, { cgroup, had: null, ...from, cores: null, ram: 0, most: 0, recent: [], on: [] });
     },
     /** All it used, and the most memory it had while it was looked at. Forgets it. */
     end(id: string): { cpuMs: number; ram: number } | null {

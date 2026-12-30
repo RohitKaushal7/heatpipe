@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { totalmem } from "node:os";
 import type { DropletHost } from "../cloud/fake.ts";
+import { write } from "../fixtures.ts";
 import { type Cloudy, closeCloudy, cloudy } from "./cloudy.ts";
 import { dockerDroplets } from "./droplets.ts";
 import { GB, needed } from "./needs.ts";
@@ -112,6 +113,20 @@ test.concurrent("the first one goes while the extra one works: its run isn't tou
   const three = await s.l.heatpipe(s.dir, ["run", "--", "echo", "three"]);
   expect([three.code, three.stdout, three.stderr, s.names()]).toEqual([0, "three\n", "", [extra!]]);
 }, 90_000);
+
+test.concurrent("the connection breaks while the first base is built: the command that waited for it doesn't wait for its own room", async () => {
+  const s = await start("");
+  const install = "mkdir -p node_modules; sleep 5; touch node_modules/x";
+  const base = `[base]\ninstall = "${install}"\npackages = ["node_modules"]\n`;
+  await write(s.l.configDir, { "projects/app.toml": `repo = "github.com/acme/app"\n${base}` });
+  const one = await large(s, "echo one", 30);
+  await one.until("preparing packages", "err");
+  await Bun.sleep(2000);
+  s.l.cut();
+  const end = await Promise.race([one.end(), Bun.sleep(30_000).then(() => null)]);
+  expect(end).toMatchObject({ code: 0, stdout: "one\n" });
+  expect(one.said.err).not.toContain("in line");
+}, 60_000);
 
 test.concurrent("without the setting there is one machine, however long the wait", async () => {
   const s = await start("");

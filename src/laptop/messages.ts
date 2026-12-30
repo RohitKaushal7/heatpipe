@@ -115,4 +115,6 @@ export type Status = {
   waiting?: Waiting[];
   /** For the command that was asked about: how it would stand on each machine that is up, by its name. Null: it would go at once. */
   would?: Record<string, Room | null>;
+  /** Machines of one's own that are up, and don't have its project's packages. */
+  unready?: string[];
 };

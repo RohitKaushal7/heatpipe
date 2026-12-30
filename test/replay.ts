@@ -29,7 +29,14 @@ export function replay(jobs: Job[], hasTurns: boolean): Replayed {
   const all = jobs.toSorted((a, b) => a.at - b.at).map((job, i) => ({ ...job, id: `${i}` }));
   type One = (typeof all)[number];
   const isSmall = (j: One) => j.takes < 20_000 && j.shape.ram < 2e9;
-  const needs = (j: One) => ({ cores: j.shape.cores, ram: j.shape.ram, ms: j.takes, longest: j.takes, isKnown: true });
+  const needs = (j: One) => ({
+    cores: j.shape.cores,
+    ram: j.shape.ram,
+    ms: j.takes,
+    longest: j.takes,
+    isKnown: true,
+    seat: null,
+  });
   let queue: One[] = [];
   let runs: { job: One; from: number; left: number }[] = [];
   const got: Replayed = { lost: [], waited: [], overMemory: 0 };

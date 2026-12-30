@@ -10,8 +10,9 @@ const MINUTE = 60 * SECOND;
 /** Of a command that ran three times. */
 const needs = (cores: number, gb: number, minutes = 5, isKnown = true): Needs => ({
   ...{ cores, ram: gb * GB, ms: minutes * MINUTE, longest: isKnown ? minutes * MINUTE : null, isKnown },
+  seat: null,
 });
-const nothing: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false };
+const nothing: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false, seat: null };
 const large = needs(13.6, 13.5);
 const middle = needs(5, 4);
 const runs = (n: Needs, minutes = 0, has: Going["has"] = null): Going => ({ needs: n, has, for: minutes * MINUTE });
@@ -137,10 +138,49 @@ test("how long it would wait goes by what runs, and by who is before it", () => 
     [2, 6 * MINUTE],
     [3, 11 * MINUTE],
   ]);
-  // Over its time, or known to nobody: as long again as so far.
-  expect(only([place({ runs: [runs(large, 7)] })], asks(large)).ms).toBe(7 * MINUTE);
+  // Known to nobody: as long again as so far.
   const unknown = { ...large, ms: null };
   expect(only([place({ runs: [runs(unknown, 10)] })], asks(large)).ms).toBe(10 * MINUTE);
+});
+
+test("a run that goes on for longer than usual is nearly over for a while, and doesn't begin anew", () => {
+  // It takes ten minutes as a rule.
+  const left = (minutes: number) => {
+    const p = place({ runs: [runs(needs(13.6, 13.5, 10), minutes)] });
+    return Math.round((only([p], asks(large)).ms! / MINUTE) * 100) / 100;
+  };
+  expect([4, 9, 9.99, 10.02, 11].map(left)).toEqual([6, 1, 1, 1, 1]); // (a tenth of it at least)
+  expect([13, 20, 40].map(left)).toEqual([3, 10, 30]); // (and then as long again as it is over)
+  const p = place({ runs: [runs(needs(13.6, 13.5, 10), 10.1)] });
+  expect(plan([p], [asks(large, { waited: 9 * MINUTE, starts: ["work"] })], usual).start).toBeNull();
+});
+
+test("one that needs all of the machine isn't kept waiting by small ones that come and go, nor by an open shell", () => {
+  const desk = (r: Going[]) => place({ cpus: 8, ram: 8 * GB, others: { cores: 0.5, ram: 0 }, runs: r });
+  const whole = (minutes: number) => asks(needs(6, 13.5, 2), { waited: minutes * MINUTE });
+  const small = needs(1, 0.4, 0.2);
+  const shell: Going = { needs: { ...nothing, cores: 0, ram: 0 }, has: { cores: 0, ram: 8e6 }, for: 20 * MINUTE };
+  expect(where([desk([shell])], [whole(0)])).toEqual(["m1"]);
+  expect(where([desk([runs(small), runs(small, 0.1), shell])], [whole(0)])).toEqual(["m1"]);
+  expect(where([desk([runs(needs(1, 0.4, 3))])], [whole(9)])).toEqual([null]); // (that one takes minutes: it isn't small)
+  // Two of them don't go together because of that.
+  expect(where([desk([shell])], [whole(1), whole(0)])).toEqual(["m1", null]);
+});
+
+test("a command that uses all the CPUs there are needs more on a larger machine, and less on a smaller one", () => {
+  // As measured: on 4 CPUs 3.5 cores and 3.2 GB, on 16 of them 13.6 cores and 13.5 GB.
+  const on4: Needs = { ...needs(3.5, 3.2), seat: 4 };
+  const want = (n: Needs, cpus: number, more: { cpus?: number } = {}) => {
+    const { cores, ram } = wantOf({ needs: n, ...more }, { cpus, ram: 64 * GB });
+    return [Math.round(cores * 10) / 10, Math.round((ram / GB) * 10) / 10];
+  };
+  expect(want(on4, 16)).toEqual([14, 12.8]);
+  expect(want({ ...needs(13.6, 13.5), seat: 16 }, 8)).toEqual([6.8, 6.8]);
+  expect(want({ ...needs(1, 6), seat: null }, 4)).toEqual([1, 6]); // (one that doesn't has what it has)
+  // With --cpus it is the same wherever it runs.
+  expect(want(on4, 16, { cpus: 4 })).toEqual([4, 3.2]);
+  const cloud = place();
+  expect(where([cloud], [asks(on4), asks(on4), asks(on4)])).toEqual(["m1", null, null]);
 });
 
 test("another machine is started for one that has waited a minute and would wait five more", () => {

@@ -240,11 +240,13 @@ async function whoIsReady(
   const d = db.daemon();
   if (!d || whereIs(d.pid, d.start) !== "running") return null;
   const said = await soon({ t: "status", live: true, for: { project: p.key, key: m.key, rule: m.rule } });
-  const { hands = [], would = {} } = said?.t === "status" ? said.status : {};
+  const { hands = [], would = {}, unready = [] } = said?.t === "status" ? said.status : {};
   const up = mayGoTo(p).flatMap((account) => {
     const names = isCloud(account)
       ? db.machines(account.name).flatMap((e) => (e.state === "up" ? [e.name] : []))
-      : hands.flatMap((h) => (h.up && h.name === `host:${account.name}:${account.host}` ? [h.name] : []));
+      : hands.flatMap((h) =>
+          h.up && h.name === `host:${account.name}:${account.host}` && !unready.includes(h.name) ? [h.name] : [],
+        );
     return names.map((name) => ({ account, room: would[name] ?? null }));
   });
   // The first with room, as when it is run, or else the one that has it soonest.

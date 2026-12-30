@@ -311,7 +311,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         }
         let got = null as Reached | null;
         let error = null as Error | null;
-        const about = () => ({ idle: idle(name), closing: isClosing(name) });
+        // (what it does alone when the laptop is away, and with a shell that is quiet, an extra one does as any other)
+        const about = () => ({ idle: a.idleMinutes * times().minute, closing: isClosing(name) });
         d.reach(d.db.machine(name)!, giveUp.signal, about, () => void inside.set(name, Number.POSITIVE_INFINITY)).then(
           (r) => {
             if (giveUp.signal.aborted) r.stop();
@@ -377,7 +378,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     }
 
     const updates = answers?.holds.setup.updates;
-    if (r && answers && !inUse && updates && !updated.has(name) && answers.idleFor >= times().quiet) {
+    if (r && answers && !inUse && updates && !isMore(e) && !updated.has(name) && answers.idleFor >= times().quiet) {
       if (now() - Date.parse(updates) > times().updates) {
         updated.add(name);
         await r.update();

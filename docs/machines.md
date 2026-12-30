@@ -7,7 +7,8 @@ you own, see [own-machines.md](own-machines.md).
 
 heatpipe starts a machine when a command needs one and there is none. Each account has one machine at a time, and all of its projects share it, unless you
 [allow more](#more-than-one-machine). Otherwise a second one is only started while the first is being deleted or can't take the command, because it doesn't
-answer or is too old. Too old means that a run of the maximum length might not finish before the machine is 23 hours old.
+answer or is too old. Too old means that a run of the maximum length might not finish before the machine is 23 hours old. For that time, there can be one more
+machine than the setting allows.
 
 | It starts from                                                  | Takes about |
 | --------------------------------------------------------------- | ----------- |
@@ -30,11 +31,12 @@ heatpipe: waiting for room on the machine: needs about 13 GB, 5 GB free. 2nd in 
 - **First come, first served.** A command that fits may go ahead of one that doesn't, but for no longer than two minutes. After that, the room is kept
   for the one that has been waiting.
 - **Small commands don't wait**: those that took less than 20 seconds and less than 2 GB in their last three runs. `heatpipe shell` doesn't wait either.
-- A command that needs more than the whole machine runs when nothing else does.
+- A command that needs the whole machine, or more, runs when nothing else but small commands does.
 - Ctrl-C takes it out of the queue. If the laptop goes to sleep, the queue continues when it wakes up.
 
 heatpipe knows how much a command needs from its earlier runs on a machine: the most memory of the last three, and the most cores of the last ten, because a
-run that had to share a busy machine got fewer cores than it could have used. If the command has never run, heatpipe uses what is usual for commands with the same
+run that had to share a busy machine got fewer cores than it could have used. If a command uses all the CPUs it can get, as many test runners do, heatpipe
+expects it to need more on a machine with more CPUs, and less on a smaller one. If the command has never run, heatpipe uses what is usual for commands with the same
 rule, or else a quarter of the machine. After a minute it goes by what the command is really using, unless all cores are busy. `--cpus N` counts as N
 cores.
 

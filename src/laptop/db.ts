@@ -46,6 +46,8 @@ export type RunRow = {
   reason: string | null;
   /** How many CPUs it may use, if it was told to use fewer than there are. */
   cpus: number | null;
+  /** How many CPUs there were for it. */
+  seat?: number | null;
 };
 /** What is known of a run when it begins. */
 export type NewRun = Pick<RunRow, "id" | "machine" | "project" | "command" | "pid" | "pidStart" | "at"> &
@@ -64,6 +66,9 @@ export type Needs = {
   longest: number | null;
   /** It goes by runs of this very command. */
   isKnown: boolean;
+  /** How many CPUs it had for that, if it takes as many as there are, with memory for each: tests that run side by side need four times as
+   * much on four times the CPUs. Null for all others. */
+  seat: number | null;
 };
 
 /** A machine of heatpipe's as it was, or is. What wasn't noted at the time is null. */
@@ -102,6 +107,8 @@ const LEAST = 60_000; // the cloud bills at least a minute
 
 /** It wasn't stopped before it was done, by whoever. */
 const ITS_OWN_END = "endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
+/** One that has more than this part of the CPUs in use takes as many as there are. */
+const ALL = 0.6;
 /** Under so many commands nothing is known of a kind. */
 const KIND = 5;
 const middle = (all: number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length / 2)]!;
@@ -142,7 +149,7 @@ export function openDb(stateRoot: string) {
   };
   for (const name of ["rule", "key", "because", "reason"]) addColumn("runs", name, "text");
   addColumn("goneImages", "account", "text"); // (not known of those from before)
-  for (const name of ["cpuMs", "ram", "cpus"]) addColumn("runs", name, "integer");
+  for (const name of ["cpuMs", "ram", "cpus", "seat"]) addColumn("runs", name, "integer");
   db.run("create table if not exists routing (at integer not null, isOn integer not null)");
   db.run(`create table if not exists minutes (
     machine text not null, at integer not null, cores real not null, most real not null, ram integer not null,
@@ -257,11 +264,13 @@ export function openDb(stateRoot: string) {
     },
 
     startRun({ id, machine, project, command, pid, pidStart, at, ...r }: NewRun): void {
-      const { rule = null, key = null, because = null, reason = null, cpus = null } = r;
+      const { rule = null, key = null, because = null, reason = null, cpus = null, seat = null } = r;
+      // (it is told again after a lost connection, and began when it was told first)
       db.query(
-        `insert or replace into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus)
-         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason, $cpus)`,
-      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus });
+        `insert into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat)
+         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason, $cpus, $seat)
+         on conflict (id) do update set machine = $machine, pid = $pid, pidStart = $pidStart, endedAt = null, code = null`,
+      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat });
     },
     /** A heavy command that ran on the laptop. Noted when it is over, so it is never among the runs that are going. */
     ranHere(
@@ -308,11 +317,13 @@ export function openDb(stateRoot: string) {
     /** What a command needs on a machine: by its own last runs there, or what is usual for its kind. One that was killed, as for lack of
      * memory, needs that much at least. How long it takes is told by the laptop too while no machine has done it. */
     needs(project: string, m: { key: string; rule: string | null }): Needs {
-      type Used = { cpuMs: number | null; ram: number | null; ms: number; code: number };
+      type Used = { cpuMs: number | null; ram: number | null; ms: number; code: number; seat: number | null };
       const last = (what: "key" | "rule", n: number, where: string): Used[] =>
         db
           .query<Used, { project: string; value: string | null; here: string }>(
-            `select cpuMs, ram, endedAt - at as ms, code from runs where project = $project and ${what} = $value
+            `select cpuMs, ram, endedAt - at as ms, code, coalesce(cpus, seat,
+               (select json_extract(entry, '$.cpus') from machines where name = machine)) as seat
+             from runs where project = $project and ${what} = $value
              and machine ${where} $here and (${ITS_OWN_END} or (code = 137 and endedAt is not null)) order by at desc limit ${n}`,
           )
           .all({ project, value: m[what], here: HERE });
@@ -331,12 +342,18 @@ export function openDb(stateRoot: string) {
       const own = [there, here].map(lengths).find((ms) => ms.length > 0);
       const others = [thereAll, hereAll].map(lengths).find((ms) => ms.length >= KIND);
       const three = lengths(same).slice(0, 3);
+      const most = (all: number[]) => (isKnown ? Math.max(...all) : usual(all));
+      const from = isKnown ? same : (kind ?? []);
+      // What each would have had with the CPUs that the last one had.
+      const takesAll = from.length > 0 && most(from.map((r) => (r.seat ? cores(r) / r.seat : 0))) > ALL;
+      const seat = takesAll ? from.find((r) => r.seat)!.seat! : null;
+      const as = (r: Used) => (seat && r.seat ? seat / r.seat : 1);
       return {
-        cores: isKnown ? Math.max(...same.map(cores)) : kind && usual(kind.map(cores)),
-        ram: isKnown ? Math.max(...same.slice(0, 3).map(ram)) : kind && usual(kind.map(ram)),
+        cores: from.length > 0 ? most(from.map((r) => cores(r) * as(r))) : null,
+        ram: from.length > 0 ? most((isKnown ? from.slice(0, 3) : from).map((r) => ram(r) * as(r))) : null,
         ms: own ? middle(own.slice(0, 5)) : others ? usual(others) : null,
         longest: three.length === 3 ? Math.max(...three) : null,
-        isKnown,
+        ...{ isKnown, seat },
       };
     },
     /** Switched on or off for the whole laptop. While it is off, nothing is noted of heavy commands. */

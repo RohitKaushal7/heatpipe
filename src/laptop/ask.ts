@@ -108,6 +108,8 @@ export function needMachine(
   let name = on ?? "";
   let { account } = o;
   let run = "";
+  /** It stood in the queue, so a machine was there: its patience for one to start is over, also with the next daemon. */
+  let wasQueued = false;
 
   /** Asks, and passes on what there is to say until the answer. Null if the daemon left meanwhile. */
   async function ask(msg: ToDaemon): Promise<Exclude<FromDaemon, { t: "log" }> | null> {
@@ -118,7 +120,10 @@ export function needMachine(
         const got = await talk.hear();
         if (!got) break;
         if (got.t !== "log") return got;
-        if (got.queued) queued?.();
+        if (got.queued) {
+          wasQueued = true;
+          queued?.();
+        }
         if (got.step) step?.(got.line);
         else say(got.line);
       }
@@ -135,7 +140,11 @@ export function needMachine(
     async first() {
       const start = performance.now();
       for (let tries = 0; ; tries++) {
-        const got = await ask(on ? { t: "again", machine: on, ...need } : { t: "need", ...need });
+        const got = await ask(
+          on
+            ? { t: "again", machine: on, ...need }
+            : { t: "need", ...need, ...(wasQueued ? { patience: undefined } : {}) },
+        );
         if (got?.t === "gone") throw new GoneError(got.message);
         if (got?.t === "refused") throw new RefusedError(got.message, got.status);
         if (got?.t === "later") throw new LaterError(got.message);

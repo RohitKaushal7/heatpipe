@@ -92,13 +92,16 @@ async function start(o: Partial<CloudAccount> = {}, state?: string) {
   const waiting = new Set<string>();
   const slow = { reach: 0 };
   const off = { is: false };
+  /** What each machine is told of how long it may be unused. */
+  const told = new Map<string, () => { idle: number }>();
   const cloud = digitalOcean(fake.token, { api: fake.url, pause: 1 });
   const build = (): Keeper =>
     makeKeeper(account(o), {
       ...{ cloud, db, clock, tag: TAG },
       keys: async () => ["7"],
       fresh: async () => ({ hostKey: "ssh-ed25519 AAAA", userData: "" }),
-      async reach(e: MachineEntry) {
+      async reach(e: MachineEntry, _, about) {
+        told.set(e.name, about);
         for (const until = clock.now() + slow.reach; clock.now() < until; ) await clock.sleep(1000);
         const box = boxes.get(e.name) ?? new Box(e.name, clock);
         boxes.set(e.name, box);
@@ -109,7 +112,7 @@ async function start(o: Partial<CloudAccount> = {}, state?: string) {
       notify: (title, text) => void notes.push(`${title}: ${text}`),
     });
   const s = {
-    ...{ clock, fake, db, cloud, boxes, notes, said, waiting, slow, off, build, dir },
+    ...{ clock, fake, db, cloud, boxes, notes, said, waiting, slow, off, build, dir, told },
     keeper: build(),
     say: (line: string) => void said.push(line),
     need: (maxMs = SIX) => s.keeper.need({ maxMs, say: s.say }),
@@ -1795,9 +1798,12 @@ test("an extra machine goes after its own idle time, unsaved, and the first one 
   expect([one.prepared, s.db.images().length]).toEqual([1, 1]);
 });
 
-test("the account's own idle time for an extra one counts, and the machine itself is told it too", async () => {
-  const { s, two } = await withExtra({ extraIdleMinutes: 5 });
+test("the account's own idle time for an extra one counts. What it does alone, and with an open shell, is as on any other", async () => {
+  const { s, one, two } = await withExtra({ extraIdleMinutes: 5 });
+  expect([one, two].map((x) => s.told.get(x.name)!().idle)).toEqual([10 * MIN, 10 * MIN]);
+  two.holds = { bases: {}, setup: { updates: "2026-01-01" } };
   await s.pass(4.5 * MIN);
+  expect(two.updates).toBe(0); // (Ubuntu's updates would go with it)
   expect(s.names()).toContain(two.name);
   await s.pass(MIN);
   expect(s.names()).not.toContain(two.name);

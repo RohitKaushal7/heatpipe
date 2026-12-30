@@ -182,6 +182,12 @@ test("which machine is the extra one follows from the record: any that is there 
   // One that is too old for another run only finishes what it has: the next one was made to take over.
   expect(extras([m("a", 16 * 60), second])).toEqual(["b"]);
   expect(extras([m("a", 17.5 * 60), second])).toEqual([]);
+  // Nor is one that is silent, or that can't be deleted: no command goes there. By what the record says, whoever reads it when.
+  const heard = (minutes: number) => ({ heard: { at: ago(minutes), inUse: true, usedAt: ago(minutes) } });
+  expect(extras([m("a", 90, heard(1.5)), m("b", 60, heard(0))])).toEqual(["b"]);
+  expect(extras([m("a", 90, heard(2.5)), m("b", 60, heard(0))])).toEqual([]);
+  expect(extras([m("a", 90, heard(62.5)), m("b", 60, heard(60))])).toEqual([]); // (also when the daemon has been dead for an hour)
+  expect(extras([m("a", 90, { refused: "no" }), second])).toEqual([]);
   // Made in the same moment, the two still know which is which.
   expect(extras([m("b", 5), m("a", 5)])).toEqual(["b"]);
 });

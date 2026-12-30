@@ -7,7 +7,14 @@ import type { Going, Place } from "../src/laptop/room.ts";
 const GB = 2 ** 30;
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const gb = (n: number, minutes = 5) => ({ cores: 1, ram: n * GB, ms: minutes * MINUTE, longest: null, isKnown: true });
+const gb = (n: number, minutes = 5) => ({
+  cores: 1,
+  ram: n * GB,
+  ms: minutes * MINUTE,
+  longest: null,
+  isKnown: true,
+  seat: null,
+});
 
 /** A queue for one machine of 8 GB, with a clock that only moves when it is told to. */
 function start(o: { cores?: number } = {}) {

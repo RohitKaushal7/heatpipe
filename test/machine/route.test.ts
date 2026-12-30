@@ -129,6 +129,26 @@ test.concurrent("on a full machine a long command waits beyond its patience for 
   expect(s.names().length).toBe(1);
 }, 150_000);
 
+test.concurrent("long commands that wait stay in the queue, also when the machine that is started for them lacks the project's packages", async () => {
+  const s = await start({
+    ...{ times: { here: 200, minute: 2000 }, more: "max_machines = 2\n" },
+    project: `[base]\ninstall = "mkdir -p node_modules; sleep 3; touch node_modules/x"\npackages = ["node_modules"]\n`,
+  });
+  await write(s.dir, { ".gitignore": "out/\nnode_modules\n" });
+  plain(s.dir, "git", "commit", "-qam", "ignored");
+  plain(s.dir, "git", "update-ref", "refs/remotes/origin/main", "main");
+  expect((await s.l.heatpipe(s.dir, ["run", "--", "true"])).stderr).toContain("packages and caches are ready");
+  ranThere(s, "echo first; sleep 45", 45, 0.7);
+  const first = type(s, "bun heavy.ts 'echo first; sleep 45'");
+  expect(await until(() => s.l.db().openRuns().length === 1)).toBe(true);
+  const names = ["second", "third", "fourth"];
+  for (const name of names) ranThere(s, `echo ${name}`, 30, 0.7);
+  const ends = await Promise.all(names.map((name) => go(s, `bun heavy.ts 'echo ${name}'`)));
+  expect(ends.map((e) => [e.code, e.out])).toEqual(names.map((name) => [0, `there\n${name}\n`]));
+  expect(s.names().length).toBe(2);
+  first.proc.kill("SIGKILL");
+}, 120_000);
+
 test.concurrent("a short command runs here while a machine starts, and the next one goes there", async () => {
   const s = await start();
   took(s, 3);

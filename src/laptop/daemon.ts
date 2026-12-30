@@ -397,6 +397,7 @@ export async function runDaemon(): Promise<void> {
             ...pidOf(),
             at: Date.now(),
             ...route,
+            seat: seatOn(machine),
           });
           // (a machine says how busy it is every ten seconds, and many commands are over by then)
           void Bun.sleep(2000)
@@ -411,7 +412,7 @@ export async function runDaemon(): Promise<void> {
           queue.look();
         } else if (msg.t === "status") {
           const now = await status(msg.live === true);
-          if (msg.for) now.would = await wouldBe(msg.for);
+          if (msg.for) Object.assign(now, wouldBe(msg.for));
           await wire.send({ t: "status", status: now });
         } else if (msg.t === "down") {
           const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
@@ -546,13 +547,14 @@ export async function runDaemon(): Promise<void> {
       const base = await firstBase(c, need);
       const got: FromDaemon = { t: "machine", name: c.name, socket: c.socket, account: command.account };
       if (!base) return got;
-      if (need.patience !== undefined) return LATER;
+      // (one that has stood in the queue has nowhere else to go by now)
+      if (need.patience !== undefined && !command.isQueued) return LATER;
       say(base.about);
       base.hear.add(say);
       const how = await Promise.race([base.done, command.wire.closed]);
       base.hear.delete(say);
       if (how !== "lost") return got;
-      command.machine = null; // (it went away meanwhile)
+      Object.assign(command, { machine: null, isIn: false }); // (it went away meanwhile)
     }
   }
   const LATER: FromDaemon = { t: "later", message: "no machine is ready for this project yet" };
@@ -748,10 +750,15 @@ export async function runDaemon(): Promise<void> {
       if (how !== "lost") return m;
     }
   }
-  const NOBODY_KNOWS: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false };
-  const NOTHING: Needs = { cores: 0, ram: 0, ms: null, longest: null, isKnown: false };
+  const NOBODY_KNOWS: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false, seat: null };
+  const NOTHING: Needs = { cores: 0, ram: 0, ms: null, longest: null, isKnown: false, seat: null };
   const needsOf = (project: string, m: { key?: string | null; rule?: string | null }): Needs =>
     m.key ? db.needs(project, { key: m.key, rule: m.rule ?? null }) : NOBODY_KNOWS;
+  /** How many CPUs a machine has for a command. */
+  function seatOn(machine: string): number | null {
+    const c = machinesUp().find((x) => x.name === machine);
+    return (c && placeOf(c).cpus) || null;
+  }
   /** A machine with what runs there: the commands that were let on to it, and whatever else it says it runs, as for another laptop. */
   function placeOf(c: Contact): Place {
     const { load, runs: said = [] } = c.use ?? {};
@@ -787,6 +794,7 @@ export async function runDaemon(): Promise<void> {
     const madeAt = (c: Contact) => db.machine(c.name)?.madeAt ?? 0;
     return up.filter((c) => c.isUp).toSorted((x, y) => madeAt(x) - madeAt(y));
   };
+  const machinesUp = () => [...ownsUp(), ...[...keepersNow.keys()].flatMap(theirsUp)];
   const accountOf = (machine: string) => owns.get(machine)?.account.name ?? db.machine(machine)?.account ?? "";
   /** How many minutes a command of an account would have to wait before one more machine is started for it. */
   const extraAfter = (name: string): number => {
@@ -794,22 +802,29 @@ export async function runDaemon(): Promise<void> {
     return its && isCloud(its) ? moreOf(its).extraAfter : Number.POSITIVE_INFINITY;
   };
   const queue = makeQueue({
-    places: () => [...ownsUp(), ...[...keepersNow.keys()].flatMap(theirsUp)].map(placeOf),
+    places: () => machinesUp().map(placeOf),
     now: () => Date.now(),
     label: (name) => owns.get(name)?.account.host ?? (theirsUp(accountOf(name)).length > 1 ? name : "the machine"),
     options: { after: (account) => extraAfter(account) * times().minute, minute: times().minute },
     start: (account, ms) => void startOne(account, ms),
   });
   /** How a command would fare that isn't there yet, on each machine that is up. */
-  async function wouldBe(c: { project: string; key: string; rule: string | null }): Promise<Status["would"]> {
-    const up = (await all()).filter((x) => x.isUp);
+  function wouldBe(c: { project: string; key: string; rule: string | null }): Pick<Status, "would" | "unready"> {
     const needs = needsOf(c.project, c);
-    return Object.fromEntries(
-      up.map((x) => {
-        const w = queue.would({ needs }, placeOf(x));
-        return [x.name, w && roomOf(w)];
-      }),
-    );
+    const would = machinesUp().map((x) => {
+      const w = queue.would({ needs }, placeOf(x));
+      return [x.name, w && roomOf(w)] as const;
+    });
+    const isUnready = (x: Contact) => {
+      const id = `${x.name} ${c.project}`;
+      return x.use?.holds.bases[c.project] === undefined && (readying.has(id) || unfit.has(id));
+    };
+    return {
+      would: Object.fromEntries(would),
+      unready: ownsUp()
+        .filter(isUnready)
+        .map((x) => x.name),
+    };
   }
   /** Another machine of one's own, by it and the project: being made ready for that, or why it can't be. */
   const readying = new Set<string>();
@@ -850,6 +865,12 @@ export async function runDaemon(): Promise<void> {
       command.tell?.(`${account.host} can't be used for this project at the moment: ${no.why}`);
     }
   }
+  /** One that was there a moment ago, and doesn't answer now. */
+  function isBlinking(name: string, account: Account): boolean {
+    if (isCloud(account)) return !theirsUp(account.name).some((c) => c.name === name) && keepersNow.get(account.name)!.isUsable(name); // biome-ignore format: a line
+    const c = contacts.get(name);
+    return Boolean(c?.wasUp && !c.isUp && c.silentFor < times().blip);
+  }
   /** Where a command may go at this moment, and which account could start a machine for it. `first`: the one it was given, which is made ready
    * for its project while it waits. */
   function whereTo(command: Command, first: Contact): { may: string[]; starts: string[] } {
@@ -862,8 +883,14 @@ export async function runDaemon(): Promise<void> {
       const c = contacts.get(ownName(account));
       return c?.isUp && (c === first || isReadyFor(c, command.need)) ? [c.name] : [];
     });
+    // One that can't be reached for a moment comes back, mostly, and until then nobody can tell how long the wait is: no time to spend money.
+    const isShaky = command.may.some(({ account }) =>
+      isCloud(account)
+        ? keepersNow.has(account.name) && db.machines(account.name).some((m) => isBlinking(m.name, account))
+        : isBlinking(ownName(account), account),
+    );
     const starts = command.may.flatMap(({ account }) => (isCloud(account) && mayStart(account) ? [account.name] : []));
-    return { may, starts };
+    return { may, starts: isShaky ? [] : starts };
   }
   /** Accounts that a machine is being started in because others are full, and when one was last asked for in vain. */
   const starting = new Set<string>();
@@ -931,8 +958,14 @@ export async function runDaemon(): Promise<void> {
     left = true;
     queue.leave(id);
     command.tell = null;
-    if (got === null) command.isIn = false;
-    return got === null ? null : got === first.name ? first : ((await contactFor(got)) as Contact | null);
+    const c = got === null || got === first.name ? first : ((await contactFor(got)) as Contact | null);
+    if (got === null || c === null) {
+      command.isIn = false;
+      return null;
+    }
+    // (another one may still have the runner of an earlier version)
+    if (c !== first) await Promise.race([c.ready(say).catch(() => {}), command.wire.closed]);
+    return c;
   }
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
@@ -965,6 +998,9 @@ export async function runDaemon(): Promise<void> {
   const freshening = new Set<string>();
   /** Has a machine that nobody uses at the moment build the bases that have changed: main moved, or the configuration did. */
   async function freshen(c: Contact): Promise<void> {
+    // (an extra one goes in a moment, unsaved, and all of that with it)
+    const e = db.machine(c.name);
+    if (e && isMore(e, db.machines())) return;
     const free = () => c.isUp && c.use && !c.use.inUse && !c.use.building && !isWaitedFor(c.name);
     if (freshening.has(c.name) || !free() || c.use!.idleFor < times().quiet) return;
     freshening.add(c.name);
