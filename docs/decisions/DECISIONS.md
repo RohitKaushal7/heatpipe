@@ -320,3 +320,10 @@ that is only shown for an opened command. A branch would be the same on nearly e
 branch and not the worktree's name, because a worktree can be on another branch than the one it was named after.
 
 The command tells the daemon its folder and branch, and both are kept in the record on the laptop. The price: runs from before have none.
+
+## D-38: The folder has a column of its own, after the project
+
+30 Dec 2026, active, supersedes the place of the folder in D-37. In front of the command, folders of different lengths made every command begin somewhere else, and the list was
+hard to go through. Now there is a column for them after the project, as wide as the longest folder on the page, up to a third of the command's room, and none while no command
+has a folder. The rest of D-37 stays. An item keeps to one line: a second one for long commands or reasons showed fewer of them, and rows of different heights are harder to compare.
+Everything in full is under Enter. The price: commands are cut a little sooner.

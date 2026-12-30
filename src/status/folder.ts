@@ -18,19 +18,19 @@ function lastOf(folder: string, width: number): string {
   return cut(parts.length > 1 ? `…${parts.at(-1)}` : folder, width);
 }
 
-/** The folder before its command, if it isn't the project's root. `need`: how wide the command is, which has most of the room if there
- * isn't enough for both. Gives how much of the room it took. */
+/** How wide a column for the folders of these has to be, beside commands that have most of the room. 0: there is none to show. */
+export function folderWidth(runs: { folder?: string | null }[], room: number): number {
+  const most = Math.min(24, Math.floor(room * 0.35));
+  if (most < 6) return 0;
+  return Math.max(0, ...runs.map((r) => (r.folder ? widthOf(lastOf(clean(r.folder), most)) : 0)));
+}
+/** Its folder in that column. Nothing for one at the project's root. */
 export function drawFolder(
   s: Sheet,
   folder: string | null | undefined,
-  o: { x: number; y: number; room: number; need: number; dim: string },
-): number {
-  if (!folder) return 0;
-  const most = Math.max(o.room - 2 - o.need, Math.min(24, Math.floor(o.room * 0.45)));
-  if (most < 6) return 0;
-  const text = lastOf(clean(folder), most);
-  s.text(text, o.x, o.y, o.dim);
-  return widthOf(text) + 2;
+  o: { x: number; y: number; width: number; dim: string },
+): void {
+  if (folder && o.width > 0) s.text(lastOf(clean(folder), o.width), o.x, o.y, o.dim);
 }
 
 /** All of the path, as a person would write it, or null if it isn't known. */

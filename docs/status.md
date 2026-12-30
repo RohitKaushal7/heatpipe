@@ -19,7 +19,7 @@ This screen shows your laptop, a line to each machine, and under each machine th
 | the same next to a finished run   | its average number of cores, and the most memory it used                                                                                                                                                                                                                     |
 | `waits for the machine`           | the machine is starting. `waits for the packages` means that a base (the project's installed packages and caches) is being built, and `on its way` that the folder is being sent                                                                                             |
 | `needs`, `starts`                 | in the list "Waiting for room": how much memory the command is expected to need, and in about how long it will start. `for CPUs` means that the machine has the memory but its cores are busy, and `for its turn` that the room is kept for a command that has waited longer |
-| `apps/web` before a command       | the folder it was started in, seen from the project's root. Nothing is there for a command at the root. A long one is shortened to its last parts                                                                                                                            |
+| `apps/web` after the project      | the folder the command was started in, seen from the project's root. Nothing is there for a command at the root. A long one is shortened to its last parts. Where there is no room for both, a running command shows its folder instead of its project                       |
 | `on main` after a command         | its branch. It is only shown in a wide window, and while the page has commands from more than one checkout of the project, for example from two worktrees                                                                                                                    |
 | `--cpus 4` after a command        | it was started with that option and may only use 4 CPUs, so its numbers can't be compared with those of a run that had the whole machine. heatpipe never limits a command by itself                                                                                          |
 | `extra` next to a machine's size  | it was started because the first one was full, and is deleted sooner. See [machines.md](machines.md#more-than-one-machine)                                                                                                                                                   |
@@ -30,7 +30,7 @@ This screen shows your laptop, a line to each machine, and under each machine th
 Commands have short names here. `bash -c export A=1; time pnpm test` and `mise exec -- pnpm test` both show up as `pnpm test`. Above a command's
 output you can see it as it was typed, as far as it fits in the window.
 
-Press `↵` on a command to see its whole path and its branch above its output. For one that waits for room you also see its place in the queue. Runs from
+Press `↵` on a command to see its whole path and its branch above its output. For one that waits for room you also see its place in the queue. For one that stayed on the laptop you see the whole reason. Runs from
 before heatpipe recorded the folder don't have these.
 
 Problems that only you can fix are at the top in red: a machine that can't be deleted, a token that no longer works, or a base that can't be built. If

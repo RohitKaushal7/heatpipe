@@ -146,8 +146,9 @@ there are many, one line each, with all machines on one scale.
 ### Command
 
 A dot that breathes while it runs, a ring while it waits, `✓` or `✗` when it is over. Then the command, its project, its load over time and
-its numbers. The folder it runs in stands before it in dim, if that isn't the project's root, so that commands with the same text are told apart by how
-their rows begin. The branch follows it in dim, only while there are several checkouts to tell apart.
+its numbers. The folder it runs in has a column of its own after the project, in dim, and is empty for the project's root. So all commands begin at the
+same place, and in a wide window the columns of what runs, waits and is over are above one another. The branch follows the command in dim, only while there
+are several checkouts to tell apart.
 
 ### Choosing
 

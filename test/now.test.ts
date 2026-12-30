@@ -645,43 +645,53 @@ const same = (...where: Partial<typeof WEB>[]): Box => ({
   queue: where.slice(1).map((w) => ({ ...FLEETS.full[0]!.queue![0]!, command: "tsc --noEmit", ...WEB, ...w })),
 });
 
-test("the folder stands before the command, dim, and nothing does for one at the project's root", () => {
+test("the folder has a column after the project, so all commands begin at the same place", () => {
   for (const size of SIZES) {
     const { s } = draw([same({}, { folder: "apps/cli" }, { folder: "" })], { size });
     const line = (text: string) => s.lines()[rowOf(s, text)]!;
-    expect(line("● apps/web")).toMatch(/● apps\/web {2}tsc /);
-    expect(line("◌ apps/cli")).toMatch(/◌ apps\/cli {2}tsc /);
-    expect(line("◌ tsc")).toMatch(/◌ tsc --noEmit /);
+    for (const text of ["apps/web", "apps/cli"]) expect(line(text)).toMatch(/[●◌] tsc --n\S+ .*apps\//);
+    const waits = s.lines().filter((l) => l.includes("◌ tsc"));
+    expect(waits.length).toBe(2);
+    expect(waits[0]!).toMatch(/shop {7}apps\/cli /);
+    expect(waits[1]!).not.toContain("apps/");
+    expect(waits.map((l) => l.indexOf("shop"))).toEqual([waits[0]!.indexOf("shop"), waits[0]!.indexOf("shop")]);
     const at = s.find("apps/cli")!;
     expect(s.at(at.x, at.y).fg).toBe(C.dim);
-    expect(s.at(at.x + 10, at.y).fg).toBe(C.ink);
   }
-  // One that is over, too.
+  // In a wide window the columns are above one another: what runs, what waits and what is over.
   const past = pastOf(FLEETS.one, NOW);
   const last = past.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!)[0]!;
   Object.assign(last, WEB);
-  const { s } = draw(FLEETS.one, { past });
-  expect(s.lines()[rowOf(s, "Finished") + 1]).toMatch(/[✓✗] apps\/web {2}\S/);
+  const { s } = draw([same({}, {})], { past, size: [180, 50] });
+  const its = s.lines().filter((l) => l.includes("apps/web"));
+  expect(its.length).toBe(3);
+  for (const l of its) expect(l.indexOf("apps/web")).toBe(its[0]!.indexOf("apps/web"));
+  expect(its[2]).toMatch(/[✓✗] .* apps\/web +on \S+ +.* ago/);
+});
+
+test("without folders nothing has another place than before", () => {
+  const lines = (box: Box) => draw([box], { size: [180, 50] }).s.toString();
+  expect(lines(same({ folder: "" }, { folder: "" }))).toBe(lines(same({ folder: undefined }, { folder: undefined })));
 });
 
 test("a long folder keeps its end, which tells it from the others, and leaves room for the command", () => {
   const folder = "packages/platform/src/videos/streaming/adapters";
   for (const size of SIZES) {
     const { s } = draw([same({ folder }, { folder })], { size });
-    const its = s.lines().filter((l) => /[●◌] .*adapte/.test(l));
+    const its = s.lines().filter((l) => /[●◌] tsc .*adapte/.test(l));
     expect(its.length).toBe(2);
-    for (const l of its) expect(l).toMatch(/[●◌] (…\/?)?([a-z]+\/)*adapte(rs|…) {2}tsc/);
+    for (const l of its) expect(l).toMatch(/ …\/?([a-z]+\/)*adapte(rs|…) /);
   }
-  const { s } = draw([same({ folder: "a\x1b[31m\nb" }, { folder: "日本語".repeat(40) })]);
-  expect(s.toString()).toContain("● a b  tsc");
+  const { s } = draw([same({ folder: "a\x1b[31m\nb" }, { folder: "日本語".repeat(40) })], { size: [180, 50] });
+  expect(s.toString()).toMatch(/● tsc .* a b /);
 });
 
 test("the branch is said while there are several checkouts of a project, and there is room", () => {
   const other = { root: "/w/other", branch: "sam/12-less-clutter" };
   const wide = { size: [190, 38] as const, past: EMPTY };
   const two = draw([same({}, {}, other)], wide).s.toString();
-  expect(two).toMatch(/◌ apps\/web {2}tsc --noEmit {2}on main /);
-  expect(two).toMatch(/◌ apps\/web {2}tsc --noEmit {2}on sam\/12-less-clutter /);
+  expect(two).toMatch(/◌ tsc --noEmit {2}on main .* apps\/web /);
+  expect(two).toMatch(/◌ tsc --noEmit {2}on sam\/12-less-clutter .* apps\/web /);
   expect(draw([same({}, {}, { folder: "" })], wide).s.toString()).not.toContain("on main");
   // Without a branch it is told by its folder's name.
   expect(draw([same({}, { root: "/w/shop-2", branch: undefined })], wide).s.toString()).toContain("on shop-2 ");
@@ -705,6 +715,16 @@ test("opened, a command says where it runs in full, and one that waits how it st
   expect(waits).not.toContain("Output of");
   expect(waits).toContain("↵ back");
   expect(draw([box], { view: { run: ids[1]! } }).s.toString()).toContain("↵ details");
+  // One that stayed on the laptop: why, in full.
+  const past = pastOf([box], NOW);
+  const last = past.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!)[0]!;
+  Object.assign(last, {
+    machine: "here",
+    because: "short",
+    reason: "no machine was ready, and it took 20 s last time",
+  });
+  const here = draw([box], { past, view: { run: last.id, open: true }, output: ["one"] }).s.toString();
+  expect(here).toMatch(/why {5}on the laptop: no machine was ready, and it took 20 s last time *\n/);
   // In a small window it takes one line, so that the output has the rest.
   const small = open(ids[0]!, [80, 24]);
   const at = rowOf(small, "Output of tsc");

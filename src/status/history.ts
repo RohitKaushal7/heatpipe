@@ -1,8 +1,8 @@
 import { C, faded, heat } from "./colors.ts";
-import { drawFolder } from "./folder.ts";
+import { drawFolder, folderWidth } from "./folder.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { type Command, gist, hoursOf } from "./past.ts";
-import { bar, clean, cut, dayName, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
+import { bar, cut, dayName, fit, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { HistoryView } from "./views.ts";
 
@@ -279,7 +279,10 @@ function drawCommands(pen: Pen, v: View, y: number): Spot[] {
   for (const [name, x] of Object.entries(ends)) s.right(name, x, y - 1, C.dim);
   const edge = Math.max(...Object.values(ends));
   const isAny = h.commands.some((c) => c.key === v.command);
-  return h.commands.slice(0, shape.commands).map((c, i) => {
+  const shown = h.commands.slice(0, shape.commands);
+  const room = shape.x - EDGE - 2;
+  const folders = folderWidth(shown, room);
+  return shown.map((c, i) => {
     const row = y + i;
     const isOn = c.key === v.command;
     const isBack = isAny && !isOn;
@@ -288,10 +291,9 @@ function drawCommands(pen: Pen, v: View, y: number): Spot[] {
       s.ground(after, row, edge + 1 - after, 1, C.chosen);
       s.text("›", 2, row, heat(0.72), { bold: true });
     }
-    const room = shape.x - EDGE - 2;
-    const command = clean(gist(c.text));
-    const at = drawFolder(s, c.folder, { x: EDGE, y: row, room, need: widthOf(command), dim: isOn ? C.soft : C.dim });
-    s.text(cut(command, room - at), EDGE + at, row, isBack ? C.dim : C.ink, { bold: isOn });
+    const its = folders > 0 ? folders + 2 : 0;
+    s.text(fit(gist(c.text), room - its), EDGE, row, isBack ? C.dim : C.ink, { bold: isOn });
+    drawFolder(s, c.folder, { x: EDGE + room - folders, y: row, width: folders, dim: isOn ? C.soft : C.dim });
     const usual = usualOf(c);
     for (const [day, took] of c.daily.entries()) {
       if (took === null || usual === null) continue;

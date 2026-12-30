@@ -221,7 +221,7 @@ test("the same command in two folders is told apart", () => {
     Object.assign(r, { key: `k${i % 2}`, root: "/w/shop", folder: i % 2 ? "apps/web" : "packages/platform" });
   for (const size of SIZES) {
     const text = draw({ past, size: [size[0], 38] }).s.toString();
-    expect(text).toMatch(/apps\/web {2}car/);
-    expect(text).toMatch(/…\/?platf\S+ {2}car/);
+    expect(text).toMatch(/^ {4}cargo.* (apps|…)\/web /m);
+    expect(text).toMatch(/^ {4}cargo.* …\/?plat\S+ /m);
   }
 });

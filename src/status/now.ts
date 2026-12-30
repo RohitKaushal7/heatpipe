@@ -1,6 +1,6 @@
 import { nth } from "../laptop/queue.ts";
 import { C, faded, heat } from "./colors.ts";
-import { checkoutOf, drawFolder, inSeveral, pathOf } from "./folder.ts";
+import { checkoutOf, drawFolder, folderWidth, inSeveral, pathOf } from "./folder.ts";
 import { askingAgain, drawFoot, EDGE, isLate, isSaid } from "./frame.ts";
 import { about, gist } from "./past.ts";
 import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
@@ -133,12 +133,15 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
     biggest: 0,
     several: n.several,
     checkouts: new Set(),
+    lists: listsOf(c, []),
   };
   pen.biggest = Math.max(1, ...groups.map((g) => g.machine.cpus));
   const going = [...groups.flatMap((g) => g.runs), ...queue];
   const over = n.runs.filter((r) => r.state === "over" || r.state === "held");
   const lines = Math.max(0, foot - top - groups.length * shape.head - going.length); // (at most so many of those that are over)
-  pen.checkouts = inSeveral([...going, ...(isOpen ? [] : over.slice(0, lines))]);
+  const all = [...going, ...(isOpen ? [] : over.slice(0, lines))];
+  pen.checkouts = inSeveral(all);
+  pen.lists = listsOf(c, all);
 
   if (c.isWide && groups.length > 0) {
     s.right("now", c.end, top - 1, C.dim);
@@ -193,7 +196,20 @@ type Pen = {
   several: boolean;
   /** The projects of which commands from several checkouts are on the page. */
   checkouts: Set<string>;
+  lists: Lists;
 };
+/** Where the columns after the command begin, the same for what runs, waits and is over. `folders`: how wide theirs is, or 0. */
+type Lists = { project: number; folder: number; folders: number; machine: number; when: number };
+function listsOf(c: Columns, runs: RunNow[]): Lists {
+  const end = c.isWide ? c.x - 2 : c.end - 1;
+  // With folders the machine goes beyond the start of the axis, if there is room for it: the times below it are short.
+  const isBeyond = c.isWide && c.end - c.x >= 25;
+  const [machine, when] = isBeyond ? [c.x, c.x + 11] : [end - 11, c.x];
+  const folders = folderWidth(runs, machine - 13 - EDGE - 2);
+  if (folders === 0) return { project: end - 21, folder: 0, folders, machine: end - 11, when: c.x };
+  const folder = machine - 2 - folders;
+  return { project: folder - 11, folder, folders, machine, when };
+}
 /** Its account, if there are several. One of the person's own is told by its name. */
 const whoseOf = (pen: Pen, m: MachineNow) => (pen.several && !m.own ? m.account : null);
 
@@ -403,7 +419,7 @@ function drawLine(pen: Pen, m: MachineNow, y: number): void {
   if (c.hasRam) s.right(text.length > 5 ? text : `${text} GB`, c.end + 20, y, ram / memory > 0.9 ? C.bad : C.memory);
 }
 
-/** The folder it is in, the command, as much of it as there is room for, and `--cpus` if it was given: without that its numbers look
+/** The command, as much of it as there is room for, and `--cpus` if it was given: without that its numbers look
  * as if it was slow. Then its branch, while there are several checkouts of its project. */
 function drawCommand(pen: Pen, r: RunNow, o: { x: number; y: number; room: number; ink: string; dim: string }): void {
   const { s } = pen;
@@ -413,14 +429,13 @@ function drawCommand(pen: Pen, r: RunNow, o: { x: number; y: number; room: numbe
   const after = [limit, branch].filter(Boolean).join("  ");
   const room = o.room - (after ? widthOf(after) + 3 : 0);
   const command = fit(gist(r.command), room).trimEnd();
-  const x = o.x + drawFolder(s, r.folder, { ...o, room, need: widthOf(command) });
-  const text = cut(command, o.x + room - x);
-  s.text(text, x, o.y, o.ink);
-  s.text(after, x + widthOf(text) + 2, o.y, o.dim);
+  s.text(command, o.x, o.y, o.ink);
+  s.text(after, o.x + widthOf(command) + 2, o.y, o.dim);
 }
 /** A command that runs or waits under its machine, or one that is over, from the left edge. */
 function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: number): void {
   const { s, c, lit, isOld, now } = pen;
+  const { lists: at } = pen;
   const isOn = r.id === pen.chosen;
   const isOver = r.state === "over" || r.state === "held";
   if (isOn) {
@@ -474,7 +489,7 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
     s.right(spell(took, true), c.right, y, isOver && !isOn ? C.soft : C.ink);
     if (isOver && c.isWide) {
       const text = r.state === "held" ? "folder kept" : r.stayed || `${about(now - r.endedAt!)} ago`;
-      s.text(cut(clean(text), c.end - c.x), c.x, y, r.state === "held" ? C.ink : dim);
+      s.text(cut(clean(text), c.end - at.when), at.when, y, r.state === "held" ? C.ink : dim);
     } else if (!isOver) {
       const { recent = [] } = r.load ?? {};
       const of = (k: number) =>
@@ -486,27 +501,44 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const start = from + 2;
   const ink = isOver && !isOn ? C.soft : C.ink;
   if (isOver) {
-    drawCommand(pen, r, { x: start, y, room: end - 22 - start, ink, dim });
-    s.text(fit(r.project, 9), end - 21, y, dim);
+    drawCommand(pen, r, { x: start, y, room: at.project - 1 - start, ink, dim });
+    s.text(fit(r.project, 9), at.project, y, dim);
+    drawFolder(s, r.folder, { x: at.folder, y, width: at.folders, dim });
     const where = r.stayed !== null ? "on laptop" : `on ${m?.short ?? shortName(r.machine)}`;
-    s.text(fit(where, 11), end - 11, y, r.stayed !== null ? C.ink : dim);
+    s.text(fit(where, 11), at.machine, y, r.stayed !== null ? C.ink : dim);
+  } else {
+    if (at.folders > 0 && end === c.x - 2 && at.project - start >= 20) {
+      drawCommand(pen, r, { x: start, y, room: at.project - 1 - start, ink, dim });
+      s.text(fit(r.project, 9), at.project, y, dim);
+      drawFolder(s, r.folder, { x: at.folder, y, width: at.folders, dim });
+    } else drawBeside(pen, r, { x: start, y, end, ink, dim });
+  }
+  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
+}
+/** A command that runs, where there is no room for all columns: its folder has the project's place, as that says more. */
+function drawBeside(pen: Pen, r: RunNow, o: { x: number; y: number; end: number; ink: string; dim: string }): void {
+  const { s } = pen;
+  const { x: start, y, end, ink, dim } = o;
+  const folders = folderWidth([r], end - start);
+  if (folders > 0) {
+    drawCommand(pen, r, { x: start, y, room: end - start - folders - 2, ink, dim });
+    drawFolder(s, r.folder, { x: end - folders, y, width: folders, dim });
   } else {
     const hasProject = end - start >= 30;
     drawCommand(pen, r, { x: start, y, room: end - start - (hasProject ? 11 : 0), ink, dim });
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
-  pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
 }
 /** What waits for room, in its order, from the left edge. Gives the line after it, and one more. */
 function drawQueue(pen: Pen, queue: RunNow[], o: { y: number; foot: number; isOpen: boolean }): number {
-  const { s, c, chosen, isOld } = pen;
+  const { s, c, chosen, isOld, lists } = pen;
   const { y, foot, isOpen } = o;
   const free = foot - y - 1 - (isOpen ? 2 + FINISHED : 0);
   if (queue.length === 0 || free < 1) return y;
   // (a few of the finished ones beneath it, if it has some lines itself)
   const rows = Math.min(queue.length, Math.max(Math.min(free, 2), free - 3));
   const shown = queue.slice(0, rows < queue.length ? rows - 1 : rows);
-  const [needs, end] = [c.end + (c.hasRam ? 20 : 10), c.isWide ? c.x - 2 : c.end - 1];
+  const needs = c.end + (c.hasRam ? 20 : 10);
   s.text("Waiting for room", EDGE, y, C.ink, { bold: true });
   s.right("needs", needs, y, C.dim);
   s.right("starts", c.right, y, C.dim);
@@ -518,8 +550,9 @@ function drawQueue(pen: Pen, queue: RunNow[], o: { y: number; foot: number; isOp
       s.text("›", EDGE - 2, at, heat(0.72), { bold: true });
     }
     s.text("◌", EDGE, at, C.cold);
-    drawCommand(pen, r, { x: EDGE + 2, y: at, room: end - 22 - EDGE - 2, ink: isOld ? C.soft : C.ink, dim: isOn ? C.soft : C.dim }); // biome-ignore format: a line
-    s.text(fit(r.project, 9), end - 21, at, isOn ? C.soft : C.dim);
+    drawCommand(pen, r, { x: EDGE + 2, y: at, room: lists.project - 1 - EDGE - 2, ink: isOld ? C.soft : C.ink, dim: isOn ? C.soft : C.dim }); // biome-ignore format: a line
+    s.text(fit(r.project, 9), lists.project, at, isOn ? C.soft : C.dim);
+    drawFolder(s, r.folder, { x: lists.folder, y: at, width: lists.folders, dim: isOn ? C.soft : C.dim });
     const why = { memory: "for memory", cpus: "for CPUs", turn: "for its turn" }[r.room!.lacks];
     if (c.isWide) s.text(why, c.x, at, isOn ? C.soft : C.dim);
     s.right(memory(r.room!.needs), needs, at, C.memory);
@@ -628,6 +661,7 @@ function detailsOf(r: RunNow): [name: string, value: string][] {
   return [
     ...(folder ? [["folder", folder] as [string, string]] : []),
     ...(r.branch ? [["branch", clean(r.branch)] as [string, string]] : []),
+    ...(r.stayed ? [["why", `on the laptop: ${clean(r.stayed)}`] as [string, string]] : []),
     ...(room
       ? [["waits", `${nth(room.nth)} in line, ${why}, needs ${memory(room.needs)}${starts}`] as [string, string]]
       : []),

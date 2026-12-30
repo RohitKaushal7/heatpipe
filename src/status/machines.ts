@@ -1,6 +1,6 @@
 import { GOING } from "../laptop/messages.ts";
 import { C, faded, heat } from "./colors.ts";
-import { drawFolder } from "./folder.ts";
+import { drawFolder, folderWidth } from "./folder.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { about, dayStarts, gist, median, projectName, took } from "./past.ts";
 import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
@@ -327,7 +327,10 @@ function drawDetails(
   if (m.runs.length === 0) s.text("Nothing has run on it yet.", EDGE, y + 1, C.dim);
   const room = foot - y - 1;
   const shown = m.runs.length > room ? room - 1 : m.runs.length;
-  for (const [i, r] of m.runs.toReversed().slice(0, shown).entries()) {
+  const runs = m.runs.toReversed().slice(0, shown);
+  const folders = folderWidth(runs, half - 19 - 13);
+  const projects = half - 18 - (folders > 0 ? folders + 2 : 0);
+  for (const [i, r] of runs.entries()) {
     const row = y + 1 + i;
     const isOver = r.endedAt !== null;
     const failed = isOver && r.code !== null && r.code !== 0;
@@ -340,11 +343,9 @@ function drawDetails(
           ? ["·", C.dim]
           : ["✓", C.good];
     s.text(mark!, 11, row, color!);
-    const room = half - 19 - 13;
-    const command = clean(gist(r.command.slice(0, 4000)));
-    const at = drawFolder(s, r.folder, { x: 13, y: row, room, need: widthOf(command), dim: C.dim });
-    s.text(cut(command, room - at), 13 + at, row, isOver ? C.soft : C.ink);
-    s.text(fit(projectName(r.project), 9), half - 18, row, C.dim);
+    s.text(fit(gist(r.command), projects - 1 - 13), 13, row, isOver ? C.soft : C.ink);
+    s.text(fit(projectName(r.project), 9), projects, row, C.dim);
+    drawFolder(s, r.folder, { x: projects + 11, y: row, width: folders, dim: C.dim });
     s.right(spell((r.endedAt ?? now) - r.at, true), half, row, isOver ? C.soft : C.ink);
   }
   if (shown < m.runs.length) s.text(`and ${m.runs.length - shown} more`, 13, y + 1 + shown, C.dim);
