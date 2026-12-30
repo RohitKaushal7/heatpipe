@@ -246,3 +246,15 @@ command on the laptop itself, because `run` promises an exact copy of the folder
 if it answers: one that is silent may have a run on it and has as long as ever. The switch has no end time, because the author wanted a plain on and off. It is a file, so the
 stand-ins can look at it without starting anything, a desktop's bar can watch it, and it outlasts a restart. The price: with heatpipe off, not even one command can be
 sent.
+
+## D-31: Commands take turns when memory or cores run out
+
+30 Dec 2026, active. Every command used to start at once. A command now waits while the machine lacks the memory for it, or while the running ones and it want
+more than 1.5 times its cores. Memory alone was the rule for half a day, because Linux shares cores between programs anyway. Measured with 114 test files on 16 CPUs, that isn't
+worth it for large runs: alone one takes 111 s, two that share the machine take 250 s each, and one after the other they are done after 111 and 222 s. Three weeks of real commands,
+gone through again with these numbers, lose 6.5 hours to one another with turns and 11.6 without. Most of that is from one day with many large runs at once. On quiet days it makes
+no difference, but without turns the machine's memory was promised twice 244 times.
+
+What a command needs is read from its last three runs, and nobody has to write it down. The price: a first run is a guess (a quarter of the machine), and a command that
+suddenly needs more can still be ended by the kernel. heatpipe then says so and never runs it again by itself, because it may have changed something
+elsewhere. Left out, because they would have saved next to nothing: running on half of the CPUs instead of waiting, and going ahead when the wait is much longer than the command itself.

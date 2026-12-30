@@ -125,8 +125,16 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
 
   if (c.isWide && groups.length > 0) {
     s.right("now", c.end, top - 1, C.dim);
-    s.text("1 min", spotOf(c, MINUTE), top - 1, C.dim);
-    s.text("2 min", spotOf(c, 2 * MINUTE), top - 1, C.dim);
+    let free = c.end - "now".length - 1;
+    for (const [text, ago] of [
+      ["1 min", MINUTE],
+      ["2 min", 2 * MINUTE],
+    ] as const) {
+      const x = spotOf(c, ago);
+      if (x + text.length > free) continue; // (in a narrow window they would run into each other)
+      s.text(text, x, top - 1, C.dim);
+      free = x - 1;
+    }
   }
   const heads: number[] = [];
   let y = top;

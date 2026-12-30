@@ -170,6 +170,15 @@ test("a long queue, and a small window: the queue gives way before what runs doe
   expect(s.lines()[3]).toContain("30 wait for room");
 });
 
+test("the minutes above the graphs have a space between them at any width", () => {
+  for (let width = 80; width <= 180; width++) {
+    const lines = draw(FLEETS.one, { size: [width, 38] }).s.lines();
+    const line = lines.find((l) => l.trimEnd().endsWith("now"));
+    if (line) expect([width, line.trim()]).toEqual([width, expect.stringMatching(/((2 min +)?1 min +)?now$/)]);
+    expect([width, line ?? ""]).toEqual([width, expect.not.stringContaining("minow")]);
+  }
+});
+
 test("machines lose their graphs before they lose the gap between them", () => {
   /** Lines from one machine's name to the next one's, less its commands. */
   const shape = (n: number, height: number) => {
