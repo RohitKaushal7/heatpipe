@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Needs } from "../src/laptop/db.ts";
-import { type Asking, type Going, type Place, plan, wantOf } from "../src/laptop/room.ts";
+import { type Asking, type Going, othersOn, type Place, plan, wantOf } from "../src/laptop/room.ts";
 
 // Who gets which machine, who waits, and when another one is started.
 
@@ -170,6 +170,18 @@ test("what else a machine of one's own does counts, but doesn't keep a command w
   // What every desktop does at any time isn't worth a word.
   const quiet = { ...game, others: { cores: 1, ram: 5 * GB } };
   expect(where([quiet], [asks(needs(16, 32), { may: ["desk"] })])).toEqual(["m1"]);
+});
+
+test("what others have of a machine: the cores they leave, and memory that can't be had though the container may", () => {
+  // heatpipe may have 8 of the 16 CPUs and 16 of the 32 GB there, and has 3 GB of them at the moment.
+  const load = (others: number, gbFree: number) => ({
+    ...{ cores: Array.from({ length: 8 }, () => 0), ram: 3 * GB, ramOf: 16 * GB },
+    whole: { cpus: 16, others, ramFree: gbFree * GB },
+  });
+  expect(othersOn(load(1, 25))).toEqual({ cores: 0, ram: 0 });
+  expect(othersOn(load(8, 13))).toEqual({ cores: 0, ram: 0 }); // (they fit beside it)
+  expect(othersOn(load(12, 5))).toEqual({ cores: 4, ram: 8 * GB });
+  expect(othersOn({ ...load(12, 5), whole: undefined })).toEqual({ cores: 0, ram: 0 });
 });
 
 test("a machine that nobody knows the size of takes whatever comes", () => {

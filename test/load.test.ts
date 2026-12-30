@@ -243,3 +243,47 @@ test("how often memory ran out is the container's count, or else the machine's",
   files.clear();
   expect(timesOutOfMemory(read)).toBe(0);
 });
+
+test("in a container on somebody's machine it says what else goes on there, and nowhere else", () => {
+  const cg = "/sys/fs/cgroup";
+  const m = machine({ cores: 8 });
+  m.memory(32_000_000, 20_000_000);
+  m.files.set(`${cg}/cpuset.cpus.effective`, "0-3\n");
+  m.files.set(`${cg}/memory.max`, "8000000000\n");
+  m.files.set(`${cg}/memory.current`, "1000000000\n");
+  let own = 0;
+  /** Seconds go by in which the container had so many cores, and all of them were this busy. */
+  const pass = (seconds: number, its: number, ...busy: number[]) => {
+    own += its * seconds * 1e6;
+    m.files.set(`${cg}/cpu.stat`, `usage_usec ${own}\nuser_usec 1\n`);
+    m.pass(seconds, ...busy);
+  };
+  const look = (n: number, its: number, ...busy: number[]) => {
+    const load = m.load();
+    pass(1, 0);
+    load.tick();
+    for (let i = 0; i < n; i++) {
+      pass(1, its, ...busy);
+      load.tick();
+    }
+    return load.machine()!;
+  };
+  expect(look(3, 1, 1, 1, 0, 0, 1).whole).toBeUndefined(); // (one that heatpipe made has nobody else on it)
+  m.files.set("/etc/heatpipe/box", "");
+  // Three cores are busy on the whole machine, and one of that is heatpipe's.
+  const { whole, cores, ramOf } = look(3, 1, 1, 1, 0, 0, 1);
+  expect(whole).toEqual({ cpus: 8, others: 2, ramFree: 20_000_000 * 1024 });
+  expect([cores.length, ramOf]).toEqual([4, 8e9]);
+  // One second says little: it is what the last half a minute had.
+  const load = m.load();
+  load.tick();
+  for (let i = 0; i < 40; i++) {
+    pass(1, 0, ...(i < 39 ? [0] : [1, 1, 1, 1, 1, 1, 1, 1]));
+    load.tick();
+  }
+  const { others } = load.machine()!.whole!;
+  expect(others).toBeGreaterThan(0.2);
+  expect(others).toBeLessThan(0.5);
+  // The container can't have had more than there was. What the two are read apart may say so for a moment.
+  expect(look(2, 3, 1).whole!.others).toBe(0);
+});

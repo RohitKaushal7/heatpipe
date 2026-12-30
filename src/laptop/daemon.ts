@@ -28,7 +28,7 @@ import { sweepOutput } from "./output.ts";
 import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import { makeQueue } from "./queue.ts";
-import type { Going, Job, Place, Waits } from "./room.ts";
+import { type Going, type Job, othersOn, type Place, type Waits } from "./room.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
@@ -746,7 +746,8 @@ export async function runDaemon(): Promise<void> {
       return [going({ needs: needsOf(row?.project ?? "", row ?? {}) }, id)];
     });
     return {
-      ...{ name: c.name, account: c.name, cpus, ram, others: { cores: 0, ram: 0 }, isUnknown: !cpus || !ram },
+      ...{ name: c.name, account: c.name, cpus, ram, isUnknown: !cpus || !ram },
+      others: load ? othersOn(load) : { cores: 0, ram: 0 },
       runs: [...ours.map((x) => going(x.job, x.run)), ...others],
     };
   }

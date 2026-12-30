@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
+import { cpus, freemem, networkInterfaces } from "node:os";
 import path from "node:path";
 import { lookAtBox, lookAtHost, makeBox, removeBox } from "../../src/laptop/box.ts";
+import type { FromDaemon, ToDaemon } from "../../src/laptop/messages.ts";
+import { connectWire } from "../../src/shared/wire.ts";
 import { randomFrom } from "../chaos.ts";
 import { executable, sh, write } from "../fixtures.ts";
 import { desk, onDesk } from "./box.ts";
@@ -26,6 +28,9 @@ afterAll(async () => {
   await closeLaptops();
 });
 const run = (...command: string[]) => l.heatpipe(dir, ["run", "--", ...command]);
+function raise(message: string): never {
+  throw new Error(message);
+}
 
 test("an ordinary command never puts anything on a machine: it says who can", async () => {
   const r = await run("true");
@@ -186,6 +191,35 @@ test("a command that takes more memory than there is ends alone, and heatpipe sa
   expect(r.stderr).toContain("raise memory in the account's configuration");
   expect(await other.end()).toMatchObject({ code: 0, stdout: "ready\ndone\n" });
 }, 90_000);
+
+test("it says what else the machine does: this laptop's programs, and not what a command does in the container", async () => {
+  /** What all cores have done since the start, and what of it was the container's, in seconds. */
+  const counted = async () => {
+    const t = (await Bun.file("/proc/stat").text()).split("\n")[0]!.trim().split(/\s+/).slice(1, 9).map(Number); // biome-ignore format: a line
+    const own = Number(/usage_usec (\d+)/.exec(await d.sh("cat /sys/fs/cgroup/cpu.stat"))![1]) / 1e6;
+    return { at: performance.now() / 1000, busy: (t.reduce((a, b) => a + b, 0) - t[3]! - t[4]!) / 100, own };
+  };
+  const inside = await l.start(dir, "echo up; timeout 37 sh -c 'while :; do :; done'; true");
+  await inside.until("up");
+  const spin = Array.from({ length: 3 }, () => Bun.spawn(["timeout", "37", "sh", "-c", "while :; do :; done"]));
+  await Bun.sleep(2000);
+  const before = await counted();
+  await Bun.sleep(31_000); // (it is what the last half a minute had)
+  const after = await counted();
+  const wire = await connectWire<FromDaemon, ToDaemon>(path.join(l.sockets, "daemon.sock"));
+  const frames = wire.frames();
+  await frames.next(); // (its hello)
+  await wire.send({ t: "status", live: true });
+  const got = (await frames.next()).value!.msg;
+  wire.close();
+  const { whole } = (got.t === "status" && got.status.hands[0]!.use!.load) || raise("no load");
+  const others = (after.busy - before.busy - (after.own - before.own)) / (after.at - before.at);
+  expect(others).toBeGreaterThan(2); // (whatever else this laptop does)
+  expect(Math.abs(whole!.others - others)).toBeLessThan(0.5 + others * 0.25);
+  expect(whole!.cpus).toBe(cpus().length);
+  expect(whole!.ramFree / freemem()).toBeGreaterThan(0.8); // (what can be had is at least what is free)
+  await Promise.all([inside.end(), ...spin.map((p) => p.exited)]);
+}, 120_000);
 
 test("other limits in the configuration count from the next command on, in the same container", async () => {
   const id = await d.inspect("{{.Id}}");

@@ -1,3 +1,4 @@
+import type { Load } from "../shared/protocol.ts";
 import type { Needs } from "./db.ts";
 
 // Which command gets which machine, which one waits, and when another machine is worth its money. Plain functions of what is known
@@ -63,6 +64,15 @@ export type Plan = {
   start: { account: string; ms: number | null } | null;
 };
 
+/** What is in use on somebody's own machine, and not by heatpipe, of what heatpipe may have there. */
+export function othersOn({ cores, ram, ramOf, whole }: Pick<Load, "cores" | "ram" | "ramOf" | "whole">): Used {
+  if (!whole) return { cores: 0, ram: 0 };
+  return {
+    // (the kernel has them on the CPUs that heatpipe can't have, as far as they fit there)
+    cores: Math.max(0, whole.others - (whole.cpus - cores.length)),
+    ram: Math.max(0, ramOf - ram - whole.ramFree),
+  };
+}
 /** What a command counts for on a machine of this size. */
 export function wantOf(j: Job, m: { cpus: number; ram: number }): Used {
   return {

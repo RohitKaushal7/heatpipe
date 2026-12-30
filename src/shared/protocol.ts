@@ -105,6 +105,9 @@ export type Load = {
   minutes: { n: number; cores: number; most: number; ram: number }[];
   /** How long ago the newest of them ended, in ms. */
   minutesAgo: number;
+  /** In a container on somebody's own machine: all its CPUs, the memory that can still be had there, in bytes, and how many cores are
+   * in use by what isn't in the container, on average over the last half a minute. */
+  whole?: { cpus: number; ramFree: number; others: number };
 };
 /** What one run has of it. `on`: the cores its threads are on now. `recent` is in the steps of the machine's. */
 export type RunLoad = { cores: number; ram: number; recent: number[]; on: number[] };

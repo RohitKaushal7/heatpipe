@@ -21,6 +21,8 @@ const STEP = 5;
 const STEPS = 30;
 const MINUTES = 60;
 const PAGE = 4096;
+/** How many steps back what others use is told from. */
+const OTHERS = 6;
 
 /** Averages over stretches of time that are numbered from the machine's start. */
 type Stretch = { n: number; seconds: number; sum: number; most: number; ram: number };
@@ -47,6 +49,8 @@ function coreTimes(stat: string, only: Set<number> | null): { all: number; idle:
     return { all: t.reduce((a, b) => a + b, 0), idle: (t[3] ?? 0) + (t[4] ?? 0) };
   });
 }
+/** There since heatpipe's container was made, and only in that. */
+const IN_BOX = "/etc/heatpipe/box";
 /** Where the kernel says what the container this is in may use, if it is in one. Everything in /proc is about the whole machine. */
 const OWN = "/sys/fs/cgroup";
 /** Which cores that is, as "0-3,6". Null for all of them. */
@@ -87,6 +91,10 @@ type Followed = { cgroup: string; usec: number; at: number; cores: number | null
 
 export function makeLoad(files: Files = kernel, now: () => number = () => performance.now()) {
   let before: { cores: ReturnType<typeof coreTimes>; at: number } | null = null;
+  /** The whole machine this container is on: all its cores together, and what the container itself has used. */
+  let wholeBefore: { busy: number; all: number; own: number; at: number } | null = null;
+  const others: Stretch[] = [];
+  let cpus = 0;
   let last: Pick<Load, "cores" | "ram" | "ramOf"> | null = null;
   let up = 0;
   /** The first minute isn't a whole one: nobody looked at its beginning. */
@@ -129,6 +137,23 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
     add(r.recent, Math.floor(up / STEP), seconds, r.cores, r.ram, STEPS);
   };
 
+  const lookAround = (stat: string, at: number) => {
+    if (files.read(IN_BOX) === null) return;
+    const cores = coreTimes(stat, null);
+    const [all, idle] = [cores.reduce((n, c) => n + c.all, 0), cores.reduce((n, c) => n + c.idle, 0)];
+    const own = usage(OWN);
+    if (own === null || cores.length === 0) return;
+    const [was, now] = [wholeBefore, { busy: all - idle, all, own, at }];
+    if (was && at <= was.at) return;
+    wholeBefore = now;
+    if (!was || now.all <= was.all) return;
+    cpus = cores.length;
+    const seconds = (at - was.at) / 1000;
+    const busy = ((now.busy - was.busy) / (now.all - was.all)) * cpus;
+    const its = (now.own - was.own) / 1e6 / seconds;
+    add(others, Math.floor(up / STEP), seconds, Math.max(0, busy - its), 0, OTHERS);
+  };
+
   return {
     /** Once a second. */
     tick(): void {
@@ -154,6 +179,7 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
         }
         before = { cores, at };
       }
+      lookAround(stat ?? "", at);
       for (const r of runs.values()) look(r);
     },
     /** Undefined until it was looked at twice. */
@@ -161,8 +187,13 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
       if (!last) return undefined;
       const whole = minutes.filter((m) => m.n < Math.floor(up / minute())).slice(-MINUTES);
       const newest = whole.at(-1);
+      const seconds = others.reduce((n, s) => n + s.seconds, 0);
+      const free = kilobytes(files.read("/proc/meminfo") ?? "", "MemAvailable");
       return {
         ...last,
+        ...(seconds > 0 && free !== null
+          ? { whole: { cpus, ramFree: free, others: short(others.reduce((n, s) => n + s.sum, 0) / seconds) } }
+          : {}),
         recent: recent.map((s) => [average(s), s.ram]),
         minutes: whole.map((s) => ({ n: s.n, cores: average(s), most: short(s.most), ram: s.ram })),
         minutesAgo: newest ? Math.round((up - (newest.n + 1) * minute()) * 1000) : 0,
