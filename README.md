@@ -1,5 +1,7 @@
 # heatpipe
 
+[![A laptop's keyboard as a thermal camera sees it, cooling down, and three heat pipes that lead to a machine with 16 cores, 13 of them hot](https://raw.githubusercontent.com/RohitKaushal7/heatpipe/main/docs/images/heatpipe.webp)](https://heatpipe.reuk.dev)
+
 Runs heavy commands on a cloud machine, or on a desktop you own, as if they ran on your laptop.
 
 ```sh
@@ -53,7 +55,12 @@ agent runs them. `heatpipe init` suggests which commands. See [docs/routing.md](
 
 `heatpipe off` keeps everything on your laptop until you run `heatpipe on`.
 
-[docs/status.md](docs/status.md) explains what `heatpipe status` shows. `heatpipe help` lists all the commands.
+`heatpipe help` lists all the commands. This is `heatpipe status`, with example projects. [docs/status.md](docs/status.md) explains what it shows.
+
+![The status page in a terminal: two commands run on a 16-core machine, two wait for room, and below them are the last ones that finished, each with its project, folder, cores, memory and time](https://raw.githubusercontent.com/RohitKaushal7/heatpipe/main/docs/images/status.webp)
+
+On [Omarchy](https://omarchy.org), the plugin [omarchy-heatpipe](https://github.com/RohitKaushal7/omarchy-heatpipe) shows in the bar whether a machine is
+up and how busy it is, with a panel for its commands and what it has cost.
 
 Exit code 125 means that heatpipe couldn't run the command. Any other exit code comes from the command itself.
 
