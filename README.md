@@ -17,6 +17,9 @@ images.
 
 ## Setup
 
+Your laptop has to run Linux on x64. macOS and Windows aren't supported yet. Use a Linux with systemd: heatpipe has it check every 15 minutes that no machine
+was left behind. Without systemd heatpipe works too, but that check is missing.
+
 You need [Bun](https://bun.sh), git, ssh, and one of these: a DigitalOcean account, an [Oracle Cloud](docs/oracle.md) account, or a Linux machine of your
 own.
 
@@ -93,3 +96,9 @@ your network. When the machine is off or full, heatpipe uses the next account. S
 
 `bun run test` needs nothing besides `bun install`. `bun run test:machine` tests the machine's side in local Docker containers. To get to know the
 code, start with [PRODUCT.md](PRODUCT.md), [CONTEXT.md](CONTEXT.md) and [the decisions](docs/decisions/DECISIONS.md).
+
+`heatpipe --version` says which version you have. The version is the git tag that heatpipe was built from.
+
+## Licence
+
+[MIT](LICENSE)

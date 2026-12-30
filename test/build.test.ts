@@ -44,6 +44,17 @@ test("the program takes nothing from the folder it is called in: no code, and no
   evil.stop();
 });
 
+test("it says its version, which is the git tag it was built from", () => {
+  const git = Bun.spawnSync(["git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty"], { cwd: REPO });
+  const release = git.stdout.toString().trim().replace(/^v/, "");
+  for (const how of ["--version", "-v", "version"]) {
+    const r = Bun.spawnSync([PROGRAM, how]);
+    expect([r.exitCode, r.stdout.toString(), r.stderr.toString()]).toEqual([0, `heatpipe ${release}\n`, ""]);
+  }
+  const source = Bun.spawnSync([process.execPath, path.join(REPO, "src/cli.ts"), "--version"]);
+  expect(source.stdout.toString()).toBe("heatpipe dev\n");
+});
+
 test("the built program opens the status page, from any folder", async () => {
   const l = await laptop({ config: "" });
   const t = inWindow([PROGRAM, "status"], { cols: 100, rows: 30, env: l.env, cwd: await tempDir() });

@@ -12,7 +12,11 @@ export const ownCommand = (): string[] =>
 /** What it says to a daemon and a runner, as a number. With the same one, two versions work together. */
 export const speaks = (): number => Number(process.env.HEATPIPE_SPEAKS ?? SPEAKS);
 
-/** Tells this heatpipe from an older or newer one. */
+declare const HEATPIPE_RELEASE: string | undefined;
+/** For people: the git tag this was built from, which scripts/build.sh puts in. */
+export const release = (): string => (typeof HEATPIPE_RELEASE === "undefined" ? "dev" : HEATPIPE_RELEASE);
+
+/** Tells this heatpipe from an older or newer one, also from another build of the same release. */
 export function version(): string {
   if (process.env.HEATPIPE_VERSION) return process.env.HEATPIPE_VERSION;
   const s = statSync(isCompiled() ? process.execPath : Bun.main);

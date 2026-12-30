@@ -2,7 +2,7 @@
 
 export const REPO = "https://github.com/RohitKaushal7/heatpipe";
 
-/** What to type to get it. npm, the AUR and Homebrew come here with the release. */
+/** What to type to get it. The npm package comes here with the release. */
 export const SETUP: { type: string; note?: string }[] = [
   { type: `git clone ${REPO} && cd heatpipe` },
   { type: "bun install && bun run link" },

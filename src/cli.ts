@@ -16,6 +16,7 @@ import { watcherCommand } from "./commands/watcher.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 import { leave } from "./laptop/here.ts";
 import { refresh } from "./laptop/stand-ins.ts";
+import { release } from "./laptop/version.ts";
 
 const HELP = `heatpipe runs a command on another machine, in an exact copy of your current folder.
 
@@ -76,6 +77,9 @@ const HELP = `heatpipe runs a command on another machine, in an exact copy of yo
   heatpipe image rebuild [ACCOUNT]
       create the next machine from plain Ubuntu instead of the saved image
 
+  heatpipe --version
+      show the version
+
 The exit code is the command's own, or 125 if heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
@@ -98,6 +102,10 @@ async function main(args: string[]): Promise<number> {
   if (first === "base" && second === "build") return buildBase(rest);
   if (first === "--help" || first === "-h" || first === "help") {
     process.stdout.write(`${HELP}\n`);
+    return 0;
+  }
+  if (first === "--version" || first === "-v" || first === "version") {
+    process.stdout.write(`heatpipe ${release()}\n`);
     return 0;
   }
   throw new UsageError(HELP);

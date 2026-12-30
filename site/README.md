@@ -34,7 +34,7 @@ The docs are part of the site: a change in `docs/` or the repo's README shows af
 - **The docs** are `README.md` and `docs/*.md`, where they are. A new file in `docs/` gets a page by itself; `src/docs/links.ts` has the menu's order. What
   lies in folders of `docs/` isn't published.
 - **The colours** come from `src/status/colors.ts`, and the logo from `brand/`.
-- **What was measured**, the price and the setup are in `src/data/project.ts`. npm, the AUR and Homebrew go there with the release.
+- **What was measured**, the price and the setup are in `src/data/project.ts`. The npm package goes there with the release.
 
 ## What is where
 

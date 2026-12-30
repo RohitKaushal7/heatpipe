@@ -296,3 +296,15 @@ for its API.
 in his own file, because it had its usual value. Now each file lists all settings with their values and a short explanation, and what has no usual value is there as a
 comment. All of it comes from one table, `src/laptop/settings.ts`, which the files are also read by. So a setting can't be added without its explanation. The price: the usual values are
 written down in people's files, so changing one later only reaches new files. Files that are there already aren't touched, since they belong to whoever edits them.
+
+## D-35: MIT, and the version is the git tag
+
+30 Dec 2026, active. Anyone may use and change heatpipe. A release is an annotated tag `vX.Y.Z`, and `scripts/build.sh` puts it into the program, so there is no number in
+`package.json` to forget. A build from a later commit says so, as `0.1.0-3-gabc1234`. It stays below 1.0 for now, and is not called a beta. The website has its own tags, `site-v…`.
+The price: an archive downloaded without git's history can only say `dev`.
+
+## D-36: Published on npm only
+
+30 Dec 2026, active. No AUR and no Homebrew: npm reaches Linux and Mac alike, and Bun installs from it too, so there is one thing to release. What goes there has to be the
+compiled program, one package for each system: run by Bun from its source, heatpipe would load the `.env` and `bunfig.toml` of whatever folder it is called in (see
+`scripts/build.sh`). The price: people without npm or Bun build it themselves.
