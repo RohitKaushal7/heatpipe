@@ -16,6 +16,7 @@ import { runOn } from "../laptop/run.ts";
 import { takeSnapshot } from "../laptop/snapshot.ts";
 import { isInBackground, takeTerminal } from "../laptop/terminal.ts";
 import { placeAndLanguage } from "../laptop/variables.ts";
+import { whereIn } from "../laptop/where.ts";
 import { depsKey } from "../shared/deps.ts";
 import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
@@ -175,6 +176,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     others: may.slice(1).map((a) => ({ account: a.name, maxMs: longest(a) })),
     project: { key: p.key, name: p.project.name },
     dir: cwd,
+    where: await whereIn(p.root, cwd),
     base: p.project.base !== null,
     maxMs: longest(may[0]!),
     command: asShell ? "heatpipe shell" : asTyped(o.command),

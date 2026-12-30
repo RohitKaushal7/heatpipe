@@ -2,6 +2,7 @@ import type { Use } from "../shared/protocol.ts";
 import type { RunRow, WatcherRow } from "./db.ts";
 import type { AccountStatus, Down } from "./keeper.ts";
 import type { Waits } from "./room.ts";
+import type { Where } from "./where.ts";
 
 // What a command and the daemon say to each other, on this laptop. The command keeps its connection for as long as it lives: that
 // is how the daemon knows that the machine is needed, and that a command that was killed has a run to cancel.
@@ -19,6 +20,8 @@ export type Need = {
   project: { key: string; name: string };
   /** The folder it is in, for what the project's base is made of. */
   dir: string;
+  /** The same for who looks, and for the record. An older heatpipe doesn't say. */
+  where?: Where;
   /** The project has a [base] in its configuration. If the machine lacks it, it is built first. */
   base: boolean;
   /** It builds a base there itself, and sends no run. */
@@ -91,7 +94,7 @@ export type Waiting = {
   cpus?: number;
   /** Its machine is up and full, and this is how it stands in the queue. */
   room?: Room;
-};
+} & Partial<Where>;
 export type Room = Pick<Waits, "nth" | "lacks" | "needs" | "free" | "ms">;
 export type Status = {
   accounts: (

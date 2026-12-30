@@ -7,6 +7,7 @@ import type { Box } from "./box.ts";
 import type { CloudAccount, Place } from "./config.ts";
 import type { Guess } from "./decide.ts";
 import type { MachineEntry } from "./rules.ts";
+import type { Where } from "./where.ts";
 
 export type ImageEntry = {
   name: string;
@@ -48,6 +49,10 @@ export type RunRow = {
   cpus: number | null;
   /** How many CPUs there were for it. */
   seat?: number | null;
+  /** Where it was started: see Where. Null for those from before that was noted. */
+  root?: string | null;
+  folder?: string | null;
+  branch?: string | null;
 };
 /** What is known of a run when it begins. */
 export type NewRun = Pick<RunRow, "id" | "machine" | "project" | "command" | "pid" | "pidStart" | "at"> &
@@ -147,7 +152,7 @@ export function openDb(stateRoot: string) {
       if (!has()) throw e; // (another process was a moment quicker)
     }
   };
-  for (const name of ["rule", "key", "because", "reason"]) addColumn("runs", name, "text");
+  for (const name of ["rule", "key", "because", "reason", "root", "folder", "branch"]) addColumn("runs", name, "text");
   addColumn("goneImages", "account", "text"); // (not known of those from before)
   for (const name of ["cpuMs", "ram", "cpus", "seat"]) addColumn("runs", name, "integer");
   db.run("create table if not exists routing (at integer not null, isOn integer not null)");
@@ -265,23 +270,30 @@ export function openDb(stateRoot: string) {
 
     startRun({ id, machine, project, command, pid, pidStart, at, ...r }: NewRun): void {
       const { rule = null, key = null, because = null, reason = null, cpus = null, seat = null } = r;
+      const { root = null, folder = null, branch = null } = r;
       // (it is told again after a lost connection, and began when it was told first)
       db.query(
-        `insert into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat)
-         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason, $cpus, $seat)
+        `insert into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat, root, folder, branch)
+         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason, $cpus, $seat,
+           $root, $folder, $branch)
          on conflict (id) do update set machine = $machine, pid = $pid, pidStart = $pidStart, endedAt = null, code = null`,
-      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat });
+      ).run({
+        ...{ id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus, seat },
+        ...{ root, folder, branch },
+      });
     },
     /** A heavy command that ran on the laptop. Noted when it is over, so it is never among the runs that are going. */
     ranHere(
       r: Pick<RunRow, "project" | "command" | "at"> &
-        Record<"rule" | "key" | "because" | "reason", string> & { endedAt: number; code: number },
+        Record<"rule" | "key" | "because" | "reason", string> & { endedAt: number; code: number } & Partial<Where>,
     ): void {
+      const { root = null, folder = null, branch = null } = r;
       const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
       db.query(
-        `insert into runs (id, machine, project, command, pid, pidStart, at, endedAt, code, rule, key, because, reason)
-         values ($id, '${HERE}', $project, $command, 0, '', $at, $endedAt, $code, $rule, $key, $because, $reason)`,
-      ).run({ id, ...r });
+        `insert into runs (id, machine, project, command, pid, pidStart, at, endedAt, code, rule, key, because, reason, root, folder, branch)
+         values ($id, '${HERE}', $project, $command, 0, '', $at, $endedAt, $code, $rule, $key, $because, $reason, $root, $folder,
+           $branch)`,
+      ).run({ id, ...r, root, folder, branch });
     },
     /** In ms: what this very command takes for sure, as the longest of its last three that went well. Those on the laptop count, or,
      * while there are none, those on a machine, which takes longer for small ones. One that failed may not have done anything. */

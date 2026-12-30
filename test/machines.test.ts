@@ -362,3 +362,13 @@ test("a machine of heatpipe's that is up can be deleted, with what that ends in 
   const its = draw([one], { past: pastOf([one], NOW) }).spots[0]!.is;
   expect("down" in its && its.down).toBe('Delete heatpipe-kvqmna? "cargo build --release" is running on it.');
 });
+
+test("what ran on a machine has its folder in front, as on Now", () => {
+  const past = structuredClone(recordOf(FLEETS.one));
+  const last = past.runs.filter((r) => r.endedAt !== null).at(-1)!;
+  Object.assign(last, { root: "/w/shop", folder: "apps/web" });
+  for (const size of SIZES) {
+    const { s } = draw(FLEETS.one, { past, size: [size[0], 38], view: { machine: last.machine } });
+    expect(s.toString()).toMatch(/[✓✗] apps\/web {2}\S/);
+  }
+});

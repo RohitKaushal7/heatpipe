@@ -15,7 +15,9 @@ const span = (ms: number) => {
 };
 /** What was typed, on one line. */
 const typed = (command: string) => cut(clean(command), 200);
-const project = (r: RunRow) => projectName(r.project);
+/** Its project, and the folder in it if that isn't the root. */
+const project = (r: Pick<RunRow, "project" | "folder">) =>
+  `${projectName(r.project)}${r.folder ? ` in ${clean(r.folder)}` : ""}`;
 
 /** Whether a page can be shown here, and somebody is there to see it. */
 function hasRoom(): boolean {
@@ -87,9 +89,7 @@ export function statusText(s: Status, now: number, isTurnedOff = false): string 
   for (const { room, ...w } of queue.toSorted((a, b) => a.room.nth - b.room.nth)) {
     const why = { memory: "waits for memory", cpus: "waits for CPUs", turn: "waits for its turn" }[room.lacks];
     const starts = room.ms === null ? "" : `, starts in about ${span(room.ms)}`;
-    lines.push(
-      `  ${typed(w.command)}  (${projectName(w.project)}, needs ${memory(room.needs)}, ${why}${starts}${limit(w)})`,
-    );
+    lines.push(`  ${typed(w.command)}  (${project(w)}, needs ${memory(room.needs)}, ${why}${starts}${limit(w)})`);
   }
   const ended = s.last.filter((r) => r.endedAt !== null);
   if (ended.length > 0) lines.push("", "last");

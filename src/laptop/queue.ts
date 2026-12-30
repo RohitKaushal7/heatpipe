@@ -30,7 +30,8 @@ export function whyNoRoom(w: Pick<Waits, "lacks" | "needs" | "free">): string {
     ? "others have waited longer"
     : `${gb(w.free)} GB free, and it needs about ${gb(w.needs)} GB`;
 }
-const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th"}`;
+/** "2nd". */
+export const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th"}`;
 export function howLong(ms: number): string {
   return ms < 60_000 ? "less than a minute" : `about ${Math.round(ms / 60_000)} min`;
 }

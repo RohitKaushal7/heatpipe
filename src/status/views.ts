@@ -3,6 +3,7 @@ import { type Account, isCloud, type Listed } from "../laptop/config.ts";
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
 import { GOING, type Status, type Waiting } from "../laptop/messages.ts";
 import type { Load, RunLoad, Use } from "../shared/protocol.ts";
+import type { From } from "./folder.ts";
 import {
   allBusy,
   type Facts,
@@ -81,7 +82,7 @@ export type RunNow = {
   cpus: number | null;
   /** A heavy command that stayed on the laptop: why, in words. */
   stayed: string | null;
-};
+} & From;
 export type NowView = {
   needs: string[];
   /** Why the daemon gave no answer when it was asked last. */
@@ -182,12 +183,13 @@ export function nowView(
   const runOf = (r: RunRow, state: RunNow["state"]): RunNow => ({
     ...{ id: r.id, command: r.command, project: projectName(r.project), machine: r.machine, state },
     ...{ at: r.at, endedAt: r.endedAt, code: r.code, cpuMs: r.cpuMs, ram: r.ram, cpus: r.cpus ?? null },
+    ...{ root: r.root, folder: r.folder, branch: r.branch },
     stayed: r.machine === HERE ? (r.reason ?? "") : null,
     load: (state === "runs" && uses.get(r.machine)?.find((u) => u.id === r.id)?.load) || null,
   });
   const seen = new Map<string, number>();
   const waiting = (s?.waiting ?? []).map((w): RunNow => {
-    const text = `${w.project} ${w.command}`;
+    const text = `${w.project} ${w.root ?? ""} ${w.folder ?? ""} ${w.command}`;
     const n = seen.get(text) ?? 0;
     seen.set(text, n + 1);
     const machine = w.machine ?? ofAccount.get(w.account) ?? NEW;
@@ -197,7 +199,7 @@ export function nowView(
       ...{ waitsFor: w.room ? "room" : w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
       ...(w.room ? { room: w.room } : {}),
       ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null, stayed: null },
-      cpus: w.cpus ?? null,
+      ...{ cpus: w.cpus ?? null, root: w.root, folder: w.folder, branch: w.branch },
     };
   });
   const first = waiting.filter((w) => w.machine === NEW).toSorted((a, b) => a.at - b.at)[0];

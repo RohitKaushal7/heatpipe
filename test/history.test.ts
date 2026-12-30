@@ -214,3 +214,14 @@ test("it opens hot and cools down to what it was within 0.7 s", () => {
   expect(heatAt(300)).toBeGreaterThan(heatAt(700));
   expect(heatAt(700)).toBe(heatAt(10 * HOUR));
 });
+
+test("the same command in two folders is told apart", () => {
+  const past = structuredClone(PAST);
+  for (const [i, r] of past.runs.filter((r) => r.command === "cargo build --release").entries())
+    Object.assign(r, { key: `k${i % 2}`, root: "/w/shop", folder: i % 2 ? "apps/web" : "packages/platform" });
+  for (const size of SIZES) {
+    const text = draw({ past, size: [size[0], 38] }).s.toString();
+    expect(text).toMatch(/apps\/web {2}car/);
+    expect(text).toMatch(/…\/?platf\S+ {2}car/);
+  }
+});

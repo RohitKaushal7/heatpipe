@@ -125,7 +125,17 @@ test("runs: which are open, on which machine, and the last ones", async () => {
       code: null,
       cpuMs: null,
       ram: null,
-      ...{ rule: null, key: null, because: null, reason: null, cpus: null, seat: null },
+      ...{
+        rule: null,
+        key: null,
+        because: null,
+        reason: null,
+        root: null,
+        folder: null,
+        branch: null,
+        cpus: null,
+        seat: null,
+      },
     },
   ]);
   expect(db.lastRuns(2).map((r) => r.id)).toEqual(["c", "b"]);
@@ -369,6 +379,19 @@ test("a machine's runs count for that as well, and older records have none of it
   expect(db.run("a2")).toMatchObject({ rule: null, key: null, because: null, reason: null, cpus: null });
   db.startRun({ ...run, id: "a3", cpus: 4 });
   expect(db.run("a3")!.cpus).toBe(4);
+});
+
+test("the record has the folder and the branch a run was started in, there and on the laptop", async () => {
+  const db = openDb(await tempDir());
+  const run = { id: "a1", machine: "heatpipe-abcdef", project: "app-1", command: "x", pid: 1, pidStart: "1", at: 1000 };
+  const where = { root: "/w/app", folder: "apps/cli", branch: "main" };
+  db.startRun({ ...run, ...where });
+  expect(db.run("a1")).toMatchObject(where);
+  db.startRun({ ...run, id: "a2" }); // (an older heatpipe doesn't say)
+  expect(db.run("a2")).toMatchObject({ root: null, folder: null, branch: null });
+  const row = { project: "app-1", command: "x", rule: "x", key: "k", because: "short", reason: "r" };
+  db.ranHere({ ...row, ...where, at: 2000, endedAt: 3000, code: 0 });
+  expect(db.lastRuns(1)[0]).toMatchObject({ machine: "here", ...where });
 });
 
 test("what ran on the laptop is among the last runs, and never among those that are going", async () => {

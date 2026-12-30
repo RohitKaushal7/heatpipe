@@ -398,6 +398,7 @@ export async function runDaemon(): Promise<void> {
             at: Date.now(),
             ...route,
             seat: seatOn(machine),
+            ...command!.need.where,
           });
           // (a machine says how busy it is every ten seconds, and many commands are over by then)
           void Bun.sleep(2000)
@@ -468,6 +469,7 @@ export async function runDaemon(): Promise<void> {
           machine: w.place,
           for: performance.now() - waitsSince,
           cpus: need.cpus,
+          ...need.where,
         };
         return [{ ...said, why: "machine", room }];
       }
@@ -476,7 +478,10 @@ export async function runDaemon(): Promise<void> {
       one.waitsForBase = machine !== null && (one.waitsForBase || isBase);
       const why = one.waitsForBase ? "base" : "machine";
       return [
-        { command, project: project.key, account, machine, for: performance.now() - waitsSince, why, cpus: need.cpus },
+        {
+          ...{ command, project: project.key, account, machine, for: performance.now() - waitsSince, why },
+          ...{ cpus: need.cpus, ...need.where },
+        },
       ];
     });
   async function status(live: boolean): Promise<Status> {

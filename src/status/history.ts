@@ -1,7 +1,8 @@
 import { C, faded, heat } from "./colors.ts";
+import { drawFolder } from "./folder.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { type Command, gist, hoursOf } from "./past.ts";
-import { bar, cut, dayName, fit, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
+import { bar, clean, cut, dayName, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { HistoryView } from "./views.ts";
 
@@ -287,7 +288,10 @@ function drawCommands(pen: Pen, v: View, y: number): Spot[] {
       s.ground(after, row, edge + 1 - after, 1, C.chosen);
       s.text("›", 2, row, heat(0.72), { bold: true });
     }
-    s.text(fit(gist(c.text), shape.x - EDGE - 2), EDGE, row, isBack ? C.dim : C.ink, { bold: isOn });
+    const room = shape.x - EDGE - 2;
+    const command = clean(gist(c.text));
+    const at = drawFolder(s, c.folder, { x: EDGE, y: row, room, need: widthOf(command), dim: isOn ? C.soft : C.dim });
+    s.text(cut(command, room - at), EDGE + at, row, isBack ? C.dim : C.ink, { bold: isOn });
     const usual = usualOf(c);
     for (const [day, took] of c.daily.entries()) {
       if (took === null || usual === null) continue;

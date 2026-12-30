@@ -311,3 +311,12 @@ compiled program: run by Bun from its source, heatpipe would load the `.env` and
 since Linux is the only system so far; a Mac needs one of its own beside it. `scripts/package.ts` puts it together, with the licences of all that is in the program, and only
 for a commit that has a version tag. heatpipe refuses to work from where `npx` and `bunx` keep programs, because the check for forgotten machines would vanish with
 that folder. The price: about 90 MB to download, most of it Bun, and people without npm or Bun build it themselves.
+
+## D-37: A command is shown with its folder, and with its branch only if that tells something
+
+30 Dec 2026, active. Five type checks in five packages looked like one command that was queued again and again. So the folder below the project's root stands before the command,
+always when there is one: a row that only had it while another looked the same would change as others come and go. The whole path would mostly repeat the worktree's, so
+that is only shown for an opened command. A branch would be the same on nearly every row, so it is only there while commands from several checkouts are on the page. It is the
+branch and not the worktree's name, because a worktree can be on another branch than the one it was named after.
+
+The command tells the daemon its folder and branch, and both are kept in the record on the laptop. The price: runs from before have none.

@@ -1,4 +1,6 @@
+import { nth } from "../laptop/queue.ts";
 import { C, faded, heat } from "./colors.ts";
+import { checkoutOf, drawFolder, inSeveral, pathOf } from "./folder.ts";
 import { askingAgain, drawFoot, EDGE, isLate, isSaid } from "./frame.ts";
 import { about, gist } from "./past.ts";
 import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
@@ -120,8 +122,23 @@ export function drawNow(s: Sheet, v: View, n: NowView, output: string[] | null, 
   const { shape, groups, left } = arrange(n, { top, foot, isOpen, queued: queue.length });
   const c = columns(s, shape.head);
   const lit = chosen?.state === "runs" ? chosen : null;
-  const pen: Pen = { s, c, now, isOld, lit, chosen: chosen?.id ?? null, spots, biggest: 0, several: n.several };
+  const pen: Pen = {
+    s,
+    c,
+    now,
+    isOld,
+    lit,
+    chosen: chosen?.id ?? null,
+    spots,
+    biggest: 0,
+    several: n.several,
+    checkouts: new Set(),
+  };
   pen.biggest = Math.max(1, ...groups.map((g) => g.machine.cpus));
+  const going = [...groups.flatMap((g) => g.runs), ...queue];
+  const over = n.runs.filter((r) => r.state === "over" || r.state === "held");
+  const lines = Math.max(0, foot - top - groups.length * shape.head - going.length); // (at most so many of those that are over)
+  pen.checkouts = inSeveral([...going, ...(isOpen ? [] : over.slice(0, lines))]);
 
   if (c.isWide && groups.length > 0) {
     s.right("now", c.end, top - 1, C.dim);
@@ -174,6 +191,8 @@ type Pen = {
   /** The cores of the largest machine. */
   biggest: number;
   several: boolean;
+  /** The projects of which commands from several checkouts are on the page. */
+  checkouts: Set<string>;
 };
 /** Its account, if there are several. One of the person's own is told by its name. */
 const whoseOf = (pen: Pen, m: MachineNow) => (pen.several && !m.own ? m.account : null);
@@ -384,12 +403,20 @@ function drawLine(pen: Pen, m: MachineNow, y: number): void {
   if (c.hasRam) s.right(text.length > 5 ? text : `${text} GB`, c.end + 20, y, ram / memory > 0.9 ? C.bad : C.memory);
 }
 
-/** The command, as much of it as there is room for, and `--cpus` if it was given: without that its numbers look as if it was slow. */
-function drawCommand(s: Sheet, r: RunNow, o: { x: number; y: number; room: number; ink: string; dim: string }): void {
+/** The folder it is in, the command, as much of it as there is room for, and `--cpus` if it was given: without that its numbers look
+ * as if it was slow. Then its branch, while there are several checkouts of its project. */
+function drawCommand(pen: Pen, r: RunNow, o: { x: number; y: number; room: number; ink: string; dim: string }): void {
+  const { s } = pen;
   const limit = r.cpus === null ? "" : `--cpus ${r.cpus}`;
-  const text = fit(gist(r.command), o.room - (limit ? limit.length + 3 : 0)).trimEnd();
-  s.text(text, o.x, o.y, o.ink);
-  if (limit) s.text(limit, o.x + widthOf(text) + 2, o.y, o.dim);
+  const isTold = o.room >= 50 && r.root && pen.checkouts.has(r.project);
+  const branch = isTold ? cut(`on ${checkoutOf(r)}`, Math.min(30, Math.floor(o.room / 3))) : "";
+  const after = [limit, branch].filter(Boolean).join("  ");
+  const room = o.room - (after ? widthOf(after) + 3 : 0);
+  const command = fit(gist(r.command), room).trimEnd();
+  const x = o.x + drawFolder(s, r.folder, { ...o, room, need: widthOf(command) });
+  const text = cut(command, o.x + room - x);
+  s.text(text, x, o.y, o.ink);
+  s.text(after, x + widthOf(text) + 2, o.y, o.dim);
 }
 /** A command that runs or waits under its machine, or one that is over, from the left edge. */
 function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: number): void {
@@ -459,13 +486,13 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const start = from + 2;
   const ink = isOver && !isOn ? C.soft : C.ink;
   if (isOver) {
-    drawCommand(s, r, { x: start, y, room: end - 22 - start, ink, dim });
+    drawCommand(pen, r, { x: start, y, room: end - 22 - start, ink, dim });
     s.text(fit(r.project, 9), end - 21, y, dim);
     const where = r.stayed !== null ? "on laptop" : `on ${m?.short ?? shortName(r.machine)}`;
     s.text(fit(where, 11), end - 11, y, r.stayed !== null ? C.ink : dim);
   } else {
     const hasProject = end - start >= 30;
-    drawCommand(s, r, { x: start, y, room: end - start - (hasProject ? 11 : 0), ink, dim });
+    drawCommand(pen, r, { x: start, y, room: end - start - (hasProject ? 11 : 0), ink, dim });
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
   pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
@@ -491,7 +518,7 @@ function drawQueue(pen: Pen, queue: RunNow[], o: { y: number; foot: number; isOp
       s.text("›", EDGE - 2, at, heat(0.72), { bold: true });
     }
     s.text("◌", EDGE, at, C.cold);
-    drawCommand(s, r, { x: EDGE + 2, y: at, room: end - 22 - EDGE - 2, ink: isOld ? C.soft : C.ink, dim: isOn ? C.soft : C.dim }); // biome-ignore format: a line
+    drawCommand(pen, r, { x: EDGE + 2, y: at, room: end - 22 - EDGE - 2, ink: isOld ? C.soft : C.ink, dim: isOn ? C.soft : C.dim }); // biome-ignore format: a line
     s.text(fit(r.project, 9), end - 21, at, isOn ? C.soft : C.dim);
     const why = { memory: "for memory", cpus: "for CPUs", turn: "for its turn" }[r.room!.lacks];
     if (c.isWide) s.text(why, c.x, at, isOn ? C.soft : C.dim);
@@ -592,6 +619,28 @@ function drawLaptop(
   return end;
 }
 
+/** Where it runs in full, and how it stands in the queue if it is in one. */
+function detailsOf(r: RunNow): [name: string, value: string][] {
+  const folder = pathOf(r);
+  const { room } = r;
+  const why = room && { memory: "for memory", cpus: "for CPUs", turn: "for its turn" }[room.lacks];
+  const starts = room && room.ms !== null ? `, starts in about ${about(room.ms)}` : "";
+  return [
+    ...(folder ? [["folder", folder] as [string, string]] : []),
+    ...(r.branch ? [["branch", clean(r.branch)] as [string, string]] : []),
+    ...(room
+      ? [["waits", `${nth(room.nth)} in line, ${why}, needs ${memory(room.needs)}${starts}`] as [string, string]]
+      : []),
+  ];
+}
+/** A path without its beginning, if it is too wide: its end says which it is. */
+function cutFront(text: string, width: number): string {
+  if (widthOf(text) <= width) return text;
+  let rest = [...text];
+  while (rest.length > 0 && widthOf(rest.join("")) > width - 1) rest = rest.slice(1);
+  return `…${rest.join("")}`;
+}
+
 /** Below a thin line: what is over, or what the chosen one has printed. */
 function drawBelow(
   pen: Pen,
@@ -605,7 +654,8 @@ function drawBelow(
   const room = Math.max(0, foot - y - 1);
   if (room === 0 || (!isOpen && over.length === 0)) return;
   const wide = s.width - 2 * EDGE;
-  const title = isOpen ? cut(`Output of ${clean(chosen.command)}`, wide - 4) : "Finished";
+  const command = isOpen ? clean(chosen.command) : "";
+  const title = isOpen ? cut(chosen.state === "waits" ? command : `Output of ${command}`, wide - 4) : "Finished";
   s.text(title, EDGE, y, C.ink, { bold: true });
   s.text("─".repeat(Math.max(0, wide - widthOf(title) - 2)), EDGE + widthOf(title) + 2, y, C.hairline);
   if (!isOpen) {
@@ -615,16 +665,31 @@ function drawBelow(
   }
   // (they aren't seen now, but the keys still go from one to the next)
   for (const r of over.slice(0, room)) pen.spots.push({ x: 0, y, w: 0, h: 0, is: runSpot(r) });
+  const details = detailsOf(chosen);
+  let from = y + 1;
+  if (details.length > 0 && room >= details.length + 1 + FINISHED) {
+    for (const [name, value] of details) {
+      s.text(name, EDGE, from, C.dim);
+      s.text(cutFront(value, wide - 8), EDGE + 8, from++, C.soft);
+    }
+    from++;
+  } else if (details.length > 0 && room > 1) {
+    const [branch, waits] = ["branch", "waits"].map((name) => details.find(([k]) => k === name)?.[1]);
+    const rest = waits ? `  waits ${waits}` : branch ? `  on ${branch}` : "";
+    const last = cut(rest, Math.floor(wide / 2));
+    const path = pathOf(chosen);
+    s.text(path ? cutFront(path, wide - widthOf(last)) + last : last.trim(), EDGE, from++, C.soft);
+  }
   const isOver = chosen.state === "over" || chosen.state === "held";
   const none = !isOver
     ? "nothing to show yet"
     : o.output === null
       ? "the output wasn't stored"
       : "It didn't print anything.";
-  if (!o.output?.length) s.text(none, EDGE, y + 1, C.dim);
-  for (const [i, line] of (o.output ?? []).slice(-room).entries()) {
+  if (!o.output?.length) s.text(none, EDGE, from, C.dim);
+  for (const [i, line] of (o.output ?? []).slice(-Math.max(1, foot - from)).entries()) {
     const text = plain(line);
-    s.text(cut(text, c.right - EDGE), EDGE, y + 1 + i, /^\s*(error\b|fail|✗|×)/i.test(text) ? C.bad : C.soft);
+    s.text(cut(text, c.right - EDGE), EDGE, from + i, /^\s*(error\b|fail|✗|×)/i.test(text) ? C.bad : C.soft);
   }
 }
 
@@ -636,7 +701,7 @@ function drawEnd(s: Sheet, v: View, n: NowView, now: number): void {
     v,
     [
       ["↑↓", "choose a run"],
-      ...(run ? [["↵", v.open ? "back" : "output"] as [string, string]] : []),
+      ...(run ? [["↵", v.open ? "back" : run.state === "waits" ? "details" : "output"] as [string, string]] : []),
       ...(run?.state === "runs" ? [["x", "stop it"] as [string, string]] : []),
       ...(run?.state === "held" ? [["s", "shell in its folder"] as [string, string]] : []),
       ["tab", "next screen"],

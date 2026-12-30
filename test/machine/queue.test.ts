@@ -73,12 +73,15 @@ test("two that don't fit together: the second waits, says so once, and runs when
   expect(await until(async () => (await s.waiting()).length === 1)).toBe(true);
   expect((await s.waiting())[0]).toMatchObject({
     ...{ machine: "host:desk:desk", project: s.project, command: "sh -c echo two; sleep 1" },
+    ...{ root: s.dir, folder: "", branch: "main" },
     room: { nth: 1, lacks: "memory", needs: expect.closeTo(1.2 * GB, -6) },
   });
   expect(two.said.out).toBe("");
   expect((await one.end()).code).toBe(0);
   const end = await two.end();
   expect([end.code, end.stdout]).toEqual([0, "two\n"]);
+  const record = s.l.db().past(Date.now() - 1_800_000).runs;
+  expect(record.find((r) => r.command.includes("echo two"))).toMatchObject({ root: s.dir, folder: "", branch: "main" });
   expect(lines(end.stderr)).toEqual([
     expect.stringMatching(
       /^heatpipe: waiting for room on desk: needs about 1\.2 GB, 0\.[2-8] GB free\. 1st in line, less than a minute$/,

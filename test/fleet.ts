@@ -1,6 +1,7 @@
 import type { CloudAccount, Listed, ProjectConfig } from "../src/laptop/config.ts";
 import type { MinuteRow, Past, PastMachine, RunRow } from "../src/laptop/db.ts";
 import type { Status, Waiting } from "../src/laptop/messages.ts";
+import type { Where } from "../src/laptop/where.ts";
 import type { Load, RunLoad, Use } from "../src/shared/protocol.ts";
 import type { Setup } from "../src/status/setup.ts";
 
@@ -27,7 +28,7 @@ type Going = Record<"id" | "command" | "project", string> &
     on: number[];
     /** It was told to use so many CPUs. */
     cpus?: number;
-  };
+  } & Partial<Where>;
 export type Box = {
   name: string;
   size: string;
@@ -48,7 +49,7 @@ export type Box = {
   runs?: Going[];
   waits?: { command: string; project: string; for: number; why: "machine" | "base" }[];
   /** What waits for room on it, in its order. */
-  queue?: {
+  queue?: (Partial<Where> & {
     command: string;
     project: string;
     for: number;
@@ -56,7 +57,7 @@ export type Box = {
     ms: number | null;
     lacks: "memory" | "cpus" | "turn";
     cpus?: number;
-  }[];
+  })[];
 };
 const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
 const project = (name: string) => `${name}-0123abcd`;
@@ -182,7 +183,7 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
       (b.runs ?? []).map((r) =>
         row({
           ...{ id: r.id, machine: host(b), command: r.command, project: project(r.project), at: now - r.ago },
-          cpus: r.cpus ?? null,
+          ...{ cpus: r.cpus ?? null, root: r.root, folder: r.folder, branch: r.branch },
         }),
       ),
     ),
@@ -199,6 +200,7 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
           machine: host(b),
           for: w.for,
           cpus: w.cpus,
+          ...{ root: w.root, folder: w.folder, branch: w.branch },
           why: "machine" as const,
         },
         room: { nth: i + 1, lacks, needs: gb * GB, free: 3 * GB, ms },

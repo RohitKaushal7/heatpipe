@@ -1,5 +1,6 @@
 import { GOING } from "../laptop/messages.ts";
 import { C, faded, heat } from "./colors.ts";
+import { drawFolder } from "./folder.ts";
 import { drawFoot, EDGE } from "./frame.ts";
 import { about, dayStarts, gist, median, projectName, took } from "./past.ts";
 import { bar, clean, cut, dayName, fit, hhmm, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
@@ -339,7 +340,10 @@ function drawDetails(
           ? ["·", C.dim]
           : ["✓", C.good];
     s.text(mark!, 11, row, color!);
-    s.text(fit(gist(r.command), half - 19 - 13), 13, row, isOver ? C.soft : C.ink);
+    const room = half - 19 - 13;
+    const command = clean(gist(r.command.slice(0, 4000)));
+    const at = drawFolder(s, r.folder, { x: 13, y: row, room, need: widthOf(command), dim: C.dim });
+    s.text(cut(command, room - at), 13 + at, row, isOver ? C.soft : C.ink);
     s.text(fit(projectName(r.project), 9), half - 18, row, C.dim);
     s.right(spell((r.endedAt ?? now) - r.at, true), half, row, isOver ? C.soft : C.ink);
   }

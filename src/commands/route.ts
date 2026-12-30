@@ -27,6 +27,7 @@ import { howLong, whyNoRoom } from "../laptop/queue.ts";
 import { UnsupportedRepoError } from "../laptop/snapshot.ts";
 import { isOff, refresh, turn } from "../laptop/stand-ins.ts";
 import { inputOf, setForIt } from "../laptop/variables.ts";
+import { whereIn } from "../laptop/where.ts";
 import { type Guide, openGuide, words } from "../setup/guide.ts";
 import { times } from "../shared/times.ts";
 import { connectWire } from "../shared/wire.ts";
@@ -138,10 +139,11 @@ export async function caughtCommand(argv: string[]): Promise<number> {
     else if (!["short", "quick", "input"].includes(because) && isNew())
       say(`heatpipe: ${reason}, so this runs on your laptop (shown once a day)`);
     const at = Date.now();
+    const where = await whereIn(p.root, process.cwd());
     const code = await runHere(argv, { low: isLate });
     const command = asTyped(argv);
     const what = { project: p.key, command, rule: match.rule, key: match.key, because, reason };
-    quietly(() => db.ranHere({ ...what, at, endedAt: Date.now(), code }));
+    quietly(() => db.ranHere({ ...what, ...where, at, endedAt: Date.now(), code }));
     quietly(() => db.ranIn(p.key, p));
     return code;
   };

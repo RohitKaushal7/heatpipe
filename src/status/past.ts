@@ -229,6 +229,8 @@ export type Command = {
   /** As it was typed last. */
   text: string;
   project: string;
+  /** Null if it isn't known, or isn't the same for all of them. */
+  folder: string | null;
   runs: number;
   /** In ms, of those that went well. */
   typical: number | null;
@@ -261,6 +263,8 @@ function commands(runs: RunRow[], now: number, n: Range): Group[] {
       const [then, since] = enough ? [median(took(before)), median(took(after))] : [null, null];
       const command = {
         ...{ key, text: newest.command, project: projectName(newest.project), runs: all.length },
+        // (the key has the folder in it. Without one, the same text may have run in several)
+        folder: newest.key !== null || all.every((r) => r.folder === newest.folder) ? (newest.folder ?? null) : null,
         typical: median(took(good)),
         trend: then && since !== null ? since / then - 1 : null,
         failed: all.filter((r) => r.code !== null && r.code !== 0).length,
