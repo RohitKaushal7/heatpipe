@@ -58,16 +58,17 @@ export const inside = (name: string, cmd: string) => docker("exec", name, "bash"
 /** Removes every container, volume and saved image of these tests whose name starts so. */
 export async function removeAll(prefix: string): Promise<void> {
   const list = async (...args: string[]) => (await docker(...args)).split("\n").filter((n) => n.startsWith(prefix));
-  const containers = await list("ps", "-a", "--format", "{{.Names}}");
-  // (one that a test is still removing says so, and is gone in a moment)
-  for (let i = 0; containers.length > 0; i++) {
-    const r = await run(["docker", "rm", "-f", ...containers], { allowFail: true });
-    if (r.code === 0) break;
-    if (i > 50) throw new Error(`these tests' containers can't be removed: ${r.stderr}`);
-    await Bun.sleep(100);
-  }
-  const volumes = await list("volume", "ls", "-q");
-  if (volumes.length > 0) await docker("volume", "rm", "-f", ...volumes); // (-f: one may be gone by now)
+  /** Tries again for a while: a test may be removing the same just now, or a machine's disk may still be being copied. */
+  const remove = async (what: string[], names: string[]) => {
+    for (let i = 0; names.length > 0; i++) {
+      const r = await run(["docker", ...what, "-f", ...names], { allowFail: true });
+      if (r.code === 0) return;
+      if (i > 100) throw new Error(`what these tests made can't be removed: ${r.stderr}`);
+      await Bun.sleep(100);
+    }
+  };
+  await remove(["rm"], await list("ps", "-a", "--format", "{{.Names}}"));
+  await remove(["volume", "rm"], await list("volume", "ls", "-q"));
   const images = await list("image", "ls", "--format", "{{.Repository}}");
   if (images.length > 0) await docker("image", "rm", "-f", ...images);
 }
