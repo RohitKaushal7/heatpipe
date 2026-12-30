@@ -40,7 +40,14 @@ export type Need = {
 };
 /** For the record: what tells the command from others, the rule if the project calls it heavy, and why it is on a machine if nobody
  * sent it there. */
-export type Route = { rule: string | null; key: string; because: string | null; reason: string | null };
+export type Route = {
+  rule: string | null;
+  key: string;
+  because: string | null;
+  reason: string | null;
+  /** How many CPUs it was told to use. */
+  cpus?: number;
+};
 export type ToDaemon =
   | ({ t: "need" } & Need)
   /** The connection to the machine is gone, or the daemon was. */
@@ -80,6 +87,8 @@ export type Waiting = {
   /** In ms. */
   for: number;
   why: "machine" | "base";
+  /** How many CPUs it was told to use. */
+  cpus?: number;
   /** Its machine is up and full, and this is how it stands in the queue. */
   room?: Room;
 };

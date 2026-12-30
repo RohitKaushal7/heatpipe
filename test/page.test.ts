@@ -319,7 +319,7 @@ test.concurrent("in a pipe, without colours, in a simple terminal and in a small
 
 test.concurrent("the text keeps to one short line for each command, whatever was typed", () => {
   const command = `bash -c \nexport A=1; \x1b[31m${"pnpm test ".repeat(150)}`;
-  const run = { ...{ id: "abc123", machine: "m", project: "app-0123abcd", command, pid: 1, pidStart: "1", at: NOW }, ...{ endedAt: null, code: null, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null } }; // biome-ignore format: a line
+  const run = { ...{ id: "abc123", machine: "m", project: "app-0123abcd", command, pid: 1, pidStart: "1", at: NOW }, ...{ endedAt: null, code: null, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null, cpus: null } }; // biome-ignore format: a line
   const text = statusText(
     {
       ...{ accounts: [], hands: [], broken: [], waiting: [], kept: [{ id: "abc123", command, for: 1000 }] },

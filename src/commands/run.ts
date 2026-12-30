@@ -198,7 +198,7 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
         : `it waited ${waited} s for a machine: ${why}`;
       return { rule, key, because: "waited", reason };
     }
-    return asShell ? undefined : { ...known, because: null, reason: null };
+    return asShell ? undefined : { ...known, because: null, reason: null, cpus: o.cpus };
   };
   const opening = timed("connect", machine.first());
   opening.then(routed?.given, () => {}); // (the snapshot's complaint comes first when both have one)

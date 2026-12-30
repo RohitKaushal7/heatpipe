@@ -11,7 +11,7 @@ const at = (local: string) => new Date(`2027-01-15T${local}:00`).getTime();
 let ids = 0;
 const run = (machine: string, from: number, to: number | null, o: Partial<RunRow> = {}): RunRow => ({
   ...{ id: `r${++ids}`, machine, project: "shop-0123abcd", command: "pnpm test", pid: 1, pidStart: "1", at: from },
-  ...{ endedAt: to, code: 0, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null },
+  ...{ endedAt: to, code: 0, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null, cpus: null },
   ...o,
 });
 const machine = (name: string, madeAt: number, goneAt: number | null, o: Partial<PastMachine> = {}): PastMachine => ({

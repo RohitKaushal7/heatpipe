@@ -7,7 +7,7 @@ import { standIns, tempDir } from "./fixtures.ts";
 
 const runOf = (pid: number, pidStart: string): RunRow => ({
   ...{ id: "abc123", machine: "m", project: "app", command: "pnpm test", pid, pidStart, at: 1, endedAt: null },
-  ...{ code: null, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null },
+  ...{ code: null, cpuMs: null, ram: null, rule: null, key: null, because: null, reason: null, cpus: null },
 });
 
 test("a run is stopped by asking the command that waits for it, as Ctrl-C there would", async () => {

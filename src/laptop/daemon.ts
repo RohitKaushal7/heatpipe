@@ -460,14 +460,23 @@ export async function runDaemon(): Promise<void> {
       const w = queue.of(one.id);
       if (w) {
         const room = roomOf(w);
-        const said = { command, project: project.key, account, machine: w.place, for: performance.now() - waitsSince };
+        const said = {
+          command,
+          project: project.key,
+          account,
+          machine: w.place,
+          for: performance.now() - waitsSince,
+          cpus: need.cpus,
+        };
         return [{ ...said, why: "machine", room }];
       }
       // (when the base is there, the command is on its way, but not yet running)
       const isBase = need.builds || firstBases.has(`${machine} ${project.key}`);
       one.waitsForBase = machine !== null && (one.waitsForBase || isBase);
       const why = one.waitsForBase ? "base" : "machine";
-      return [{ command, project: project.key, account, machine, for: performance.now() - waitsSince, why }];
+      return [
+        { command, project: project.key, account, machine, for: performance.now() - waitsSince, why, cpus: need.cpus },
+      ];
     });
   async function status(live: boolean): Promise<Status> {
     const { accounts: every, mistake } = await everyAccount();
@@ -739,8 +748,8 @@ export async function runDaemon(): Promise<void> {
       if (how !== "lost") return m;
     }
   }
-  const NOBODY_KNOWS: Needs = { cores: null, ram: null, ms: null, times: 0 };
-  const NOTHING: Needs = { cores: 0, ram: 0, ms: null, times: 0 };
+  const NOBODY_KNOWS: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false };
+  const NOTHING: Needs = { cores: 0, ram: 0, ms: null, longest: null, isKnown: false };
   const needsOf = (project: string, m: { key?: string | null; rule?: string | null }): Needs =>
     m.key ? db.needs(project, { key: m.key, rule: m.rule ?? null }) : NOBODY_KNOWS;
   /** A machine with what runs there: the commands that were let on to it, and whatever else it says it runs, as for another laptop. */

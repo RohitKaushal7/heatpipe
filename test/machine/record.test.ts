@@ -50,6 +50,10 @@ test.concurrent("the record has a run's CPU and memory, and what the machine is"
   expect(run!.cpuMs!).toBeGreaterThan(50);
   expect(run!.cpuMs!).toBeLessThan(10_000);
   expect(run!.ram!).toBeGreaterThan(50_000);
+  // One that may only use some of the CPUs is another command to the record, which says so.
+  const some = await s.l.heatpipe(s.dir, ["run", "--cpus", "2", "--", "nproc"]);
+  expect([some.stdout, s.l.db().lastRuns(1)[0]!.cpus, run!.cpus]).toEqual(["2\n", 2, null]);
+  expect(s.l.db().lastRuns(1)[0]!.key).not.toBe(anyKey(["nproc"], ""));
   const [m] = s.l.db().past(0).machines;
   expect(m).toMatchObject({ from: "plain", cpus: 16, memory: 32 * 2 ** 30, goneAt: null });
   expect(m!.readyAt!).toBeGreaterThan(m!.madeAt);

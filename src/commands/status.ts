@@ -79,19 +79,23 @@ export function statusText(s: Status, now: number, isTurnedOff = false): string 
   if (s.kept.length > 0) lines.push("", "folder kept");
   for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${typed(k.command)}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");
-  for (const r of s.running) lines.push(`  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(now - r.at)})`);
+  const limit = (r: { cpus?: number | null }) => (r.cpus ? `, --cpus ${r.cpus}` : "");
+  for (const r of s.running)
+    lines.push(`  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(now - r.at)}${limit(r)})`);
   const queue = (s.waiting ?? []).flatMap((w) => (w.room ? [{ ...w, room: w.room }] : []));
   if (queue.length > 0) lines.push("", "waiting for room");
   for (const { room, ...w } of queue.toSorted((a, b) => a.room.nth - b.room.nth)) {
     const why = { memory: "waits for memory", cpus: "waits for CPUs", turn: "waits for its turn" }[room.lacks];
     const starts = room.ms === null ? "" : `, starts in about ${span(room.ms)}`;
-    lines.push(`  ${typed(w.command)}  (${projectName(w.project)}, needs ${memory(room.needs)}, ${why}${starts})`);
+    lines.push(
+      `  ${typed(w.command)}  (${projectName(w.project)}, needs ${memory(room.needs)}, ${why}${starts}${limit(w)})`,
+    );
   }
   const ended = s.last.filter((r) => r.endedAt !== null);
   if (ended.length > 0) lines.push("", "last");
   for (const r of ended)
     lines.push(
-      `  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(r.endedAt! - r.at)}, ${r.code === null ? "stopped" : `exit ${r.code}`})`,
+      `  ${r.id}  ${typed(r.command)}  (${project(r)}, ${span(r.endedAt! - r.at)}, ${r.code === null ? "stopped" : `exit ${r.code}`}${limit(r)})`,
     );
   return `${lines.join("\n")}\n`;
 }

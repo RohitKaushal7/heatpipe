@@ -10,7 +10,9 @@ const CROWDED = 1.5;
 /** Nobody is passed by others for longer, in minutes. */
 const PASSED = 2;
 /** What takes less than this, the last three times, never waits. */
-const SMALL = { ms: 20 * SECOND, ram: 2e9, times: 3 };
+const SMALL = { ms: 20 * SECOND, ram: 2e9 };
+/** With so much of its cores in use, a machine is as busy as it gets: what runs there may want more than it has. */
+const ALL_BUSY = 0.85;
 /** After so many minutes a run counts for what it uses, and this much more. */
 const [SETTLED, SPARE] = [1, 1.2];
 /** A command has waited for so many minutes before another machine is started for it. */
@@ -80,17 +82,21 @@ export function wantOf(j: Job, m: { cpus: number; ram: number }): Used {
     ram: Math.min(m.ram, j.needs.ram ?? m.ram / 4),
   };
 }
-function isSmall({ ms, ram, times }: Needs): boolean {
-  return times >= SMALL.times && ms !== null && ms < SMALL.ms && ram !== null && ram < SMALL.ram;
-}
+const isSmall = ({ longest, ram }: Needs): boolean =>
+  longest !== null && longest < SMALL.ms && ram !== null && ram < SMALL.ram;
 
+const isAllBusy = (m: Place): boolean =>
+  sum(m.runs.map((r) => r.has?.cores ?? 0)) + m.others.cores >= ALL_BUSY * m.cpus;
 function usedBy(r: Going, m: Place, minute: number): Used {
   const want = wantOf(r, m);
   if (!r.has) return want;
   const { cores, ram } = r.has;
   if (r.for < SETTLED * minute) return { cores: Math.max(want.cores, cores), ram: Math.max(want.ram, ram) };
   // The memory it had the last times it will have again: a test run has the most of it near its end.
-  return { cores: cores * SPARE, ram: Math.max(ram * SPARE, r.needs.times > 0 ? want.ram : 0) };
+  return {
+    cores: Math.max(cores * SPARE, isAllBusy(m) ? want.cores : 0),
+    ram: Math.max(ram * SPARE, r.needs.isKnown ? want.ram : 0),
+  };
 }
 /** How much longer it takes. One that is over its time, or that nobody knows, as long again as it has so far. */
 function restOf(r: Going): number {

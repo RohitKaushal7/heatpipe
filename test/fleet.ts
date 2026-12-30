@@ -22,7 +22,12 @@ export function dice(seed: number): () => number {
   };
 }
 
-type Going = { id: string; command: string; project: string; ago: number; cores: number; gb: number; on: number[] };
+type Going = Record<"id" | "command" | "project", string> &
+  Record<"ago" | "cores" | "gb", number> & {
+    on: number[];
+    /** It was told to use so many CPUs. */
+    cpus?: number;
+  };
 export type Box = {
   name: string;
   size: string;
@@ -50,6 +55,7 @@ export type Box = {
     gb: number;
     ms: number | null;
     lacks: "memory" | "cpus" | "turn";
+    cpus?: number;
   }[];
 };
 const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
@@ -86,7 +92,7 @@ const useRuns = (b: Box): Use["runs"] =>
   }));
 const row = (o: Partial<RunRow> & { id: string; machine: string; command: string; at: number }): RunRow => ({
   ...{ project: project("shop"), pid: 1, pidStart: "1", endedAt: null, code: null, cpuMs: null, ram: null },
-  ...{ rule: null, key: null, because: null, reason: null },
+  ...{ rule: null, key: null, because: null, reason: null, cpus: null },
   ...o,
 });
 
@@ -174,7 +180,10 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
     ...{ broken: [], kept: [], last: [], live: true },
     running: boxes.flatMap((b) =>
       (b.runs ?? []).map((r) =>
-        row({ id: r.id, machine: host(b), command: r.command, project: project(r.project), at: now - r.ago }),
+        row({
+          ...{ id: r.id, machine: host(b), command: r.command, project: project(r.project), at: now - r.ago },
+          cpus: r.cpus ?? null,
+        }),
       ),
     ),
     waiting: boxes.flatMap((b): Waiting[] => [
@@ -189,6 +198,7 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
           account: "work",
           machine: host(b),
           for: w.for,
+          cpus: w.cpus,
           why: "machine" as const,
         },
         room: { nth: i + 1, lacks, needs: gb * GB, free: 3 * GB, ms },

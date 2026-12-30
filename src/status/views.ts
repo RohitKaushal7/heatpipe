@@ -77,6 +77,8 @@ export type RunNow = {
   cpuMs: number | null;
   ram: number | null;
   load: RunLoad | null;
+  /** How many CPUs it may use, if fewer than there are. */
+  cpus: number | null;
   /** A heavy command that stayed on the laptop: why, in words. */
   stayed: string | null;
 };
@@ -178,7 +180,7 @@ export function nowView(
 
   const runOf = (r: RunRow, state: RunNow["state"]): RunNow => ({
     ...{ id: r.id, command: r.command, project: projectName(r.project), machine: r.machine, state },
-    ...{ at: r.at, endedAt: r.endedAt, code: r.code, cpuMs: r.cpuMs, ram: r.ram },
+    ...{ at: r.at, endedAt: r.endedAt, code: r.code, cpuMs: r.cpuMs, ram: r.ram, cpus: r.cpus ?? null },
     stayed: r.machine === HERE ? (r.reason ?? "") : null,
     load: (state === "runs" && uses.get(r.machine)?.find((u) => u.id === r.id)?.load) || null,
   });
@@ -194,6 +196,7 @@ export function nowView(
       ...{ waitsFor: w.room ? "room" : w.why === "machine" && isUp ? "way" : w.why, at: heardAt - w.for },
       ...(w.room ? { room: w.room } : {}),
       ...{ endedAt: null, code: null, cpuMs: null, ram: null, load: null, stayed: null },
+      cpus: w.cpus ?? null,
     };
   });
   const first = waiting.filter((w) => w.machine === NEW).toSorted((a, b) => a.at - b.at)[0];

@@ -170,6 +170,26 @@ test("a long queue, and a small window: the queue gives way before what runs doe
   expect(s.lines()[3]).toContain("30 wait for room");
 });
 
+test("a run that was told to use fewer CPUs says so: while it waits, while it runs, and when it is over", () => {
+  const [full] = FLEETS.full;
+  const [run, other] = full!.runs!;
+  const queue = [{ ...full!.queue![0]!, cpus: 1 }, full!.queue![1]!];
+  const box: Box = { ...full!, runs: [{ ...run!, cpus: 8 }, other!], queue };
+  const past = pastOf([box], NOW);
+  const last = past.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!)[0]!;
+  last.cpus = 4;
+  for (const size of SIZES) {
+    const { s } = draw([box], { size, past });
+    const line = (mark: string) => s.lines().find((l) => l.includes(`${mark} pnpm`))!;
+    expect(line("●")).toMatch(/● pnpm test \S+ {2}--cpus 8 /);
+    expect(line("◌")).toMatch(/◌ pnpm test \S+ {2}--cpus 1 {2}/);
+    expect(line("✓")).toMatch(/✓ pnpm test \S+ {2}--cpus 4 {2}/);
+    const at = s.find("--cpus 8")!;
+    expect(s.at(at.x, at.y).fg).toBe(C.dim);
+    expect(s.toString().match(/--cpus/g)?.length).toBe(3); // (and all others say nothing)
+  }
+});
+
 test("an extra machine says that it is one", () => {
   const { s } = draw([FLEETS.full[0]!, { ...FLEETS.seven.at(-1)!, extra: true }]);
   expect(s.lines()[rowOf(s, "mjgvcd")]).toMatch(/heatpipe-mjgvcd {2}c-4, extra {2}idle, deleted in/);

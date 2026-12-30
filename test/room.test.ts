@@ -7,10 +7,11 @@ import { type Asking, type Going, othersOn, type Place, plan, wantOf } from "../
 const GB = 1e9;
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const needs = (cores: number, gb: number, minutes = 5, times = 3): Needs => ({
-  ...{ cores, ram: gb * GB, ms: minutes * MINUTE, times },
+/** Of a command that ran three times. */
+const needs = (cores: number, gb: number, minutes = 5, isKnown = true): Needs => ({
+  ...{ cores, ram: gb * GB, ms: minutes * MINUTE, longest: isKnown ? minutes * MINUTE : null, isKnown },
 });
-const nothing: Needs = { cores: null, ram: null, ms: null, times: 0 };
+const nothing: Needs = { cores: null, ram: null, ms: null, longest: null, isKnown: false };
 const large = needs(13.6, 13.5);
 const middle = needs(5, 4);
 const runs = (n: Needs, minutes = 0, has: Going["has"] = null): Going => ({ needs: n, has, for: minutes * MINUTE });
@@ -61,9 +62,9 @@ test("a small one never waits: under 20 s and 2 GB the last three times", () => 
   const full = place({ runs: [runs(large), runs(needs(10, 18))] });
   const small = needs(4, 1.9, 0.3);
   expect(where([full], [asks(small)])).toEqual(["m1"]);
-  expect(where([full], [asks({ ...small, times: 2 })])).toEqual([null]);
+  expect(where([full], [asks({ ...small, longest: null })])).toEqual([null]);
   expect(where([full], [asks({ ...small, ram: 2.1 * GB })])).toEqual([null]);
-  expect(where([full], [asks({ ...small, ms: 20 * SECOND })])).toEqual([null]);
+  expect(where([full], [asks({ ...small, longest: 20 * SECOND })])).toEqual([null]);
   expect(where([full], [asks(nothing, { isNow: true })])).toEqual(["m1"]); // (a shell)
 });
 
@@ -111,9 +112,21 @@ test("in its first minute a run counts for what it is known to need, then for wh
   expect(free(runs(nothing, 0.5, { cores: 1, ram: 9 * GB }))).toBe(3); // (more than anybody thought)
   // What this very command had before it will have again, however little it has so far.
   expect(free(runs(needs(2, 6), 3, has))).toBe(6);
-  expect(free(runs(needs(2, 6, 5, 0), 3, has))).toBe(10.8); // (that was only usual for its kind)
+  expect(free(runs(needs(2, 6, 5, false), 3, has))).toBe(10.8); // (that was only usual for its kind)
   const cores = place({ runs: [runs(large, 2, { cores: 5, ram: 13 * GB })] });
   expect(where([cores], [asks(large)])).toEqual(["m1"]); // (it doesn't need its processors any more)
+});
+
+test("on a machine whose cores are all busy nobody counts for less than he needs: nothing runs faster than it can", () => {
+  // Fourteen cores are wanted by one and five by the other, and they share the sixteen there are.
+  const has = (cores: number) => ({ cores, ram: GB });
+  const full = place({ runs: [runs(large, 3, has(11)), runs(middle, 3, has(4.5))] });
+  expect(where([full], [asks(middle)])).toEqual(["m1"]); // (23.6 of 24)
+  const fuller = place({ runs: [...full.runs, runs(nothing, 3, has(0.4))] });
+  expect(only([fuller], asks(middle))).toMatchObject({ lacks: "cpus" }); // (one that nobody knows wants a quarter)
+  // With cores to spare it is what they use that counts.
+  const idle = place({ runs: [runs(large, 3, has(3)), runs(middle, 3, has(1)), runs(nothing, 3, has(0.4))] });
+  expect(where([idle], [asks(middle), asks(middle)])).toEqual(["m1", "m1"]);
 });
 
 test("how long it would wait goes by what runs, and by who is before it", () => {
@@ -204,7 +217,7 @@ test("whatever comes: memory isn't promised twice, nobody is passed after 2 minu
     type Job = Asking & { at: number; takes: number };
     const jobs = Array.from({ length: 12 }, (_, i): Job => {
       const known = d.next() < 0.8;
-      const n = known ? needs(d.next() * 20, d.next() * 40, d.next() * 6, d.among([0, 1, 3])) : nothing;
+      const n = known ? needs(d.next() * 20, d.next() * 40, d.next() * 6, d.next() < 0.7) : nothing;
       const may = names.filter(() => d.next() < 0.7);
       return {
         ...asks(n, { may: may.length > 0 ? may : [names[0]!], id: `j${i}` }),
@@ -213,7 +226,7 @@ test("whatever comes: memory isn't promised twice, nobody is passed after 2 minu
     });
     let [now, waiting] = [0, [] as Job[]];
     const going: { job: Job; at: number; place: string }[] = [];
-    const isSmall = (j: Job) => j.needs.times === 3 && j.needs.ms! < 20 * SECOND && j.needs.ram! < 2 * GB;
+    const isSmall = (j: Job) => j.needs.isKnown && j.needs.ms! < 20 * SECOND && j.needs.ram! < 2 * GB;
     for (; now < 24 * 60 * MINUTE; now += 10 * SECOND) {
       for (const g of going.filter((g) => g.at + g.job.takes <= now)) going.splice(going.indexOf(g), 1);
       waiting.push(...jobs.filter((j) => j.at === now));

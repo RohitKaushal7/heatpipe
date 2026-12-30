@@ -44,22 +44,26 @@ export type RunRow = {
   key: string | null;
   because: string | null;
   reason: string | null;
+  /** How many CPUs it may use, if it was told to use fewer than there are. */
+  cpus: number | null;
 };
 /** What is known of a run when it begins. */
-export type NewRun = Omit<RunRow, "endedAt" | "code" | "cpuMs" | "ram" | "rule" | "key" | "because" | "reason"> &
+export type NewRun = Pick<RunRow, "id" | "machine" | "project" | "command" | "pid" | "pidStart" | "at"> &
   Partial<RunRow>;
 /** Where a heavy command ran when it wasn't on a machine. */
 export const HERE = "here";
 /** What a command needs on a machine, by the record. Null: nobody knows. */
 export type Needs = {
-  /** On average over a run. */
+  /** On average over a run that has them to itself. */
   cores: number | null;
   /** In bytes, at most. */
   ram: number | null;
-  /** How long it takes. */
+  /** How long it usually takes. */
   ms: number | null;
-  /** How many runs of this very command that goes by, three at most. */
-  times: number;
+  /** The longest of its last three runs, if it had three. */
+  longest: number | null;
+  /** It goes by runs of this very command. */
+  isKnown: boolean;
 };
 
 /** A machine of heatpipe's as it was, or is. What wasn't noted at the time is null. */
@@ -100,6 +104,7 @@ const LEAST = 60_000; // the cloud bills at least a minute
 const ITS_OWN_END = "endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
 /** Under so many commands nothing is known of a kind. */
 const KIND = 5;
+const middle = (all: number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length / 2)]!;
 /** Of most: three quarters take less. */
 const usual = (all: number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length * 0.75)]!;
 
@@ -137,7 +142,7 @@ export function openDb(stateRoot: string) {
   };
   for (const name of ["rule", "key", "because", "reason"]) addColumn("runs", name, "text");
   addColumn("goneImages", "account", "text"); // (not known of those from before)
-  for (const name of ["cpuMs", "ram"]) addColumn("runs", name, "integer");
+  for (const name of ["cpuMs", "ram", "cpus"]) addColumn("runs", name, "integer");
   db.run("create table if not exists routing (at integer not null, isOn integer not null)");
   db.run(`create table if not exists minutes (
     machine text not null, at integer not null, cores real not null, most real not null, ram integer not null,
@@ -252,11 +257,11 @@ export function openDb(stateRoot: string) {
     },
 
     startRun({ id, machine, project, command, pid, pidStart, at, ...r }: NewRun): void {
-      const { rule = null, key = null, because = null, reason = null } = r;
+      const { rule = null, key = null, because = null, reason = null, cpus = null } = r;
       db.query(
-        `insert or replace into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason)
-         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason)`,
-      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason });
+        `insert or replace into runs (id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus)
+         values ($id, $machine, $project, $command, $pid, $pidStart, $at, $rule, $key, $because, $reason, $cpus)`,
+      ).run({ id, machine, project, command, pid, pidStart, at, rule, key, because, reason, cpus });
     },
     /** A heavy command that ran on the laptop. Noted when it is over, so it is never among the runs that are going. */
     ranHere(
@@ -300,10 +305,10 @@ export function openDb(stateRoot: string) {
       const kind = [last("rule", 20, "="), last("rule", 20, "<>")].find((ms) => ms.length >= KIND);
       return kind ? { ms: usual(kind), of: "kind" } : null;
     },
-    /** What a command needs on a machine: the most of its last three runs there, or what is usual for its kind. One that was killed,
-     * as for lack of memory, needs that much at least. How long it takes is told by the laptop too while no machine has done it. */
+    /** What a command needs on a machine: by its own last runs there, or what is usual for its kind. One that was killed, as for lack of
+     * memory, needs that much at least. How long it takes is told by the laptop too while no machine has done it. */
     needs(project: string, m: { key: string; rule: string | null }): Needs {
-      type Used = { cpuMs: number; ram: number | null; ms: number; code: number };
+      type Used = { cpuMs: number | null; ram: number | null; ms: number; code: number };
       const last = (what: "key" | "rule", n: number, where: string): Used[] =>
         db
           .query<Used, { project: string; value: string | null; here: string }>(
@@ -311,21 +316,28 @@ export function openDb(stateRoot: string) {
              and machine ${where} $here and (${ITS_OWN_END} or (code = 137 and endedAt is not null)) order by at desc limit ${n}`,
           )
           .all({ project, value: m[what], here: HERE });
-      const [there, here] = [last("key", 3, "<>"), last("key", 3, "=")];
+      const [there, here] = [last("key", 10, "<>"), last("key", 5, "=")];
       const [thereAll, hereAll] = [last("rule", 20, "<>"), last("rule", 20, "=")];
       // (a machine that didn't say the one didn't say the other. With the time alone it was over before anybody looked)
       const said = (all: Used[]) => all.filter((r) => r.cpuMs !== null);
       const lengths = (all: Used[]) => all.filter((r) => r.code !== 137).map((r) => r.ms);
-      const cores = (r: Used) => r.cpuMs / Math.max(r.ms, 1);
+      const cores = (r: Used) => r.cpuMs! / Math.max(r.ms, 1);
       const ram = (r: Used) => r.ram ?? 0;
       const same = said(there);
       const kind = said(thereAll).length >= KIND ? said(thereAll) : null;
-      const of = (get: (r: Used) => number) =>
-        same.length > 0 ? Math.max(...same.map(get)) : kind ? usual(kind.map(get)) : null;
+      const isKnown = same.length > 0;
+      // On a crowded machine a run gets fewer cores than it could use and takes longer, though it has its memory. So the cores go by the most
+      // of ten runs, and the length by the middle one of five: a few that had to share don't make a large command look like a small one.
       const own = [there, here].map(lengths).find((ms) => ms.length > 0);
       const others = [thereAll, hereAll].map(lengths).find((ms) => ms.length >= KIND);
-      const ms = own ? Math.max(...own) : others ? usual(others) : null;
-      return { cores: of(cores), ram: of(ram), ms, times: lengths(same).length };
+      const three = lengths(same).slice(0, 3);
+      return {
+        cores: isKnown ? Math.max(...same.map(cores)) : kind && usual(kind.map(cores)),
+        ram: isKnown ? Math.max(...same.slice(0, 3).map(ram)) : kind && usual(kind.map(ram)),
+        ms: own ? middle(own.slice(0, 5)) : others ? usual(others) : null,
+        longest: three.length === 3 ? Math.max(...three) : null,
+        isKnown,
+      };
     },
     /** Switched on or off for the whole laptop. While it is off, nothing is noted of heavy commands. */
     routingIs(isOn: boolean, at = Date.now()): void {

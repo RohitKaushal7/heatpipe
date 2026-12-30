@@ -384,6 +384,13 @@ function drawLine(pen: Pen, m: MachineNow, y: number): void {
   if (c.hasRam) s.right(text.length > 5 ? text : `${text} GB`, c.end + 20, y, ram / memory > 0.9 ? C.bad : C.memory);
 }
 
+/** The command, as much of it as there is room for, and `--cpus` if it was given: without that its numbers look as if it was slow. */
+function drawCommand(s: Sheet, r: RunNow, o: { x: number; y: number; room: number; ink: string; dim: string }): void {
+  const limit = r.cpus === null ? "" : `--cpus ${r.cpus}`;
+  const text = fit(gist(r.command), o.room - (limit ? limit.length + 3 : 0)).trimEnd();
+  s.text(text, o.x, o.y, o.ink);
+  if (limit) s.text(limit, o.x + widthOf(text) + 2, o.y, o.dim);
+}
 /** A command that runs or waits under its machine, or one that is over, from the left edge. */
 function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: number): void {
   const { s, c, lit, isOld, now } = pen;
@@ -452,13 +459,13 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const start = from + 2;
   const ink = isOver && !isOn ? C.soft : C.ink;
   if (isOver) {
-    s.text(fit(gist(r.command), end - 22 - start), start, y, ink);
+    drawCommand(s, r, { x: start, y, room: end - 22 - start, ink, dim });
     s.text(fit(r.project, 9), end - 21, y, dim);
     const where = r.stayed !== null ? "on laptop" : `on ${m?.short ?? shortName(r.machine)}`;
     s.text(fit(where, 11), end - 11, y, r.stayed !== null ? C.ink : dim);
   } else {
     const hasProject = end - start >= 30;
-    s.text(fit(gist(r.command), end - start - (hasProject ? 11 : 0)), start, y, ink);
+    drawCommand(s, r, { x: start, y, room: end - start - (hasProject ? 11 : 0), ink, dim });
     if (hasProject) s.right(cut(clean(r.project), 9), end, y, dim);
   }
   pen.spots.push({ x: from - 2, y, w: c.right - from + 2, h: 1, is: runSpot(r) });
@@ -484,7 +491,7 @@ function drawQueue(pen: Pen, queue: RunNow[], o: { y: number; foot: number; isOp
       s.text("›", EDGE - 2, at, heat(0.72), { bold: true });
     }
     s.text("◌", EDGE, at, C.cold);
-    s.text(fit(gist(r.command), end - 22 - EDGE - 2), EDGE + 2, at, isOld ? C.soft : C.ink);
+    drawCommand(s, r, { x: EDGE + 2, y: at, room: end - 22 - EDGE - 2, ink: isOld ? C.soft : C.ink, dim: isOn ? C.soft : C.dim }); // biome-ignore format: a line
     s.text(fit(r.project, 9), end - 21, at, isOn ? C.soft : C.dim);
     const why = { memory: "for memory", cpus: "for CPUs", turn: "for its turn" }[r.room!.lacks];
     if (c.isWide) s.text(why, c.x, at, isOn ? C.soft : C.dim);
