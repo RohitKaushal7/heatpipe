@@ -67,7 +67,7 @@ export type RunNow = {
   /** held: it failed, and its folder is still there for a look. */
   state: "waits" | "runs" | "held" | "over";
   /** `way`: it has its machine, and is being sent there. */
-  waitsFor?: "machine" | "base" | "way";
+  waitsFor?: "machine" | "base" | "way" | "room";
   /** When it began, or began to wait. */
   at: number;
   endedAt: number | null;

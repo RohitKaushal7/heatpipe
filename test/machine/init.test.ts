@@ -263,7 +263,7 @@ test.concurrent("a project with heavy commands: they are shown, and on a yes the
   expect(typed("HEATPIPE=off bun heavy.ts").trim()).toBe("here");
 
   // Asked again it only asks about what is missing.
-  const again = await s.l.heatpipe(s.dir, ["route", "on"]);
+  const again = await s.l.heatpipe(s.dir, ["on"]);
   expect(again.stderr).toContain("For Claude Code");
   expect(again.stderr).not.toContain(".bashrc");
 }, 100_000);

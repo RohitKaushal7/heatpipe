@@ -103,13 +103,15 @@ export class Run {
       last = { t: "error", ...reasonFor(e as Error) };
     }
     clearTimeout(clock);
+    // (one that dealt with it and went on has nothing to explain)
+    const isOut = last.t === "exit" && last.code !== 0 && timesOutOfMemory() > ranOut;
     const used = this.loads.end(this.id);
+    // It is looked at once a second, and may have taken the rest of the memory since: whatever the others hadn't, more or less.
+    if (used && isOut) used.ram = Math.max(used.ram, Math.round(0.9 * this.loads.left()));
     if (cgroup) void Promise.allSettled([this.#working]).then(() => dropCgroup(cgroup!));
     // (a command that was over before anyone looked has no memory to speak of)
     if (last.t === "exit" && used) last = { ...last, cpuMs: used.cpuMs, ram: used.ram || undefined };
-    // (one that dealt with it and went on has nothing to explain)
-    if (last.t === "exit" && last.code !== 0 && timesOutOfMemory() > ranOut)
-      await this.#say({ t: "log", line: await outOfMemory() });
+    if (isOut) await this.#say({ t: "log", line: await outOfMemory(used?.ram) });
     if (this.#stopped) last = { t: "error", ...this.#stopped, ran: this.#ran !== null };
     await this.#journal.add(last, undefined, { last: true });
     this.#journal.end();
@@ -235,11 +237,12 @@ export class ClosingError extends Error {
   }
 }
 
-async function outOfMemory(): Promise<string> {
+async function outOfMemory(had?: number): Promise<string> {
   const of = memoryHere()?.ramOf;
-  const size = of ? ` (${Number((of / 1024 ** 3).toFixed(1))} GB)` : "";
+  const gb = (n: number) => `${Number((n / 1024 ** 3).toFixed(1))} GB`;
+  const next = had ? ` The run had ${gb(had)}. The next time, heatpipe waits until there is more.` : "";
   const more = (await isBox()) ? " To allow more, raise memory in the account's configuration." : "";
-  return `the machine${size} ran out of memory during this run, so the kernel killed a program.${more}`;
+  return `the machine${of ? ` (${gb(of)})` : ""} ran out of memory during this run, so the kernel killed a program.${next}${more}`;
 }
 
 export const spell = (ms: number) =>

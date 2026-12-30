@@ -164,6 +164,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     return got;
   };
   const { routed } = o;
+  const cwdIn = path.relative(p.root, cwd);
+  /** What the record knows it by. */
+  const ruleOf = () => (p.project.route ? (matchRule(o.command, p.project.route, { cwd: cwdIn })?.rule ?? null) : null);
+  const known = routed ?? { rule: asShell ? null : ruleOf(), key: anyKey(o.command, cwdIn, o.cpus) };
+  let isQueued = false;
   const longest = (a: Account) => o.maxMs ?? (isCloud(a) ? a.maxRunHours * 3_600_000 : times().maxRun);
   const machine = needMachine({
     account: may[0]!.name,
@@ -175,6 +180,11 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
     command: asShell ? "heatpipe shell" : asTyped(o.command),
     say: (line) => say(`heatpipe: ${line}`),
     patience: routed?.patience,
+    ...(asShell ? { shell: true } : { key: known.key, rule: known.rule, cpus: o.cpus }),
+    queued() {
+      isQueued = true;
+      routed?.given();
+    },
     route: () => routeOf(),
   });
   /** For the record. One that was sent by hand says as well how long such a command takes. */
@@ -183,12 +193,12 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
       const waited = Math.round(took.connect / 1000);
       const { rule, key, why } = routed;
       if (waited < 3) return { rule, key, because: "ready", reason: "a machine was ready" };
-      return { rule, key, because: "waited", reason: `it waited ${waited} s for a machine: ${why}` };
+      const reason = isQueued
+        ? `it waited ${waited} s for room on the machine`
+        : `it waited ${waited} s for a machine: ${why}`;
+      return { rule, key, because: "waited", reason };
     }
-    if (asShell) return undefined;
-    const cwdIn = path.relative(p.root, cwd);
-    const rule = p.project.route ? (matchRule(o.command, p.project.route, { cwd: cwdIn })?.rule ?? null) : null;
-    return { rule, key: anyKey(o.command, cwdIn, o.cpus), because: null, reason: null };
+    return asShell ? undefined : { ...known, because: null, reason: null };
   };
   const opening = timed("connect", machine.first());
   opening.then(routed?.given, () => {}); // (the snapshot's complaint comes first when both have one)

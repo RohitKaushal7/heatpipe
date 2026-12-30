@@ -96,11 +96,13 @@ export function needMachine(
     route?(): Route | undefined;
     /** This machine and no other: it has something. */
     on?: string;
+    /** Hears that a machine is there, and that it waits for room on it. */
+    queued?(): void;
   },
 ): Machine {
-  const { command, say, step, route, on, ...rest } = o;
+  const { command, say, step, route, on, queued, ...rest } = o;
   const who = { pid: process.pid, start: identity(process.pid)!, version: version(), speaks: speaks() };
-  const need: Need = { ...rest, who, command };
+  const need: Need = { ...rest, who, command, since: Date.now() };
   let talk: Talk | null = null;
   let closed = false;
   let name = on ?? "";
@@ -116,6 +118,7 @@ export function needMachine(
         const got = await talk.hear();
         if (!got) break;
         if (got.t !== "log") return got;
+        if (got.queued) queued?.();
         if (got.step) step?.(got.line);
         else say(got.line);
       }

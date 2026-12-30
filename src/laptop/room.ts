@@ -39,8 +39,8 @@ export type Place = {
   /** What is in use there, and not by heatpipe. */
   others: Used;
   runs: Going[];
-  /** It hasn't said yet how large it is. */
-  isNew?: boolean;
+  /** Nobody knows how large it is, so it takes whatever comes. */
+  isUnknown?: boolean;
 };
 export type Waits = {
   id: string;
@@ -98,13 +98,13 @@ const freeOf = ({ m, runs }: At): Used => ({
 /** What stands in the way of this command there. Null: nothing. */
 function lacking(at: At, j: Job): "memory" | "cpus" | null {
   const { m, runs } = at;
+  if (m.isUnknown) return null;
   if (runs.length === 0 && m.others.ram <= m.ram / 4 && m.others.cores <= m.cpus / 4) return null;
-  if (m.isNew) return "memory";
   const [free, want] = [freeOf(at), wantOf(j, m)];
   return want.ram > free.ram ? "memory" : want.cores > free.cores ? "cpus" : null;
 }
 
-type Options = {
+export type Options = {
   /** The accounts that could start one more machine now. */
   mayStart: string[];
   /** How long a command of this account would have to wait before one is started, in ms. */
@@ -150,7 +150,7 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
     const at = all.find((x) => x.m.name === w.place);
     if (!at) return;
     const lacks = lacking(at, q) ?? "turn";
-    Object.assign(w, { lacks, needs: wantOf(q, at.m).ram, free: Math.max(0, freeOf(at).ram) });
+    Object.assign(w, { lacks, needs: Math.round(wantOf(q, at.m).ram), free: Math.max(0, Math.round(freeOf(at).ram)) });
   };
   // What will come of it, if nobody else asks and everything takes as long as it should.
   const now = all.map((at) => [...at.runs]);
@@ -169,7 +169,7 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
   for (const [i, { ms }] of wait.entries()) {
     const q = left[i]!;
     const account = mayStart(q);
-    if (!account || q.waited < BEFORE_MORE || placesOf(q).some((at) => at.m.isNew)) continue;
+    if (!account || q.waited < BEFORE_MORE) continue;
     if (ms === null || ms >= o.after(account)) return { give, wait, start: { account, ms } };
   }
   return { give, wait, start: null };

@@ -19,7 +19,7 @@ import {
   resolveProject,
 } from "./config.ts";
 import { type Contact, contact, StoppedError } from "./contact.ts";
-import { openDb, type RunRow } from "./db.ts";
+import { type Needs, openDb, type RunRow } from "./db.ts";
 import { type Keeper, makeKeeper } from "./keeper.ts";
 import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
@@ -27,6 +27,8 @@ import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts"
 import { sweepOutput } from "./output.ts";
 import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
+import { makeQueue } from "./queue.ts";
+import type { Going, Job, Place } from "./room.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
@@ -56,9 +58,20 @@ type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string |
   waitsSince: number | null;
   /** Its project's base was being built when somebody last looked. */
   waitsForBase: boolean;
+  /** What the queue calls it, and since when it asks, as Date.now() counts. */
+  id: string;
+  since: number;
+  /** What it counts for on a machine. */
+  job: Job;
+  /** It has been told that it stands in the queue for room, so its patience for a machine to come is over. */
+  isQueued: boolean;
+  /** For how long it may run on the machine it has. */
+  maxMs: number;
+  /** It was let on to its machine, and what it needs is taken there. */
+  isIn: boolean;
 };
 /** Tells a command something. `step`: one of many, for who wants to know exactly. */
-type Say = (line: string, step?: boolean) => void;
+type Say = (line: string, step?: boolean, queued?: boolean) => void;
 type FirstBase = { about: string; hear: Set<Say>; done: Promise<"built" | "failed" | "lost"> };
 /** An account's keeper, and what it goes by. */
 type Kept = { keeper: Keeper; token: string; settings: string };
@@ -290,7 +303,7 @@ export async function runDaemon(): Promise<void> {
 
   async function serve(wire: Wire<ToDaemon, FromDaemon>): Promise<void> {
     let command: Command | null = null;
-    const say: Say = (line, step) => void wire.send({ t: "log", line, step });
+    const say: Say = (line, step, queued) => void wire.send({ t: "log", line, step, queued });
     const pidOf = () => ({ pid: command!.need.who.pid, pidStart: command!.need.who.start });
     await wire.send({ t: "hello", pid: me.pid });
     try {
@@ -299,9 +312,15 @@ export async function runDaemon(): Promise<void> {
         if (msg.t === "need" || msg.t === "again") {
           command ??= {
             ...{ wire, need: msg, account: msg.account, machine: null, run: null },
-            ...{ waitsSince: null, waitsForBase: false },
+            ...{ waitsSince: null, waitsForBase: false, isQueued: false, isIn: false, maxMs: msg.maxMs },
+            ...{ id: `${++asked}`, since: msg.since ?? Date.now() },
+            // (a shell needs nothing until something is typed, and then what it uses counts)
+            job: msg.shell ? { needs: NOTHING } : { needs: needsOf(msg.project.key, msg), cpus: msg.cpus },
           };
-          if (msg.t === "need") command.waitsSince ??= performance.now();
+          if (msg.t === "need") {
+            command.waitsSince ??= performance.now();
+            command.isIn = false; // (it asks again: what it had was about to go)
+          }
           if (msg.who.version !== own) {
             isOld = true;
             if (msg.who.speaks !== speaks()) {
@@ -345,7 +364,8 @@ export async function runDaemon(): Promise<void> {
             await outlive(say);
             return stop();
           }
-          if (gave.t !== "machine") command.waitsSince = null;
+          if (gave.t !== "machine") Object.assign(command, { waitsSince: null, isIn: false });
+          else command.isIn = true;
           await wire.send(gave);
         } else if (msg.t === "run") {
           const { id, machine, command: text, route } = msg;
@@ -369,6 +389,8 @@ export async function runDaemon(): Promise<void> {
           connected.delete(msg.id);
           const { code, cpuMs, ram } = msg;
           db.endRun(msg.id, { code, at: Date.now(), cpuMs, ram });
+          if (command) command.isIn = false;
+          queue.look();
         } else if (msg.t === "status") await wire.send({ t: "status", status: await status(msg.live === true) });
         else if (msg.t === "down") {
           const got = await down(msg).catch((e): FromDaemon => ({ t: "refused", message: e.message }));
@@ -379,7 +401,10 @@ export async function runDaemon(): Promise<void> {
         }
       }
     } finally {
-      if (command) commands.delete(command);
+      if (command) {
+        commands.delete(command);
+        queue.leave(command.id);
+      }
       usedAt = performance.now();
       change();
       wire.close();
@@ -406,11 +431,17 @@ export async function runDaemon(): Promise<void> {
     }
   }
   const waiting = (): Waiting[] =>
-    [...commands].flatMap((one) => {
+    [...commands].flatMap((one): Waiting[] => {
       const { need, machine, waitsSince } = one;
       if (waitsSince === null) return [];
       const { command = "", project } = need;
       const { account } = one;
+      const w = queue.of(one.id);
+      if (w) {
+        const room = { nth: w.nth, lacks: w.lacks, needs: w.needs, free: w.free, ms: w.ms };
+        const said = { command, project: project.key, account, machine: w.place, for: performance.now() - waitsSince };
+        return [{ ...said, why: "machine", room }];
+      }
       // (when the base is there, the command is on its way, but not yet running)
       const isBase = need.builds || firstBases.has(`${machine} ${project.key}`);
       one.waitsForBase = machine !== null && (one.waitsForBase || isBase);
@@ -479,6 +510,7 @@ export async function runDaemon(): Promise<void> {
     const { need } = command;
     for (;;) {
       const c = await giveMachine(command, say);
+      if (!(await hasRoom(command, c, say))) continue;
       const projects = seen.get(c.name) ?? new Map<string, string>();
       seen.set(c.name, projects.set(need.project.key, need.dir));
       const base = await firstBase(c, need);
@@ -498,8 +530,8 @@ export async function runDaemon(): Promise<void> {
   async function giveSoon(command: Command, patience: number, say: Say): Promise<FromDaemon> {
     const start = performance.now();
     let isQuiet = patience === 0;
-    const ready = give(command, (line, step) => {
-      if (!isQuiet) say(line, step);
+    const ready = give(command, (line, step, queued) => {
+      if (!isQuiet) say(line, step, queued);
     });
     const tooLong = async () => {
       const how = await expected(command.need);
@@ -508,7 +540,8 @@ export async function runDaemon(): Promise<void> {
       // (a moment in any case, for what is up to be handed over)
       const wait = Math.max(how === "long" ? 0 : patience, how === "up" ? 1000 : 50);
       await Bun.sleep(start + wait - performance.now());
-      return LATER;
+      const isInLine = command.isQueued || queue.has(command.id);
+      return isInLine && patience > 0 ? ready : LATER;
     };
     return Promise.race([ready, tooLong()]).finally(() => {
       isQuiet = true;
@@ -581,7 +614,7 @@ export async function runDaemon(): Promise<void> {
     const may = await accountsOf(command.need);
     if (may.length === 0) throw new Error(`The account ${command.need.account} is no longer in the configuration.`);
     for (const [i, { account, maxMs }] of may.entries()) {
-      command.account = account.name;
+      Object.assign(command, { account: account.name, maxMs });
       if (isCloud(account)) return cloudMachine(command, account, maxMs, say);
       const next = may[i + 1]?.account.name;
       const c = await ownMachine(command, account, next, say);
@@ -682,6 +715,76 @@ export async function runDaemon(): Promise<void> {
       left = true;
       if (how !== "lost") return m;
     }
+  }
+  const NOBODY_KNOWS: Needs = { cores: null, ram: null, ms: null, times: 0 };
+  const NOTHING: Needs = { cores: 0, ram: 0, ms: null, times: 0 };
+  const needsOf = (project: string, m: { key?: string | null; rule?: string | null }): Needs =>
+    m.key ? db.needs(project, { key: m.key, rule: m.rule ?? null }) : NOBODY_KNOWS;
+  /** A machine with what runs there: the commands that were let on to it, and whatever else it says it runs, as for another laptop. */
+  function placeOf(c: Contact): Place {
+    const { load, runs: said = [] } = c.use ?? {};
+    // (before it has said anything of it: as it was made, or as the configuration has it)
+    const own = owns.get(c.name)?.account;
+    const known = own ? { cpus: own.cpus, memory: (own.memory ?? 0) * 2 ** 30 } : db.machine(c.name);
+    const [cpus, ram] = [load?.cores.length ?? known?.cpus ?? 0, load?.ramOf ?? known?.memory ?? 0];
+    const running = new Map(said.filter((r) => r.state === "running").map((r) => [r.id, r]));
+    const going = (job: Job, id: string | null): Going => {
+      const r = running.get(id ?? "");
+      const last = r?.load?.recent.slice(-12) ?? []; // (a minute: one second says little)
+      const cores = last.length > 0 ? last.reduce((a, b) => a + b, 0) / last.length : (r?.load?.cores ?? 0);
+      return { ...job, has: r?.load ? { cores, ram: r.load.ram } : null, for: r ? r.for + c.useAge : 0 };
+    };
+    const ours = [...commands].filter((x) => x.isIn && x.machine === c.name);
+    const others = [...running.keys()].flatMap((id) => {
+      if (ours.some((x) => x.run === id)) return [];
+      const row = db.run(id);
+      if (row?.endedAt) return []; // (since the machine said so)
+      return [going({ needs: needsOf(row?.project ?? "", row ?? {}) }, id)];
+    });
+    return {
+      ...{ name: c.name, account: c.name, cpus, ram, others: { cores: 0, ram: 0 }, isUnknown: !cpus || !ram },
+      runs: [...ours.map((x) => going(x.job, x.run)), ...others],
+    };
+  }
+  /** The machine that each command in the queue waits for room on. */
+  const wanted = new Map<string, Contact>();
+  let asked = 0;
+  const queue = makeQueue({
+    places: () => [...new Set(wanted.values())].filter((c) => c.isUp).map(placeOf),
+    now: () => Date.now(),
+    label: (name) => owns.get(name)?.account.host ?? "the machine",
+    options: { mayStart: [], after: () => Number.POSITIVE_INFINITY },
+  });
+  /** Waits until its machine has room for the command. False: the machine went, or can't be reached for a while. */
+  async function hasRoom(command: Command, c: Contact, say: Say): Promise<boolean> {
+    if (!commands.has(command)) return true; // (it left. What it asked for comes all the same, for the next one)
+    const { id, since, job, need, account } = command;
+    wanted.set(id, c);
+    let left = false;
+    const gone = async () => {
+      const keeper = c.name.startsWith("host:") ? null : await keeperNow(account);
+      while (!left && (keeper ? keeper.isUsable(c.name, command.maxMs) : c.silentFor < times().blip))
+        await Bun.sleep(200);
+      return false;
+    };
+    const given = queue.wait(
+      { id, since, may: [c.name], ...job, isNow: need.shell || need.builds },
+      {
+        say(line) {
+          command.isQueued = true;
+          say(line, false, true);
+        },
+        take() {
+          command.isIn = true;
+        },
+      },
+    );
+    const got = await Promise.race([given.then(() => true), gone(), command.wire.closed.then(() => true)]);
+    left = true;
+    queue.leave(id);
+    wanted.delete(id);
+    if (!got) command.isIn = false;
+    return got;
   }
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
@@ -889,6 +992,7 @@ export async function runDaemon(): Promise<void> {
     void noteMinutes().catch(console.error);
     void show().catch(console.error);
     void sweep().catch(console.error);
+    if (queue.size > 0) queue.look();
     void askWatchers().catch(console.error);
     if (!tending) {
       tending = true;

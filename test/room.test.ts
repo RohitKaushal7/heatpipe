@@ -172,12 +172,9 @@ test("what else a machine of one's own does counts, but doesn't keep a command w
   expect(where([quiet], [asks(needs(16, 32), { may: ["desk"] })])).toEqual(["m1"]);
 });
 
-test("of a machine that has just come up nobody knows how large it is: one goes, and the others wait a moment", () => {
-  const fresh = place({ isNew: true, cpus: 1, ram: 1 });
-  const q = [asks(middle, { waited: 9 * MINUTE }), asks(middle, { waited: 8 * MINUTE })];
-  expect(plan([fresh], q, { ...never, mayStart: ["work"] })).toMatchObject({
-    ...{ give: [{ id: q[0]!.id }], start: null },
-  });
+test("a machine that nobody knows the size of takes whatever comes", () => {
+  const unknown = place({ isUnknown: true, cpus: 0, ram: 0, runs: [runs(large), runs(large)] });
+  expect(where([unknown], [asks(large), asks(nothing)])).toEqual(["m1", "m1"]);
 });
 
 /** The same numbers again for the same seed. */

@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, mkdir, symlink } from "node:fs/promises";
+import { totalmem } from "node:os";
 import path from "node:path";
 import { resolveProject } from "../../src/laptop/config.ts";
 import { matchRule } from "../../src/laptop/heavy.ts";
@@ -65,6 +66,17 @@ function took(s: Place, seconds: number) {
     s.l.db().ranHere({ ...row, project: s.key, key: `seed${i}`, at, endedAt: at + seconds * 1000, code: 0 });
   }
 }
+/** As if this very command had run on a machine three times, for so long and with this part of its memory. */
+function ranThere(s: Place, script: string, seconds: number, part: number) {
+  const { key } = matchRule(["bun", "heavy.ts", script], { commands: ["bun heavy.ts"], renders: [] })!;
+  for (let i = 0; i < 3; i++) {
+    const at = Date.now() - 3_000_000 + i;
+    const id = `there${i}${crypto.randomUUID().slice(0, 5)}`;
+    const run = { id, machine: "heatpipe-abcdef", project: s.key, command: "x", pid: 1, pidStart: "1", at };
+    s.l.db().startRun({ ...run, rule: "bun heavy.ts", key, because: "ready", reason: "a test says so" });
+    s.l.db().endRun(id, { code: 0, at: at + seconds * 1000, cpuMs: 100, ram: Math.round(part * totalmem()) });
+  }
+}
 /** As if a machine had been saved: the next one starts from that. */
 function pretendImage(s: Cloudy) {
   const image = { name: UBUNTU_READY, region: "blr1", bytes: 1e9, minDisk: 25 };
@@ -82,6 +94,30 @@ async function warm(o?: Parameters<typeof start>[0]) {
   return s;
 }
 const last = (s: Cloudy) => s.l.db().lastRuns(1)[0]!;
+
+test.concurrent("on a full machine a long command waits beyond its patience for one to start, and a short one runs here", async () => {
+  const s = await warm({ times: { here: 300, idle: 300_000 } });
+  ranThere(s, "echo first; sleep 84", 90, 0.9);
+  ranThere(s, "echo second", 60, 0.6);
+  const first = type(s, "bun heavy.ts 'echo first; sleep 84'");
+  expect(await until(() => s.l.db().openRuns().length === 1)).toBe(true);
+  const start = performance.now();
+  const second = go(s, "bun heavy.ts 'echo second'");
+  await Bun.sleep(2000);
+  took(s, 3);
+  expect(await go(s, "bun heavy.ts 'echo third'")).toEqual({ out: "here\nthird\n", err: "", code: 0 });
+  expect(performance.now() - start).toBeLessThan(10_000);
+  const { out, err, code } = await second;
+  expect([out, code]).toEqual(["there\nsecond\n", 0]);
+  expect(err).toContain("heatpipe: waiting for room on the machine: needs about");
+  expect(performance.now() - start).toBeGreaterThan(79_000); // (its patience is 75 s, and a little)
+  expect((await first.end()).out).toBe("there\nfirst\n");
+  await until(() => last(s).code !== null);
+  expect(last(s)).toMatchObject({
+    ...{ because: "waited", reason: expect.stringMatching(/^it waited 8\d s for room on the machine$/) },
+  });
+  expect(s.names().length).toBe(1);
+}, 150_000);
 
 test.concurrent("a short command runs here while a machine starts, and the next one goes there", async () => {
   const s = await start();

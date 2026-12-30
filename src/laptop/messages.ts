@@ -1,6 +1,7 @@
 import type { Use } from "../shared/protocol.ts";
 import type { RunRow, WatcherRow } from "./db.ts";
 import type { AccountStatus, Down } from "./keeper.ts";
+import type { Waits } from "./room.ts";
 
 // What a command and the daemon say to each other, on this laptop. The command keeps its connection for as long as it lives: that
 // is how the daemon knows that the machine is needed, and that a command that was killed has a run to cancel.
@@ -24,8 +25,17 @@ export type Need = {
   builds?: boolean;
   /** What it is to run, for who looks. */
   command?: string;
-  /** For how many ms it waits until a machine is ready for the project. Without it, for as long as that takes. */
+  /** For how many ms it waits until a machine is ready for the project. Without it, for as long as that takes. In the queue for room
+   * on one that is up it stays, unless this is 0. */
   patience?: number;
+  /** By what heatpipe knows what it needs: as in the record, and how many CPUs it was told to use. */
+  key?: string;
+  rule?: string | null;
+  cpus?: number;
+  /** A shell. It never waits for room. */
+  shell?: boolean;
+  /** When it first asked, as Date.now() counts: its place in the queue, also with the next daemon. */
+  since?: number;
   maxMs: number;
 };
 /** For the record: what tells the command from others, the rule if the project calls it heavy, and why it is on a machine if nobody
@@ -47,8 +57,9 @@ export type ToDaemon =
 export type FromDaemon =
   /** First of all. */
   | { t: "hello"; pid: number }
-  /** For the person or agent who waits. `step`: one of many, for who wants to know exactly. */
-  | { t: "log"; line: string; step?: boolean }
+  /** For the person or agent who waits. `step`: one of many, for who wants to know exactly. `queued`: a machine is there, and the
+   * command stands in the queue for room on it. */
+  | { t: "log"; line: string; step?: boolean; queued?: boolean }
   /** `account`: the one it is of, if there was a choice. */
   | { t: "machine"; name: string; socket: string; account?: string }
   /** `status`: if it was the cloud that refused, its answer's. */
@@ -59,7 +70,7 @@ export type FromDaemon =
   | { t: "gone"; message: string }
   | { t: "status"; status: Status }
   | ({ t: "down" } & Down);
-/** A command that has no machine yet, or one that isn't ready for its project. */
+/** A command that has no machine yet, or one that isn't ready for its project, or has no room at the moment. */
 export type Waiting = {
   command: string;
   project: string;
@@ -68,6 +79,8 @@ export type Waiting = {
   /** In ms. */
   for: number;
   why: "machine" | "base";
+  /** Its machine is up and full, and this is how it stands in the queue. */
+  room?: Pick<Waits, "nth" | "lacks" | "needs" | "free" | "ms">;
 };
 export type Status = {
   accounts: (

@@ -173,6 +173,11 @@ export function makeLoad(files: Files = kernel, now: () => number = () => perfor
       if (!r || r.cores === null) return undefined;
       return { cores: r.cores, ram: r.ram, recent: r.recent.map(average), on: r.on };
     },
+    /** The memory that the runs it follows don't have, in bytes. */
+    left(): number {
+      const of = memoryHere(files)?.ramOf ?? 0;
+      return Math.max(0, of - [...runs.values()].reduce((sum, r) => sum + r.ram, 0));
+    },
     /** From its start, so that nothing it does is missed. */
     follow(id: string, cgroup: string): void {
       const from = { usec: usage(cgroup) ?? 0, at: now() };

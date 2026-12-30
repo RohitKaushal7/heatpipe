@@ -388,9 +388,12 @@ function drawRun(pen: Pen, r: RunNow, m: MachineNow | null, y: number, from: num
   const dim = isOn ? C.soft : C.dim; // (dim is hard to read on the ground of what is chosen)
 
   // From the right: what it uses, and for how long.
-  const waits = { machine: "waits for the machine", base: "waits for the packages", way: "on its way" }[
-    r.waitsFor ?? "way"
-  ];
+  const waits = {
+    machine: "waits for the machine",
+    base: "waits for the packages",
+    room: "waits for room",
+    way: "on its way",
+  }[r.waitsFor ?? "way"];
   let end = c.isWide ? c.x - 2 : c.end - 1;
   if (r.state === "waits") {
     if (c.isWide) {

@@ -157,22 +157,22 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   const isWanted = (e: MachineEntry | null) => e !== null && (e.state === "up" || e.state === "starting");
   const isClosing = (name: string) => closing.has(name) || !isWanted(d.db.machine(name));
 
-  /** Whether a command can have it, or soon. */
-  function isUsable(name: string): boolean {
+  /** Whether a command that may take so long can have it, or soon. */
+  function isUsable(name: string, maxMs?: number): boolean {
     const e = d.db.machine(name);
-    if (!e || !isWanted(e) || e.refused || closing.has(name) || absent.has(name)) return false;
+    if (!e || !isWanted(e) || e.refused || closing.has(name) || absent.has(name) || !lasts(e, maxMs)) return false;
     const r = reached.get(name);
     return r ? r.silentFor < times().unanswered : bringing.has(name);
   }
+  /** One that is too old wouldn't live to see the end. */
+  function lasts(e: MachineEntry, maxMs: number | undefined): boolean {
+    const age = now() - e.madeAt;
+    return maxMs === undefined || age < times().young || age + maxMs <= times().oldAge;
+  }
   function usable(maxMs: number): MachineEntry | null {
-    // (one that is too old wouldn't live to see the end)
-    const lasts = (e: MachineEntry) => {
-      const age = now() - e.madeAt;
-      return age < times().young || age + maxMs <= times().oldAge;
-    };
     return (
       entries()
-        .filter((e) => isUsable(e.name) && lasts(e))
+        .filter((e) => isUsable(e.name, maxMs))
         .at(-1) ?? null
     );
   }
