@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { matchRule, plainForm, wordsOf } from "../src/laptop/heavy.ts";
+import { anyKey, matchRule, plainForm, wordsOf } from "../src/laptop/heavy.ts";
 
 const RULES = {
   commands: ["pnpm test", "pnpm typecheck", "node scripts/test.mjs", "node --test", "tsc", "vitest", "cargo test"],
@@ -190,4 +190,13 @@ test("where it was typed counts, and so does a terminal for a program that would
   expect(matchRule(["vitest"], RULES, { isTerminal: true })).toBeNull();
   expect(matchRule(["vitest", "run"], RULES, { isTerminal: true })?.rule).toBe("vitest");
   expect(matchRule(["vitest"], RULES)?.rule).toBe("vitest");
+});
+
+test("every command has a key: a routed one its own, and one on fewer CPUs another", () => {
+  const argv = words("mise exec -- pnpm test packages/core");
+  expect(anyKey(argv, "")).toBe(matchRule(argv, RULES)!.key);
+  expect(anyKey(argv, "packages")).toBe(matchRule(argv, RULES, { cwd: "packages" })!.key);
+  expect(anyKey(words("python3 render.py"), "")).toMatch(/^[0-9a-f]{16}$/);
+  expect(anyKey(words("python3 render.py"), "")).not.toBe(anyKey(words("python3 other.py"), ""));
+  expect(new Set([anyKey(argv, ""), anyKey(argv, "", 4), anyKey(argv, "", 8)]).size).toBe(3);
 });

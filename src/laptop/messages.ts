@@ -28,8 +28,9 @@ export type Need = {
   patience?: number;
   maxMs: number;
 };
-/** For the record of a heavy command: what tells it from others, and why it is on a machine if nobody sent it there. */
-export type Route = { rule: string; key: string; because: string | null; reason: string | null };
+/** For the record: what tells the command from others, the rule if the project calls it heavy, and why it is on a machine if nobody
+ * sent it there. */
+export type Route = { rule: string | null; key: string; because: string | null; reason: string | null };
 export type ToDaemon =
   | ({ t: "need" } & Need)
   /** The connection to the machine is gone, or the daemon was. */

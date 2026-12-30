@@ -50,6 +50,17 @@ export type NewRun = Omit<RunRow, "endedAt" | "code" | "cpuMs" | "ram" | "rule" 
   Partial<RunRow>;
 /** Where a heavy command ran when it wasn't on a machine. */
 export const HERE = "here";
+/** What a command needs on a machine, by the record. Null: nobody knows. */
+export type Needs = {
+  /** On average over a run. */
+  cores: number | null;
+  /** In bytes, at most. */
+  ram: number | null;
+  /** How long it takes. */
+  ms: number | null;
+  /** How many runs of this very command that goes by, three at most. */
+  times: number;
+};
 
 /** A machine of heatpipe's as it was, or is. What wasn't noted at the time is null. */
 export type PastMachine = {
@@ -84,6 +95,13 @@ export const IMAGE_PRICE = 0.06; // dollars per GB and month
 export const MONTH = 30 * 24 * 3_600_000; // (as clouds bill one, give or take a day)
 const RETRY = 3_600_000;
 const LEAST = 60_000; // the cloud bills at least a minute
+
+/** It wasn't stopped before it was done, by whoever. */
+const ITS_OWN_END = "endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
+/** Under so many commands nothing is known of a kind. */
+const KIND = 5;
+/** Of most: three quarters take less. */
+const usual = (all: number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length * 0.75)]!;
 
 /** What heatpipe remembers: every machine and image it made, the runs, and what they cost. Each change is one transaction, seen
  * at once by other processes and kept through a crash, so no process ever holds it for longer than a change takes. */
@@ -268,8 +286,7 @@ export function openDb(stateRoot: string) {
     /** What a command would take here, going by those that came to their own end: on the laptop, or on a machine where it has run
      * nowhere else. Small ones take longer there. */
     guess(project: string, m: { key: string; rule: string }): Guess | null {
-      const done =
-        "project = $project and endedAt is not null and code is not null and code not in (125, 130, 137, 143)";
+      const done = `project = $project and ${ITS_OWN_END}`;
       const last = (what: "key" | "rule", n: number, where: string) =>
         db
           .query<{ ms: number }, { project: string; value: string; here: string }>(
@@ -280,9 +297,35 @@ export function openDb(stateRoot: string) {
           .map((r) => r.ms);
       const [same] = [...last("key", 1, "="), ...last("key", 1, "<>")];
       if (same !== undefined) return { ms: same, of: "same" };
-      const enough = (ms: number[]) => ms.length >= 5;
-      const kind = [last("rule", 20, "="), last("rule", 20, "<>")].find(enough)?.sort((a, b) => a - b);
-      return kind ? { ms: kind[Math.floor(kind.length * 0.75)]!, of: "kind" } : null;
+      const kind = [last("rule", 20, "="), last("rule", 20, "<>")].find((ms) => ms.length >= KIND);
+      return kind ? { ms: usual(kind), of: "kind" } : null;
+    },
+    /** What a command needs on a machine: the most of its last three runs there, or what is usual for its kind. One that was killed,
+     * as for lack of memory, needs that much at least. How long it takes is told by the laptop too while no machine has done it. */
+    needs(project: string, m: { key: string; rule: string | null }): Needs {
+      type Used = { cpuMs: number; ram: number | null; ms: number; code: number };
+      const last = (what: "key" | "rule", n: number, where: string): Used[] =>
+        db
+          .query<Used, { project: string; value: string | null; here: string }>(
+            `select cpuMs, ram, endedAt - at as ms, code from runs where project = $project and ${what} = $value
+             and machine ${where} $here and (${ITS_OWN_END} or (code = 137 and endedAt is not null)) order by at desc limit ${n}`,
+          )
+          .all({ project, value: m[what], here: HERE });
+      const [there, here] = [last("key", 3, "<>"), last("key", 3, "=")];
+      const [thereAll, hereAll] = [last("rule", 20, "<>"), last("rule", 20, "=")];
+      // (a machine that didn't say the one didn't say the other. With the time alone it was over before anybody looked)
+      const said = (all: Used[]) => all.filter((r) => r.cpuMs !== null);
+      const lengths = (all: Used[]) => all.filter((r) => r.code !== 137).map((r) => r.ms);
+      const cores = (r: Used) => r.cpuMs / Math.max(r.ms, 1);
+      const ram = (r: Used) => r.ram ?? 0;
+      const same = said(there);
+      const kind = said(thereAll).length >= KIND ? said(thereAll) : null;
+      const of = (get: (r: Used) => number) =>
+        same.length > 0 ? Math.max(...same.map(get)) : kind ? usual(kind.map(get)) : null;
+      const own = [there, here].map(lengths).find((ms) => ms.length > 0);
+      const others = [thereAll, hereAll].map(lengths).find((ms) => ms.length >= KIND);
+      const ms = own ? Math.max(...own) : others ? usual(others) : null;
+      return { cores: of(cores), ram: of(ram), ms, times: lengths(same).length };
     },
     /** Switched on or off for the whole laptop. While it is off, nothing is noted of heavy commands. */
     routingIs(isOn: boolean, at = Date.now()): void {

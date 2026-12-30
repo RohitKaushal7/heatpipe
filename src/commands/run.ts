@@ -4,7 +4,7 @@ import { needMachine } from "../laptop/ask.ts";
 import { needsOf, refuseHidden } from "../laptop/base.ts";
 import { type Account, allowedOn, isCloud, type Resolved, readSettings, resolveProject } from "../laptop/config.ts";
 import { openDb } from "../laptop/db.ts";
-import { matchRule } from "../laptop/heavy.ts";
+import { anyKey, matchRule } from "../laptop/heavy.ts";
 import { endBy, leave } from "../laptop/here.ts";
 import { RunnerError } from "../laptop/link.ts";
 import type { Route } from "../laptop/messages.ts";
@@ -185,9 +185,10 @@ export async function inFolder(o: RunOptions, asShell: boolean): Promise<number>
       if (waited < 3) return { rule, key, because: "ready", reason: "a machine was ready" };
       return { rule, key, because: "waited", reason: `it waited ${waited} s for a machine: ${why}` };
     }
+    if (asShell) return undefined;
     const cwdIn = path.relative(p.root, cwd);
-    const m = p.project.route && !asShell ? matchRule(o.command, p.project.route, { cwd: cwdIn }) : null;
-    return m ? { rule: m.rule, key: m.key, because: null, reason: null } : undefined;
+    const rule = p.project.route ? (matchRule(o.command, p.project.route, { cwd: cwdIn })?.rule ?? null) : null;
+    return { rule, key: anyKey(o.command, cwdIn, o.cpus), because: null, reason: null };
   };
   const opening = timed("connect", machine.first());
   opening.then(routed?.given, () => {}); // (the snapshot's complaint comes first when both have one)

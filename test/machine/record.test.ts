@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { statSync, utimesSync } from "node:fs";
 import path from "node:path";
+import { anyKey } from "../../src/laptop/heavy.ts";
 import type { FromDaemon, Status, ToDaemon } from "../../src/laptop/messages.ts";
 import { connectWire } from "../../src/shared/wire.ts";
 import type { DropletHost } from "../cloud/fake.ts";
@@ -44,7 +45,8 @@ test.concurrent("the record has a run's CPU and memory, and what the machine is"
   const busy = "i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done; sleep 1.5; exit 3";
   expect((await s.l.heatpipe(s.dir, ["run", "--", "sh", "-c", busy])).code).toBe(3);
   const [run] = s.l.db().lastRuns(1);
-  expect(run).toMatchObject({ code: 3 });
+  expect(run).toMatchObject({ code: 3, rule: null, because: null });
+  expect(run!.key).toBe(anyKey(["sh", "-c", busy], "")); // (so that heatpipe knows what it needs the next time)
   expect(run!.cpuMs!).toBeGreaterThan(50);
   expect(run!.cpuMs!).toBeLessThan(10_000);
   expect(run!.ram!).toBeGreaterThan(50_000);

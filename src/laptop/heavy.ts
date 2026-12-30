@@ -199,9 +199,13 @@ export function matchRule(
   const isTerminal = o.isTerminal ?? false;
   if (!rule || isForHere(plain, isTerminal)) return null;
   if (o.script && !how.some((w) => ELSEWHERE.test(w)) && endsInOne(plain, isTerminal, o.script)) return null;
-  const text = JSON.stringify([o.cwd ?? "", how, plain]);
-  const key = new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16);
-  return { rule, isRender: render !== undefined, key };
+  return { rule, isRender: render !== undefined, key: anyKey(argv, o.cwd ?? "") };
+}
+/** What tells any command from others, as `Match.key`. On fewer CPUs it takes less and longer, so it is another one. */
+export function anyKey(argv: string[], cwd: string, cpus?: number): string {
+  const { plain, how } = parse(argv);
+  const text = JSON.stringify([cwd, how, plain, ...(cpus === undefined ? [] : [cpus])]);
+  return new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 /** One word of each rule that every command it matches has in it, so that a stand-in can let the others pass at once. */

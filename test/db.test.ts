@@ -420,3 +420,60 @@ test("the folders a project was run in, the last one first, and each folder for 
   for (let i = 0; i < 30; i++) db.ranIn("shop-0123abcd", { root: `/w/${i}`, origin }, 10 + i);
   expect(roots("shop-0123abcd")).toEqual(Array.from({ length: 10 }, (_, i) => `/w/${29 - i}`));
 });
+
+test("what a command needs: the most of its last three runs on a machine, or what is usual for its kind", async () => {
+  const db = openDb(await tempDir());
+  const GB = 1e9;
+  let at = 1_000_000;
+  type Ran = { cores: number; gb: number | null; code?: number; rule?: string | null; project?: string };
+  const there = (key: string, seconds: number, { cores, gb, code = 0, rule = "tsc", project = "app-1" }: Ran) => {
+    at += 1000;
+    const run = { id: `r${at}`, machine: "heatpipe-abcdef", project, command: "x", pid: 1, pidStart: "1", at };
+    db.startRun({ ...run, rule, key, because: null, reason: null });
+    const ram = gb === null ? undefined : gb * GB;
+    db.endRun(run.id, { code, at: at + seconds * 1000, cpuMs: cores * seconds * 1000, ram });
+  };
+  const here = (key: string, seconds: number, rule = "tsc") => {
+    at += 1000;
+    const row = { project: "app-1", command: "x", rule, key, because: "short", reason: "r", at };
+    db.ranHere({ ...row, endedAt: at + seconds * 1000, code: 0 });
+  };
+  const needs = (key: string, rule: string | null = "tsc") => db.needs("app-1", { key, rule });
+  const nothing = { cores: null, ram: null, ms: null, times: 0 };
+  expect(needs("a")).toEqual(nothing);
+  expect(needs("a", null)).toEqual(nothing);
+
+  here("a", 40);
+  expect(needs("a")).toEqual({ ...nothing, ms: 40_000 }); // (the laptop knows how long, but not what it takes there)
+  there("a", 100, { cores: 9, gb: 9 });
+  there("a", 60, { cores: 2, gb: 4 });
+  there("a", 70, { cores: 6, gb: 3, code: 1 }); // (it did its work: a test failed)
+  there("a", 65, { cores: 4, gb: 5 });
+  expect(needs("a")).toEqual({ cores: 6, ram: 5 * GB, ms: 70_000, times: 3 });
+  expect(needs("a", null)).toEqual(needs("a")); // (one that was sent by hand)
+  for (const code of [125, 130, 143]) there("a", 1, { cores: 0.1, gb: 0.1, code }); // (stopped before it was done)
+  there("a", 900, { cores: 16, gb: 30, project: "other-2" });
+  expect(needs("a")).toEqual({ cores: 6, ram: 5 * GB, ms: 70_000, times: 3 });
+  there("a", 20, { cores: 3, gb: 8, code: 137 }); // (killed, as for lack of memory: at least as much, for nobody knows how long)
+  expect(needs("a")).toEqual({ cores: 6, ram: 8 * GB, ms: 70_000, times: 2 });
+
+  there("tiny", 0.5, { cores: 1, gb: null }); // (over before anybody looked)
+  expect(needs("tiny")).toEqual({ cores: 1, ram: 0, ms: 500, times: 1 });
+
+  // Its kind says something once there are five of it.
+  for (const n of [1, 2, 3, 4]) there(`v${n}`, n * 10, { cores: n, gb: n, rule: "vitest" });
+  expect(needs("new", "vitest")).toEqual(nothing);
+  there("v5", 50, { cores: 5, gb: 5, rule: "vitest" });
+  expect(needs("new", "vitest")).toEqual({ cores: 4, ram: 4 * GB, ms: 40_000, times: 0 });
+  here("new", 7, "vitest");
+  expect(needs("new", "vitest")).toEqual({ cores: 4, ram: 4 * GB, ms: 7000, times: 0 }); // (this very command, though on the laptop)
+  expect(needs("new", null)).toEqual({ ...nothing, ms: 7000 });
+});
+
+test("a run of before that says nothing of what it used says nothing of what it needs", async () => {
+  const db = openDb(await tempDir());
+  const run = { id: "a1", machine: "heatpipe-abcdef", project: "app-1", command: "x", pid: 1, pidStart: "1", at: 1000 };
+  db.startRun({ ...run, rule: "tsc", key: "k" });
+  db.endRun("a1", { code: 0, at: 5000 });
+  expect(db.needs("app-1", { key: "k", rule: "tsc" })).toEqual({ cores: null, ram: null, ms: 4000, times: 0 });
+});
