@@ -289,3 +289,10 @@ price: for a minute or two there may be one machine less than allowed, and for u
 no reason to start one either, though nobody can tell then how long the wait is. The three runs of D-31 that failed together all passed at DigitalOcean with
 two machines allowed, after 124, 238 and 244 s: the second machine was asked for after a minute and took the third run. At Oracle this is only tested against a stand-in
 for its API.
+
+## D-34: A configuration file lists every setting there is
+
+30 Dec 2026, active. `heatpipe init` used to write only what it had asked for, and everything else was found in the docs, if one knew to look: the author couldn't find `max_machines`
+in his own file, because it had its usual value. Now each file lists all settings with their values and a short explanation, and what has no usual value is there as a
+comment. All of it comes from one table, `src/laptop/settings.ts`, which the files are also read by. So a setting can't be added without its explanation. The price: the usual values are
+written down in people's files, so changing one later only reaches new files. Files that are there already aren't touched, since they belong to whoever edits them.

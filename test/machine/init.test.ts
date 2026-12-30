@@ -67,7 +67,9 @@ test.concurrent("from nothing to a first command that ran there", async () => {
   ];
   for (const [i, text] of order.entries())
     expect(seen.indexOf(text)).toBeGreaterThan(i === 0 ? 0 : seen.indexOf(order[i - 1]!));
-  expect(await config(s)).toContain('[accounts.acme]\ncloud = "digitalocean"\nowners = ["acme"]\nregion = ');
+  expect(Bun.TOML.parse(await config(s))).toMatchObject({
+    accounts: { acme: { cloud: "digitalocean", owners: ["acme"], max_machines: 1 } },
+  });
   expect(await Bun.file(`${s.l.configDir}/projects/shop.toml`).text()).toContain('repo = "github.com/acme/shop"');
   expect(s.names().length).toBe(1);
 

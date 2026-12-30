@@ -5,6 +5,7 @@ import { run } from "../shared/proc.ts";
 import type { BaseSpec, ToolVersions } from "../shared/protocol.ts";
 import { type CloudName, readSize } from "./cloud.ts";
 import { HERE_UNDER } from "./decide.ts";
+import { known, unset, written } from "./settings.ts";
 import { NO_GIT_ENV } from "./snapshot.ts";
 import { isVersion, TOOLS } from "./versions.ts";
 
@@ -185,7 +186,6 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
   return Promise.all(
     Object.entries(accounts).map(async ([name, { waiting_costs: _, ...t }]) => {
       const where = `${file}, accounts.${name}`;
-      const both = ["owners", "folders"];
       if (t.host !== undefined && t.cloud !== undefined)
         throw new Error(
           `${where} has both host and cloud. Use host for your own machine, or cloud to let heatpipe create machines.`,
@@ -195,16 +195,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
           `${where} needs a host = "…" or a cloud = "digitalocean" or "oracle". heatpipe init sets one up.`,
         );
       const hand = t.host !== undefined;
-      const r = reader(
-        t,
-        where,
-        hand
-          ? ["host", "ssh_config", "memory", "cpus", ...both]
-          : [
-              ...["cloud", "region", "size", "disk", "monthly_limit", "idle_minutes", "max_run_hours"],
-              ...["max_machines", "extra_after", "extra_idle_minutes", ...both],
-            ],
-      );
+      const r = reader(t, where, known(hand ? "own" : "cloud"));
       const folders = r.list("folders").map(expand);
       const allowed: Allowed = {
         name,
@@ -270,17 +261,18 @@ export const addAccount = (configDir: string, a: CloudAccount): Promise<void> =>
 async function appendAccount(configDir: string, a: CloudAccount): Promise<void> {
   const file = path.join(configDir, "config.toml");
   const before = (await Bun.file(file).exists()) ? await Bun.file(file).text() : START;
-  const block = [
-    `[accounts.${keyOf(a.name)}]`,
-    `cloud = "${a.cloud}"`,
-    ...listsOf(a),
-    `region = "${a.region}"`,
-    `size = "${a.size}"`,
-    ...(a.disk === undefined ? [] : [`disk = ${a.disk}   # GB`]),
-    `monthly_limit = ${a.monthlyLimit}   # dollars. When it is reached, no new machine is started`,
-    `idle_minutes = ${a.idleMinutes}   # the machine is deleted after this many idle minutes`,
-    `max_run_hours = ${a.maxRunHours}`,
-  ].join("\n");
+  const { owners, folders, region, size, disk } = a;
+  const more = moreOf(a);
+  const lines = written("cloud", {
+    ...{ cloud: a.cloud, owners, folders, region },
+    size:
+      a.cloud === "oracle"
+        ? { value: size, about: "the kind of machine: e5-16-32 has 16 CPUs and 32 GB of memory. Any numbers work" }
+        : size,
+    ...{ disk, monthly_limit: a.monthlyLimit, idle_minutes: a.idleMinutes, max_run_hours: a.maxRunHours },
+    ...{ max_machines: more.maxMachines, extra_after: more.extraAfter, extra_idle_minutes: more.extraIdleMinutes },
+  });
+  const block = `[accounts.${keyOf(a.name)}]\n${lines}`;
   const text = `${before === "" || before.endsWith("\n") ? "" : "\n"}\n${block}\n`;
   if (await Bun.file(file).exists())
     await appendFile(file, text); // (it may be a link into someone's dotfiles)
@@ -298,11 +290,12 @@ export async function withOwnAccount(configDir: string, a: HandAccount): Promise
   const exists = await Bun.file(file).exists();
   if (exists) await access(file, constants.W_OK);
   const text = exists ? await Bun.file(file).text() : START;
-  const block = [
-    ...[`[accounts.${keyOf(a.name)}]`, `host = ${JSON.stringify(a.host)}`, ...listsOf(a)],
-    ...(a.memory === undefined ? [] : [`memory = ${a.memory}   # GB`]),
-    ...(a.cpus === undefined ? [] : [`cpus = ${a.cpus}`]),
-  ].join("\n");
+  const { host, owners, folders } = a;
+  const lines = written("own", {
+    ...{ host, ssh_config: a.sshConfig ?? unset("~/.ssh/other"), owners, folders },
+    ...{ memory: a.memory ?? unset(32), cpus: a.cpus ?? unset(12) },
+  });
+  const block = `[accounts.${keyOf(a.name)}]\n${lines}`;
   const cloud = all.find(isCloud);
   const at = cloud ? startOf(text, cloud.name) : -1;
   const now =
@@ -317,12 +310,12 @@ export async function withOwnAccount(configDir: string, a: HandAccount): Promise
     );
   return now;
 }
-const START = "# heatpipe: the accounts that commands can run in, and whose projects may use them.\n";
+const START = `# heatpipe: the accounts that commands can run in, and whose projects may use them.
+# All settings are listed here, with what they do. A change counts from the next command on.
+
+${written("top", { keep_output: true, waiting_costs: 0.2 })}
+`;
 const keyOf = (name: string) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
-const listsOf = (a: Allowed) =>
-  (["owners", "folders"] as const)
-    .filter((k) => a[k].length > 0)
-    .map((k) => `${k} = [${a[k].map((x) => JSON.stringify(x)).join(", ")}]`);
 /** Where an account's block begins, or -1. */
 const headOf = (text: string, account: string) =>
   text.search(
@@ -459,7 +452,7 @@ async function accountsFor(place: Place, accounts: Account[], configDir: string)
 }
 
 async function readTools(t: Table, where: string): Promise<ToolsConfig> {
-  const r = reader(t, `${where}, tools`, [...TOOLS, "apt", "script"]);
+  const r = reader(t, `${where}, tools`, known("tools"));
   const versions: ToolVersions = {};
   for (const tool of TOOLS) {
     const version = r.text(tool);
@@ -479,7 +472,7 @@ async function readTools(t: Table, where: string): Promise<ToolsConfig> {
 }
 
 function readRoute(t: Table, where: string): RouteConfig {
-  const r = reader(t, where, ["commands", "renders", "needs", "brings", "here_under", "always_here_under", "max_send"]);
+  const r = reader(t, where, known("route"));
   const inProject = (k: string) => {
     const all = r.list(k).map((f) => path.normalize(f));
     const far = all.find((f) => path.isAbsolute(f) || f.split("/").includes("..") || f === "." || f === "./");
@@ -523,10 +516,10 @@ function refuseCarried(t: Table, file: string, mine: string): void {
 }
 
 async function readProject(t: Table, where: string, name: string): Promise<ProjectConfig> {
-  const r = reader(t, where, ["repo", "folder", "name", "exclude", "env", "branch", "base", "tools", "route"]);
+  const r = reader(t, where, [...known("project"), "base", "tools", "route"]);
   let base: BaseSpec | null = null;
   if (t.base) {
-    const b = reader(t.base as Table, `${where}, base`, ["install", "warm", "packages", "kept", "deps"]);
+    const b = reader(t.base as Table, `${where}, base`, known("base"));
     base = {
       install: b.text("install"),
       warm: b.text("warm"),

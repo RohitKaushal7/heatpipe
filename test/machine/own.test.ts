@@ -58,9 +58,14 @@ test("from its name to a first command that ran there, before the cloud there wa
   const seen = t.text();
   for (const text of ["doesn't open any ports", "✓ container", "✓ setup", "a\r\n1\r\n", "It ran on the machine"])
     expect(seen).toContain(text);
-  expect(await config()).toBe(
-    CLOUD.replace("# Work", '[accounts.desk]\nhost = "desk"\nowners = ["acme"]\nmemory = 1   # GB\ncpus = 1\n\n# Work'),
-  );
+  const [before, block, after] = /^([\s\S]*)(\[accounts\.desk\]\n[\s\S]*?\n\n)([\s\S]*)$/
+    .exec(await config())!
+    .slice(1);
+  expect(`${before}${after}`).toBe(CLOUD);
+  expect(after).toStartWith("# Work goes here.\n[accounts.work]");
+  expect(Bun.TOML.parse(block!)).toEqual({
+    accounts: { desk: { host: "desk", owners: ["acme"], folders: [], memory: 1, cpus: 1 } },
+  });
   expect(await l.heatpipe(dir, ["run", "--", "cat", "notes.txt"])).toMatchObject({
     code: 0,
     stdout: "a\n",

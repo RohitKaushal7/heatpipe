@@ -1,5 +1,7 @@
 import { type GitCtx, gitBytes, gitList } from "../shared/git.ts";
 import { run } from "../shared/proc.ts";
+import { HERE_UNDER } from "./decide.ts";
+import { TOOLS_ABOUT, unset, written, writtenTools } from "./settings.ts";
 import { takeSnapshot } from "./snapshot.ts";
 import { statedVersions } from "./versions.ts";
 
@@ -36,7 +38,8 @@ const LABEL: Record<string, string> = { node: "Node", bun: "Bun", go: "Go", rust
  * that would be sent: one that git ignores isn't there on the machine. */
 export async function detectProject(
   root: string,
-  o: { stateRoot: string; here?: (tool: string) => Promise<string | null> },
+  /** `isCarried`: its configuration is to lie in the project itself, where it can't ask for everything. */
+  o: { stateRoot: string; isCarried?: boolean; here?: (tool: string) => Promise<string | null> },
 ): Promise<Detected> {
   const here = o.here ?? versionHere;
   const { ctx, tree, isRepo } = await takeSnapshot(root, { stateRoot: o.stateRoot });
@@ -48,27 +51,60 @@ export async function detectProject(
     text: async (name) => Buffer.from(await gitBytes(ctx, ["cat-file", "blob", `${tree}:${name}`])).toString(),
   };
   const branch = isRepo ? await mainBranch(root) : "main";
-  const top = branch === "main" ? "" : `branch = ${q(branch)}\n`;
+  const isMine = !o.isCarried;
+  const settings = written("project", {
+    ...{ repo: undefined, folder: undefined, name: unset("shop"), branch, exclude: [], env: isMine ? [] : undefined },
+  });
+  const top = `${settings}\n${isMine ? "" : NOT_HERE}`;
   for (const [kind, look] of Object.entries(KINDS) as [Kind, (f: Files) => Promise<Found | null>][]) {
     const found = await look(files);
-    if (found) return write(kind, found, top, { ctx, tree, here });
+    if (found) return write(kind, found, top, { ctx, tree, here, isMine });
   }
-  return { kind: null, toml: top, proof: null, why: [] };
+  return { kind: null, toml: `${top}\n${unknown(isMine)}`, proof: null, why: [] };
 }
+const NOT_HERE = `# env, needs and script can only be set in a file of your own in ~/.config/heatpipe/projects, because this one could come from others.
+`;
+const BASE = "# What every run starts with: the main branch with its packages installed and its caches filled.";
+const ROUTE = `# With "heatpipe on", these commands go to the machine by themselves. To run one on your laptop, put HEATPIPE=off in front of it.`;
+/** The same settings in a file for a project that nobody knows how to install: as comments, for a person to fill in. */
+function unknown(isMine: boolean): string {
+  const base = written("base", {
+    ...{ install: unset("npm ci"), warm: unset("npm test || true"), packages: unset(["**/node_modules"]) },
+    ...{ kept: unset(["~/.npm"]), deps: unset(["package-lock.json", "**/package.json"]) },
+  });
+  return `# heatpipe doesn't recognise this kind of project, so it installs nothing before a command runs. To change that, take away the # in front
+# of these lines and fill them in.
 
-const q = (text: string) => JSON.stringify(text);
-const list = (all: string[]) => `[${all.map(q).join(", ")}]`;
+${BASE}
+# [base]
+${base}
+
+${TOOLS_ABOUT}
+# [tools]
+${writtenTools({ versions: {}, apt: null, script: isMine })}
+
+${noRoute(isMine)}`;
+}
+/** For a project that has nothing heavy as far as anybody can tell. */
+function noRoute(isMine: boolean): string {
+  const route = written("route", {
+    ...{ commands: unset(["npm test"]), renders: unset(["ffmpeg"]), needs: isMine ? unset([".env.test"]) : undefined },
+    ...{ brings: unset(["coverage/"]), here_under: unset(HERE_UNDER / 1000), always_here_under: unset(5) },
+    max_send: unset(10),
+  });
+  return `${ROUTE}\n# [route]\n${route}\n`;
+}
 
 async function write(
   kind: Kind,
   f: Found,
   top: string,
-  o: { ctx: GitCtx; tree: string; here(tool: string): Promise<string | null> },
+  o: { ctx: GitCtx; tree: string; isMine: boolean; here(tool: string): Promise<string | null> },
 ): Promise<Detected> {
   const from: Record<string, string> = {};
   const stated = await statedVersions(o.ctx, o.tree, from);
   const why = [f.what];
-  const tools: string[] = [];
+  const versions: Record<string, string> = {};
   for (const tool of f.tools) {
     const says = stated[tool];
     const has = await o.here(tool);
@@ -77,36 +113,33 @@ async function write(
     else if (has) {
       // As exactly as the laptop has it, so that both run the same.
       why.push(`${label} ${has}, as on this laptop${says ? ` (${from[tool]} says ${says})` : ""}`);
-      tools.push(`${tool} = ${q(has)}`);
+      versions[tool] = has;
     } else {
       why.push(`the newest ${label}, because neither the project nor this laptop has a version of it`);
-      tools.push(`${tool} = ${q(tool === "node" ? "lts" : tool === "rust" ? "stable" : "latest")}`);
+      versions[tool] = tool === "node" ? "lts" : tool === "rust" ? "stable" : "latest";
     }
   }
   const ffmpeg = f.renders ? await o.here("ffmpeg") : null;
-  if (ffmpeg) tools.push(`ffmpeg = ${q(ffmpeg)}`); // (a film has to come out as it does here)
-  if (f.apt) tools.push(`apt = ${list(f.apt)}`);
-  const renders = ffmpeg ? `renders = ${list([...f.renders!, "ffmpeg"])}\n` : "";
-  const route =
-    f.heavy.length > 0 || renders
-      ? `
-# With routing on (heatpipe on), these commands go to the machine automatically. To run one on your laptop, put HEATPIPE=off in front.
-[route]
-commands = ${list(f.heavy)}
-${renders}`
-      : "";
+  if (ffmpeg) versions.ffmpeg = ffmpeg; // (a film has to come out as it does here)
+  const renders = ffmpeg ? [...f.renders!, "ffmpeg"] : [];
+  const base = written("base", {
+    ...{ install: f.install, warm: `${f.proof} || true`, packages: f.packages, kept: f.kept, deps: f.deps },
+  });
+  const lines = written("route", {
+    ...{ commands: f.heavy, renders, needs: o.isMine ? [] : undefined, brings: [] },
+    ...{ here_under: HERE_UNDER / 1000, always_here_under: 5, max_send: 10 },
+  });
+  const route = f.heavy.length + renders.length > 0 ? `${ROUTE}\n[route]\n${lines}\n` : noRoute(o.isMine);
   const toml = `${top}
-# What every run starts from: the main branch with its packages installed and its caches filled.
+${BASE}
 [base]
-install = ${q(f.install)}
-warm = ${q(`${f.proof} || true`)}   # fills the caches; it is fine if this fails
-packages = ${list(f.packages)}
-kept = ${list(f.kept)}   # caches outside the project
-deps = ${list(f.deps)}   # when one of these changes, the packages are installed again
+${base}
 
-# In addition to what the project's own files say.
+${TOOLS_ABOUT}
 [tools]
-${tools.join("\n")}${tools.length > 0 ? "\n" : ""}${route}`;
+${writtenTools({ versions, apt: f.apt ?? [], script: o.isMine })}
+
+${route}`;
   return { kind, toml, proof: f.proof, why };
 }
 

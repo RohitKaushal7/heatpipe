@@ -60,7 +60,8 @@ You can close the lid or lose the network during a run. The command keeps runnin
 On the machine, `PATH` already contains the tool versions that your project asks for, so `pnpm test` and `mise exec -- pnpm test` do the same thing.
 
 Every run starts with an empty `/tmp` and an empty home folder. If a tool keeps a cache there (tsx uses `/tmp/tsx-7700`), list it under `kept` in the
-project's configuration, or it will be rebuilt every time. [examples/](examples) shows the other settings.
+project's configuration, or it will be rebuilt every time. All settings are listed in the files that `heatpipe init` writes, with what each one does. [examples/](examples) shows
+them filled in.
 
 ## What is never sent
 

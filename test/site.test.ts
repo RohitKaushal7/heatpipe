@@ -51,7 +51,7 @@ test("the list on the page is the one that init proposes", async () => {
   const here = async (tool: string) => ({ node: "26.13.1", pnpm: "11.1.2", ffmpeg: "8.0" })[tool] ?? null;
   const { toml } = await detectProject(root, { stateRoot, here });
   const { route } = Bun.TOML.parse(toml) as { route: { commands: string[]; renders: string[] } };
-  expect(route).toEqual({ commands: SHOP.commands, renders: SHOP.renders });
+  expect(route).toMatchObject({ commands: SHOP.commands, renders: SHOP.renders });
 });
 
 const MACHINE: MachineEntry = {

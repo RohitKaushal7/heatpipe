@@ -1,23 +1,24 @@
-# ~/.config/heatpipe/config.toml: the accounts that commands can run in, and whose projects may use them. heatpipe init writes the first one.
+# ~/.config/heatpipe/config.toml: the accounts that commands can run in, and whose projects may use them. heatpipe init writes it, with all
+# settings and what they do. A change counts from the next command on.
 
-# Keep the last 200 lines of each command's output on the laptop for a week, for heatpipe status. Set to false to keep nothing.
-keep_output = true
-
-# What a minute of waiting is worth to you, in dollars. heatpipe status compares it with the cost of the machines when it suggests
-# an idle time or a machine size. It has to be up here, above the accounts.
-waiting_costs = 0.20
+keep_output = true             # keep the last 200 lines that each command printed on this laptop for a week, for heatpipe status
+waiting_costs = 0.2            # dollars that a minute of waiting is worth to you. heatpipe status goes by it when it suggests settings
+# (These two have to be up here, above the accounts.)
 
 [accounts.work]
-cloud = "digitalocean"
-owners = ["acme"]              # GitHub owners whose repos may run there
-folders = ["~/scratch/films"]  # other folders that may run there, including everything in them
-region = "blr1"
-size = "c-16"                  # 16 CPUs, $0.50 an hour
-monthly_limit = 50             # dollars. When it is reached, no new machine is started
-idle_minutes = 10              # the machine is deleted after this many idle minutes
-max_run_hours = 6              # at most 22
+cloud = "digitalocean"         # "digitalocean" or "oracle"
+owners = ["acme"]              # GitHub owners whose repos may run here
+folders = ["~/scratch/films"]  # other folders that may run here, with everything in them
+region = "blr1"                # where the machines are. The closest region is the fastest
+size = "c-16"                  # the kind of machine: 16 CPUs, $0.50 an hour. There are c-4, c-8 and c-32 too
+monthly_limit = 50             # dollars. When a month has cost this much, no new machine is started
+idle_minutes = 10              # a machine is deleted after this many minutes without use
+max_run_hours = 6              # hours. The longest that one command may take, at most 22
+max_machines = 1               # how many machines may be up at a time. When they are full, commands wait
+extra_after = 5                # minutes. One more machine starts if a command would have to wait this much longer, up to max_machines
+extra_idle_minutes = 2         # that extra machine is deleted after this many minutes without use
 
-# The same at Oracle Cloud, which costs less. docs/oracle.md says what is different there.
+# The same at Oracle Cloud, which costs less. docs/oracle.md says what is different there. What isn't written has its usual value.
 [accounts.home]
 cloud = "oracle"
 owners = ["my-own-name"]
@@ -27,9 +28,10 @@ disk = 50                      # GB. A larger one is faster
 monthly_limit = 20
 
 # Your own machine: Linux on x64, with Docker. heatpipe init --host desk writes this and installs heatpipe there.
-# Accounts with the same owner are tried from top to bottom. Put this one above a cloud, and the cloud is used when it is off.
+# Accounts with the same owner are tried from top to bottom. Put this one above a cloud, and the cloud is used when it is off or full.
 [accounts.desk]
-host = "desk"                  # a name from ~/.ssh/config
+host = "desk"                  # its name in your SSH configuration
+# ssh_config = "~/.ssh/other"  # another SSH configuration than ~/.ssh/config
 owners = ["my-own-name"]
-memory = 32                    # GB that commands may use. If you leave it out, the limit stays as it is
-cpus = 12
+memory = 32                    # GB that commands may use there. Without it, the limit stays as it is
+cpus = 12                      # how many of its CPUs commands may use. Without it, the limit stays as it is

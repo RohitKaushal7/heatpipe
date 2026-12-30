@@ -533,7 +533,7 @@ test("an account at Oracle: what init writes is read back the same, and a size o
     ...{ monthlyLimit: 20, idleMinutes: 10, maxRunHours: 6 },
   };
   await addAccount(dir, mine);
-  expect(await readAccounts(dir)).toEqual([mine]);
+  expect(await readAccounts(dir)).toEqual([{ ...mine, ...moreOf(mine) }]);
   const text = await Bun.file(`${dir}/config.toml`).text();
   expect(text).toContain('cloud = "oracle"');
   const wrong: [string, string, string][] = [

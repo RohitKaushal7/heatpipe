@@ -16,6 +16,7 @@ import { openDb } from "../laptop/db.ts";
 import { type Detected, detectProject } from "../laptop/detect.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { installService } from "../laptop/service.ts";
+import { written } from "../laptop/settings.ts";
 import { isSetUp } from "../laptop/stand-ins.ts";
 import { readToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
@@ -107,12 +108,14 @@ async function prepare(place: Place): Promise<number> {
   return FAILED;
 }
 
+const headFor = (what: string) =>
+  `# How heatpipe runs this ${what}. Written by heatpipe init. You can edit it: all settings are listed here, with what they do.\n\n`;
 type ProjectFile = { file: string; isNew: boolean; found: Detected | null };
 /** The project's configuration: the one there is, or one made from what the project looks like. */
 async function projectFile(place: Place): Promise<ProjectFile> {
   const own = path.join(place.root, "heatpipe.toml");
   const dir = path.join(configDir(), "projects");
-  const found = await detectProject(place.root, { stateRoot: stateRoot() });
+  const found = await detectProject(place.root, { stateRoot: stateRoot(), isCarried: !place.origin });
   await mkdir(dir, { recursive: true });
   if (place.origin)
     for (const f of new Bun.Glob("*.toml").scanSync({
@@ -131,15 +134,15 @@ async function projectFile(place: Place): Promise<ProjectFile> {
 
   // One without an origin has no name that would tell it from others, so its configuration lies in it.
   if (!place.origin) {
-    await writeFile(own, `# How heatpipe runs this folder. Written by heatpipe init. You can edit it.\n${found.toml}`, {
-      flag: "wx",
-    });
+    await writeFile(own, `${headFor("folder")}${found.toml}`, { flag: "wx" });
     return { file: own, isNew: true, found };
   }
   const [, owner, ...rest] = place.origin.split("/");
   const names = [rest.at(-1)!, `${owner}-${rest.at(-1)}`].map((n) => path.join(dir, `${n}.toml`));
   const file = (await Bun.file(names[0]!).exists()) ? names[1]! : names[0]!;
-  const text = `# How heatpipe runs this project. Written by heatpipe init. You can edit it.\nrepo = ${JSON.stringify(place.origin)}\n${found.toml}`;
+  // (the rest of what goes at the top is in found.toml)
+  const others = { folder: undefined, name: undefined, branch: undefined, exclude: undefined, env: undefined };
+  const text = `${headFor("project")}${written("project", { repo: place.origin, ...others })}\n${found.toml}`;
   await writeFile(file, text, { flag: "wx" });
   return { file, isNew: true, found };
 }
