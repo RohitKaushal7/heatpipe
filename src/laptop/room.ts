@@ -5,17 +5,16 @@ import type { Needs } from "./db.ts";
 // at one moment: no clock, no network and no database in here.
 
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
 /** More than its cores: most programs wait for something now and then. */
 const CROWDED = 1.5;
-/** Nobody is passed by others for longer. */
-const PASSED = 2 * MINUTE;
+/** Nobody is passed by others for longer, in minutes. */
+const PASSED = 2;
 /** What takes less than this, the last three times, never waits. */
 const SMALL = { ms: 20 * SECOND, ram: 2e9, times: 3 };
-/** After so long a run counts for what it uses, and this much more. */
-const [SETTLED, SPARE] = [MINUTE, 1.2];
-/** A command has waited for so long before another machine is started for it. */
-const BEFORE_MORE = MINUTE;
+/** After so many minutes a run counts for what it uses, and this much more. */
+const [SETTLED, SPARE] = [1, 1.2];
+/** A command has waited for so many minutes before another machine is started for it. */
+const BEFORE_MORE = 1;
 
 export type Used = { cores: number; ram: number };
 /** `cpus`: it was told to use so many. */
@@ -24,8 +23,10 @@ export type Asking = Job & {
   id: string;
   /** Since it first asked, in ms. */
   waited: number;
-  /** The accounts whose machines it may go to, the first one first. */
+  /** The machines it may go to at this moment, the first choice first. */
   may: string[];
+  /** The accounts that could start one more machine for it. */
+  starts?: string[];
   /** It never waits, whatever it needs. */
   isNow?: boolean;
 };
@@ -34,7 +35,6 @@ export type Going = Job & { has: Used | null; for: number };
 /** A machine that is up. */
 export type Place = {
   name: string;
-  account: string;
   cpus: number;
   ram: number;
   /** What is in use there, and not by heatpipe. */
@@ -84,11 +84,11 @@ function isSmall({ ms, ram, times }: Needs): boolean {
   return times >= SMALL.times && ms !== null && ms < SMALL.ms && ram !== null && ram < SMALL.ram;
 }
 
-function usedBy(r: Going, m: Place): Used {
+function usedBy(r: Going, m: Place, minute: number): Used {
   const want = wantOf(r, m);
   if (!r.has) return want;
   const { cores, ram } = r.has;
-  if (r.for < SETTLED) return { cores: Math.max(want.cores, cores), ram: Math.max(want.ram, ram) };
+  if (r.for < SETTLED * minute) return { cores: Math.max(want.cores, cores), ram: Math.max(want.ram, ram) };
   // The memory it had the last times it will have again: a test run has the most of it near its end.
   return { cores: cores * SPARE, ram: Math.max(ram * SPARE, r.needs.times > 0 ? want.ram : 0) };
 }
@@ -115,17 +115,17 @@ function lacking(at: At, j: Job): "memory" | "cpus" | null {
 }
 
 export type Options = {
-  /** The accounts that could start one more machine now. */
-  mayStart: string[];
   /** How long a command of this account would have to wait before one is started, in ms. */
   after(account: string): number;
+  /** How long a minute is. Shorter in tests. */
+  minute?: number;
 };
-/** `places` are in the configuration's order, and the first machine of an account comes first. */
 export function plan(places: Place[], queue: Asking[], o: Options): Plan {
-  const all = places.map((m): At => ({ m, runs: m.runs.map((r) => ({ ...usedBy(r, m), until: restOf(r) })) }));
+  const { minute = 60 * SECOND } = o;
+  const passed = PASSED * minute;
+  const all = places.map((m): At => ({ m, runs: m.runs.map((r) => ({ ...usedBy(r, m, minute), until: restOf(r) })) }));
   const isTogether = (a: Asking, b: Asking) => a.may.some((x) => b.may.includes(x));
-  const placesOf = (q: Asking) => q.may.flatMap((account) => all.filter((at) => at.m.account === account));
-  const mayStart = (q: Asking) => q.may.find((account) => o.mayStart.includes(account));
+  const placesOf = (q: Asking) => q.may.flatMap((name) => all.filter((at) => at.m.name === name));
 
   /** Those that go at this moment. They are taken from `waiting`, and what they need from the machines. */
   function next(waiting: Asking[], now: number): Plan["give"] {
@@ -134,11 +134,11 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
     for (const q of [...waiting]) {
       const may = placesOf(q);
       const open = may.filter((at) => !kept.has(at));
-      const isLate = q.waited + now >= PASSED;
+      const isLate = q.waited + now >= passed;
       let to = open.find((at) => lacking(at, q) === null);
       if (q.isNow || isSmall(q.needs)) to ??= may[0];
       // What somebody does there who isn't heatpipe may go on all day.
-      else if (isLate && !mayStart(q)) to ??= open.find((at) => at.runs.length === 0);
+      else if (isLate && !q.starts?.length) to ??= open.find((at) => at.runs.length === 0);
       if (to) {
         give.push({ id: q.id, place: to.m.name });
         to.runs.push({ ...wantOf(q, to.m), until: now + (q.needs.ms ?? SECOND) });
@@ -166,7 +166,7 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
   const now = all.map((at) => [...at.runs]);
   for (let t = 0; waiting.length > 0; ) {
     const ends = all.flatMap((at) => at.runs.map((r) => r.until));
-    const late = waiting.map((q) => PASSED - q.waited);
+    const late = waiting.map((q) => passed - q.waited);
     const then = Math.min(...[...ends, ...late].filter((x) => x > t));
     if (then === Number.POSITIVE_INFINITY) break;
     t = then;
@@ -178,8 +178,8 @@ export function plan(places: Place[], queue: Asking[], o: Options): Plan {
 
   for (const [i, { ms }] of wait.entries()) {
     const q = left[i]!;
-    const account = mayStart(q);
-    if (!account || q.waited < BEFORE_MORE) continue;
+    const [account] = q.starts ?? [];
+    if (!account || q.waited < BEFORE_MORE * minute) continue;
     if (ms === null || ms >= o.after(account)) return { give, wait, start: { account, ms } };
   }
   return { give, wait, start: null };

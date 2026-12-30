@@ -27,7 +27,7 @@ import type { FromDaemon, Need, Room, Status, ToDaemon, Waiting } from "./messag
 import { sweepOutput } from "./output.ts";
 import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
-import { makeQueue } from "./queue.ts";
+import { howLong, makeQueue } from "./queue.ts";
 import { type Going, type Job, othersOn, type Place, type Waits } from "./room.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
@@ -38,6 +38,12 @@ import type { SshTarget } from "./tunnel.ts";
 import { fresh } from "./userdata.ts";
 import { speaks, version } from "./version.ts";
 import { askWatcher, keyName } from "./watcher.ts";
+
+/** How long a command would have to wait before a machine is started for it, and after how long a cloud that refused is asked again: in
+ * minutes. */
+const [EXTRA_AFTER, ASK_AGAIN] = [5, 10];
+/** One that couldn't be made ready for a project is tried again after this. */
+const AGAIN_FIT = 3_600_000;
 
 /** Where the daemon listens. */
 export const daemonSocket = () => path.join(socketDir(), "daemon.sock");
@@ -68,6 +74,10 @@ type Command = { wire: Wire<ToDaemon, FromDaemon>; need: Need; machine: string |
   isQueued: boolean;
   /** For how long it may run on the machine it has. */
   maxMs: number;
+  /** Where it may go, in the configuration's order, up to the first cloud. */
+  may: { account: Account; maxMs: number }[];
+  /** Says something to it while it stands in the queue. */
+  tell: ((line: string) => void) | null;
   /** It was let on to its machine, and what it needs is taken there. */
   isIn: boolean;
 };
@@ -106,6 +116,8 @@ export async function runDaemon(): Promise<void> {
 
   /** One for each account on a cloud, from when it is first needed. */
   const keepers = new Map<string, Promise<Kept>>();
+  /** Those of them that are there by now. */
+  const keepersNow = new Map<string, Keeper>();
   const keeperNow = async (name: string): Promise<Keeper | null> =>
     (await keepers.get(name)?.catch(() => null))?.keeper ?? null;
   /** The keeper of this account, by these settings. `asked`: a command or a person needs it, so a token that has been replaced
@@ -147,6 +159,7 @@ export async function runDaemon(): Promise<void> {
         return reach(e, key.file, giveUp, () => ({ ...about(), watcher: canGo() }), letIn);
       },
     });
+    keepersNow.set(account.name, keeper);
     return { keeper, token, settings: JSON.stringify(account) };
   }
   async function reach(
@@ -314,6 +327,7 @@ export async function runDaemon(): Promise<void> {
           command ??= {
             ...{ wire, need: msg, account: msg.account, machine: null, run: null },
             ...{ waitsSince: null, waitsForBase: false, isQueued: false, isIn: false, maxMs: msg.maxMs },
+            ...{ may: [], tell: null },
             ...{ id: `${++asked}`, since: msg.since ?? Date.now() },
             // (a shell needs nothing until something is typed, and then what it uses counts)
             job: msg.shell ? { needs: NOTHING } : { needs: needsOf(msg.project.key, msg), cpus: msg.cpus },
@@ -513,8 +527,8 @@ export async function runDaemon(): Promise<void> {
   async function give(command: Command, say: Say): Promise<FromDaemon> {
     const { need } = command;
     for (;;) {
-      const c = await giveMachine(command, say);
-      if (!(await hasRoom(command, c, say))) continue;
+      const c = await roomFor(command, await giveMachine(command, say), say);
+      if (!c) continue;
       const projects = seen.get(c.name) ?? new Map<string, string>();
       seen.set(c.name, projects.set(need.project.key, need.dir));
       const base = await firstBase(c, need);
@@ -617,6 +631,8 @@ export async function runDaemon(): Promise<void> {
   async function giveMachine(command: Command, say: Say): Promise<Contact> {
     const may = await accountsOf(command.need);
     if (may.length === 0) throw new Error(`The account ${command.need.account} is no longer in the configuration.`);
+    const cloud = may.findIndex((x) => isCloud(x.account));
+    command.may = cloud < 0 ? may : may.slice(0, cloud + 1);
     for (const [i, { account, maxMs }] of may.entries()) {
       Object.assign(command, { account: account.name, maxMs });
       if (isCloud(account)) return cloudMachine(command, account, maxMs, say);
@@ -751,14 +767,21 @@ export async function runDaemon(): Promise<void> {
       runs: [...ours.map((x) => going(x.job, x.run)), ...others],
     };
   }
-  /** The machine that each command in the queue waits for room on. */
-  const wanted = new Map<string, Contact>();
   let asked = 0;
+  const ownsUp = () => [...owns.keys()].flatMap((name) => contacts.get(name) ?? []).filter((c) => c.isUp);
+  /** The machines of a cloud account that answer, the first one first. */
+  const theirsUp = (account: string): Contact[] => {
+    const up = (keepersNow.get(account)?.everyReached() ?? []) as Contact[];
+    const madeAt = (c: Contact) => db.machine(c.name)?.madeAt ?? 0;
+    return up.filter((c) => c.isUp).toSorted((x, y) => madeAt(x) - madeAt(y));
+  };
+  const accountOf = (machine: string) => owns.get(machine)?.account.name ?? db.machine(machine)?.account ?? "";
   const queue = makeQueue({
-    places: () => [...new Set(wanted.values())].filter((c) => c.isUp).map(placeOf),
+    places: () => [...ownsUp(), ...[...keepersNow.keys()].flatMap(theirsUp)].map(placeOf),
     now: () => Date.now(),
     label: (name) => owns.get(name)?.account.host ?? "the machine",
-    options: { mayStart: [], after: () => Number.POSITIVE_INFINITY },
+    options: { after: () => EXTRA_AFTER * times().minute, minute: times().minute },
+    start: (account, ms) => void startOne(account, ms),
   });
   /** How a command would fare that isn't there yet, on each machine that is up. */
   async function wouldBe(c: { project: string; key: string; rule: string | null }): Promise<Status["would"]> {
@@ -771,36 +794,125 @@ export async function runDaemon(): Promise<void> {
       }),
     );
   }
-  /** Waits until its machine has room for the command. False: the machine went, or can't be reached for a while. */
-  async function hasRoom(command: Command, c: Contact, say: Say): Promise<boolean> {
-    if (!commands.has(command)) return true; // (it left. What it asked for comes all the same, for the next one)
-    const { id, since, job, need, account } = command;
-    wanted.set(id, c);
-    let left = false;
-    const gone = async () => {
-      const keeper = c.name.startsWith("host:") ? null : await keeperNow(account);
-      while (!left && (keeper ? keeper.isUsable(c.name, command.maxMs) : c.silentFor < times().blip))
-        await Bun.sleep(200);
+  /** Another machine of one's own, by it and the project: being made ready for that, or why it can't be. */
+  const readying = new Set<string>();
+  const unfit = new Map<string, { why: string; at: number; isSaid: boolean }>();
+  /** Those where the project's own first command does what there is to do. */
+  const isFine = new Set<string>();
+  const isReadyFor = (c: Contact, { base, project }: Need) =>
+    !base || c.use?.holds.bases[project.key] !== undefined || isFine.has(`${c.name} ${project.key}`);
+  /** Has a machine that could take commands of this project as well build its base, while nobody waits for that. */
+  async function makeReady(c: Contact, need: Need): Promise<void> {
+    const id = `${c.name} ${need.project.key}`;
+    const last = unfit.get(id);
+    if (readying.has(id) || firstBases.has(id) || (last && performance.now() - last.at < AGAIN_FIT)) return;
+    readying.add(id);
+    try {
+      const p = await resolveProject(need.dir, configDir());
+      const want = await missingBase(need.dir, p);
+      if (want) await buildNow(c, p, want, { isTrial: true });
+      else isFine.add(id);
+      unfit.delete(id);
+    } catch (e) {
+      if (!(e instanceof LinkLostError))
+        unfit.set(id, { why: (e as Error).message, at: performance.now(), isSaid: false });
+    } finally {
+      readying.delete(id);
+      queue.look();
+    }
+  }
+  /** While a command waits: gets in touch with the others of one's own that it may go to, and has them made ready. */
+  function bringOthers(command: Command, first: Contact): void {
+    for (const { account } of command.may) {
+      if (isCloud(account) || ownName(account) === first.name) continue;
+      const c = ownContact(account);
+      if (c.isUp && !isReadyFor(c, command.need)) void makeReady(c, command.need).catch(console.error);
+      const no = unfit.get(`${c.name} ${command.need.project.key}`);
+      if (!no || no.isSaid) continue;
+      no.isSaid = true;
+      command.tell?.(`${account.host} can't be used for this project at the moment: ${no.why}`);
+    }
+  }
+  /** Where a command may go at this moment, and which account could start a machine for it. `first`: the one it was given, which is made ready
+   * for its project while it waits. */
+  function whereTo(command: Command, first: Contact): { may: string[]; starts: string[] } {
+    if (command.need.builds) return { may: [first.name], starts: [] };
+    const may = command.may.flatMap(({ account, maxMs }): string[] => {
+      if (isCloud(account)) {
+        const keeper = keepersNow.get(account.name);
+        return theirsUp(account.name).flatMap((c) => (keeper?.isUsable(c.name, maxMs) ? [c.name] : []));
+      }
+      const c = contacts.get(ownName(account));
+      return c?.isUp && (c === first || isReadyFor(c, command.need)) ? [c.name] : [];
+    });
+    const starts = command.may.flatMap(({ account }) => (isCloud(account) && mayStart(account) ? [account.name] : []));
+    return { may, starts };
+  }
+  /** Accounts that a machine is being started in because others are full, and when one was last asked for in vain. */
+  const starting = new Set<string>();
+  const refusedAt = new Map<string, number>();
+  function mayStart(a: CloudAccount): boolean {
+    if (starting.has(a.name)) return true; // (it is on its way)
+    if (performance.now() - (refusedAt.get(a.name) ?? Number.NEGATIVE_INFINITY) < ASK_AGAIN * times().minute)
       return false;
+    return !existsSync(offFile()) && !db.machines(a.name).some((m) => m.state === "up");
+  }
+  async function startOne(name: string, ms: number | null): Promise<void> {
+    if (starting.has(name)) return;
+    starting.add(name);
+    const tell = (line: string) => {
+      for (const x of commands) if (queue.has(x.id) && x.may.some((m) => m.account.name === name)) x.tell?.(line);
+    };
+    const because = ms === null ? "nobody can tell how long the wait would be" : `the wait would be ${howLong(ms)}`;
+    try {
+      const account = (await cloudAccounts()).find((a) => a.name === name);
+      if (!account) return;
+      const maxMs = Math.max(
+        ...[...commands].flatMap((x) => x.may).map((m) => (m.account.name === name ? m.maxMs : 0)),
+      );
+      await (await keeperFor(account, true)).need({ maxMs, say: (line) => tell(`${line}, because ${because}`) });
+    } catch (e) {
+      refusedAt.set(name, performance.now());
+      tell(`no machine could be started in "${name}": ${(e as Error).message}`);
+    } finally {
+      starting.delete(name);
+      queue.look();
+    }
+  }
+  /** The machine that has room for the command, which waits until one has. Null: the one it was given went, or can't be reached for a while. */
+  async function roomFor(command: Command, first: Contact, say: Say): Promise<Contact | null> {
+    if (!commands.has(command)) return first; // (it left. What it asked for comes all the same, for the next one)
+    const { id, since, job, need, account, maxMs } = command;
+    let left = false;
+    command.tell = (line) => {
+      command.isQueued = true;
+      say(line, false, true);
+    };
+    const gone = async () => {
+      const keeper = first.name.startsWith("host:") ? null : keepersNow.get(account);
+      while (!left && (keeper ? keeper.isUsable(first.name, maxMs) : first.silentFor < times().blip)) {
+        if (queue.of(id)) bringOthers(command, first);
+        await Bun.sleep(200);
+      }
+      return null;
     };
     const given = queue.wait(
-      { id, since, may: [c.name], ...job, isNow: need.shell || need.builds },
+      { id, since, ...job, isNow: need.shell || need.builds, where: () => whereTo(command, first) },
       {
-        say(line) {
-          command.isQueued = true;
-          say(line, false, true);
-        },
-        take() {
-          command.isIn = true;
+        say: command.tell,
+        take(place) {
+          const its = accountOf(place);
+          const most = command.may.find((m) => m.account.name === its)?.maxMs ?? maxMs;
+          Object.assign(command, { isIn: true, machine: place, account: its, maxMs: most });
         },
       },
     );
-    const got = await Promise.race([given.then(() => true), gone(), command.wire.closed.then(() => true)]);
+    const got = await Promise.race([given, gone(), command.wire.closed.then(() => first.name)]);
     left = true;
     queue.leave(id);
-    wanted.delete(id);
-    if (!got) command.isIn = false;
-    return got;
+    command.tell = null;
+    if (got === null) command.isIn = false;
+    return got === null ? null : got === first.name ? first : ((await contactFor(got)) as Contact | null);
   }
   /** For a command that has a run on this machine: waits for as long as the machine would. */
   async function giveAgain(command: Command, name: string): Promise<FromDaemon> {
@@ -849,13 +961,15 @@ export async function runDaemon(): Promise<void> {
       freshening.delete(c.name);
     }
   }
-  async function buildNow(c: Contact, p: Resolved, want: MainBase): Promise<void> {
+  /** `isTrial`: it may be this machine that can't, so it throws, and nothing is noted against the project. */
+  async function buildNow(c: Contact, p: Resolved, want: MainBase, o: { isTrial?: boolean } = {}): Promise<void> {
     const link = await openProject(c.socket, { key: p.key, name: p.project.name });
     console.error(`${new Date().toISOString()} ${c.name}: building a new base for ${p.key}, ${want.id}`);
     try {
-      await buildBaseOn(link, p, want, { quiet: true, log: () => {} });
+      await buildBaseOn(link, p, want, { quiet: true, isTrial: o.isTrial, log: () => {} });
     } catch (e) {
       console.error(`${p.key}: ${(e as Error).message}`);
+      if (o.isTrial) throw e;
     } finally {
       link.close();
       await c.ask(); // (what the machine holds has changed)

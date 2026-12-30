@@ -232,18 +232,26 @@ async function soon(ask: ToDaemon): Promise<FromDaemon | null> {
 }
 /** The account that has a machine up for this project, and how this command would stand there if it has no room. Nothing is started to
  * find out. */
-async function whoIsReady(p: Resolved, m: Match, db: Db): Promise<{ account: Account; room: Room | null } | null> {
+async function whoIsReady(
+  p: Resolved,
+  m: Match,
+  db: Db,
+): Promise<{ account: Account; room: Room | null; full: string[] } | null> {
   const d = db.daemon();
   if (!d || whereIs(d.pid, d.start) !== "running") return null;
   const said = await soon({ t: "status", live: true, for: { project: p.key, key: m.key, rule: m.rule } });
   const { hands = [], would = {} } = said?.t === "status" ? said.status : {};
-  for (const account of mayGoTo(p)) {
-    const name = isCloud(account)
-      ? db.machines(account.name).find((e) => e.state === "up")?.name
-      : hands.find((h) => h.up && h.name === `host:${account.name}:${account.host}`)?.name;
-    if (name) return { account, room: would[name] ?? null };
-  }
-  return null;
+  const up = mayGoTo(p).flatMap((account) => {
+    const names = isCloud(account)
+      ? db.machines(account.name).flatMap((e) => (e.state === "up" ? [e.name] : []))
+      : hands.flatMap((h) => (h.up && h.name === `host:${account.name}:${account.host}` ? [h.name] : []));
+    return names.map((name) => ({ account, room: would[name] ?? null }));
+  });
+  // The first with room, as when it is run, or else the one that has it soonest.
+  const soonest = (x: (typeof up)[number]) => x.room?.ms ?? Number.POSITIVE_INFINITY;
+  const full = up.flatMap((x) => (x.room ? [x.account.name] : []));
+  const best = up.find((x) => !x.room) ?? up.toSorted((x, y) => soonest(x) - soonest(y))[0];
+  return best ? { ...best, full } : null;
 }
 
 /** The repo's own configuration, if that is the one that counts. */
@@ -263,8 +271,12 @@ export async function whyCommand(args: string[]): Promise<number> {
   const { p, match, verdict, db } = plan;
   const ready = await whoIsReady(p, match, db);
   const may = mayGoTo(p).map((a) => a.name);
-  const before = may.slice(0, may.indexOf(ready?.account.name ?? "")).map((n) => `"${n}"`);
-  const not = before.length > 0 ? `. ${before.join(" and ")} would be tried first, but isn't up` : "";
+  const before = may.slice(0, may.indexOf(ready?.account.name ?? ""));
+  const none = (names: string[], why: string) =>
+    names.length > 0 ? `. ${names.map((n) => `"${n}"`).join(" and ")} would be tried first, but ${why}` : "";
+  const isFull = (name: string) => ready?.full.includes(name) ?? false;
+  const away = none(before.filter((n) => !isFull(n)), "isn't up"); // biome-ignore format: a line
+  const not = away + (ready?.room ? "" : none(before.filter(isFull), "has no room"));
   if (await isOff()) tell("on your laptop: heatpipe is off. Turn it on with heatpipe on");
   else if (process.env.HEATPIPE === "off") tell("on your laptop: HEATPIPE=off is set");
   else if (verdict.where === "here") tell(`on your laptop: ${verdict.why}`);

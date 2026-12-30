@@ -48,9 +48,9 @@ export function replay(jobs: Job[], hasTurns: boolean): Replayed {
     let go = queue;
     if (hasTurns && queue.length > 0) {
       const going = runs.map((r): Going => ({ needs: needs(r.job), has: null, for: now - r.from }));
-      const m: Place = { name: "m", account: "a", cpus: CPUS, ram: RAM, others: { cores: 0, ram: 0 }, runs: going };
-      const asking = queue.map((j) => ({ id: j.id, waited: now - j.at, may: ["a"], needs: needs(j) }));
-      const { give } = plan([m], asking, { mayStart: [], after: () => 0 });
+      const m: Place = { name: "m", cpus: CPUS, ram: RAM, others: { cores: 0, ram: 0 }, runs: going };
+      const asking = queue.map((j) => ({ id: j.id, waited: now - j.at, may: ["m"], needs: needs(j) }));
+      const { give } = plan([m], asking, { after: () => 0 });
       go = give.map((g) => queue.find((j) => j.id === g.id)!);
     }
     queue = queue.filter((j) => !go.includes(j));

@@ -11,6 +11,7 @@ import { closeLaptops, type Laptop, laptop, repo } from "./laptop.ts";
 let d: Awaited<ReturnType<typeof desk>>;
 let l: Laptop;
 let dir: string;
+let before: string[];
 const CLOUD = `waiting_costs = 0.1
 
 # Work goes here.
@@ -22,6 +23,7 @@ owners = ["acme", "somebody"]
 `;
 beforeAll(async () => {
   d = await desk("init");
+  before = await d.listing();
   l = await laptop({ config: CLOUD, env: d.env, times: { here: 300 } });
   dir = await repo({ "notes.txt": "a\n" }, "shop");
 }, 300_000);
@@ -161,3 +163,9 @@ test("one that was broken off in the middle can be gone on with, or taken away",
   expect((await other.heatpipe(dir, ["remove", "desk", "--force"])).code).toBe(0);
   expect(await d.exists()).toBe(false);
 }, 180_000);
+
+test("nothing is left on the machine, and nothing was ever put there outside of Docker", async () => {
+  expect(before.length).toBeGreaterThan(1000); // (or the listing says nothing)
+  expect(await d.listing()).toEqual(before);
+  expect(await d.exists()).toBe(false);
+}, 60_000);

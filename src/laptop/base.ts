@@ -85,12 +85,12 @@ export async function missingBase(dir: string, p: Resolved): Promise<MainBase | 
   return want && !openDb(stateRoot()).isBroken(p.key, want.id) ? want : null;
 }
 
-/** Builds it. That it can't be is remembered, so that it isn't tried again by every run. */
+/** Builds it. That it can't be is remembered, so that it isn't tried again by every run. `isTrial`: not if this machine may be to blame. */
 export async function buildBaseOn(
   link: ProjectLink,
   p: Resolved,
   want: MainBase,
-  o: { quiet?: boolean; log(line: string): void },
+  o: { quiet?: boolean; isTrial?: boolean; log(line: string): void },
 ): Promise<BaseInfo> {
   const db = openDb(stateRoot());
   try {
@@ -99,7 +99,7 @@ export async function buildBaseOn(
     db.baseWorked(p.key);
     return info;
   } catch (e) {
-    if (!(e instanceof LinkLostError)) db.baseBroke(p.key, want.id, (e as Error).message); // (that says nothing about it)
+    if (!(e instanceof LinkLostError) && !o.isTrial) db.baseBroke(p.key, want.id, (e as Error).message); // (that says nothing about it)
     throw e;
   }
 }

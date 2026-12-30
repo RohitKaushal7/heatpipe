@@ -182,14 +182,13 @@ test("one that needs more than the machine has runs alone", async () => {
   expect((await after.end()).stdout).toBe("after\n");
 }, 60_000);
 
-test("processors count too: with --cpus as many as it says, else as many as it had", async () => {
+test("processors count too, as many as a command had the last times", async () => {
   const s = await start();
-  const one = await s.l.start(s.dir, s.needs("echo one; sleep 4", 0.1, { cores: 4 }));
+  // (with something to spare: what else this laptop does counts as well, and the other tests do a lot)
+  const one = await s.l.start(s.dir, s.needs("echo one; sleep 4", 0.1, { cores: 3 }));
   await one.until("one");
-  const two = await s.l.start(s.dir, s.needs("echo two", 0.1, { cores: 3 }));
+  const two = await s.l.start(s.dir, s.needs("echo two", 0.1, { cores: 3.5 }));
   await two.until("its CPUs are busy", "err");
-  const three = await s.l.start(s.dir, "nproc", { args: ["--cpus", "2"] });
-  await three.until("2\n");
   expect(two.said.out).toBe("");
   expect((await one.end()).code).toBe(0);
   expect((await two.end()).stdout).toBe("two\n");

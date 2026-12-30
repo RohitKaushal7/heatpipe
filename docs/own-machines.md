@@ -15,7 +15,8 @@ heatpipe remove desk          # removes heatpipe from it again
 - Docker, and a login that is allowed to use it. Tested with Docker 29.
 
 heatpipe doesn't open any ports. All it installs is one container, named `heatpipe`, and the image it is made from. The container keeps its data in
-the volume `heatpipe-data`.
+the volume `heatpipe-data`. Your projects' tools, packages and caches are all in there: nothing is installed on the machine itself, and `heatpipe remove`
+deletes the three.
 
 Only `heatpipe init`, run in a terminal, installs that container. If a command finds that it's missing, heatpipe says so or goes on to the next
 account.
@@ -43,17 +44,31 @@ cloud.
 
 | Your machine                                                          | What happens to the command                                                                              |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| answers                                                               | it runs there, and waits if there is no room for it                                                      |
+| answers and has room                                                  | it runs there                                                                                            |
+| answers but is full                                                   | it goes to the next account that has room, or waits ([see below](#when-your-machine-is-full))            |
 | is off                                                                | it waits 2 seconds, then goes to the next account. Later commands don't wait                             |
 | was reachable a minute ago but isn't now                              | it waits 10 seconds, so that a short Wi-Fi dropout doesn't start a machine that costs money              |
 | answers but isn't ready: just switched on, slow, or Docker is stopped | it waits up to 30 seconds and says what for, then goes to the next account                               |
 | is back                                                               | the next command runs there again                                                                        |
 | can't be reached while a command is running                           | the command keeps running for up to an hour, and your terminal reconnects if the machine is back by then |
 
-What "no room" means is explained in [machines.md](machines.md#when-a-machine-is-full). It goes by the limits that you gave heatpipe on that machine.
-
 A project that you allowed with `heatpipe allow` only uses that one account. `heatpipe allow desk` also moves a project there that has been running
 somewhere else. `heatpipe why -- <command>` shows which machine is up, and whether the command would have to wait.
+
+## When your machine is full
+
+[machines.md](machines.md#when-a-machine-is-full) explains when a command has to wait. On your own machine, heatpipe goes by the limits that you gave it, and
+also by what else the machine is doing: if a game or a build takes the memory or the cores, heatpipe treats them as taken. If something else keeps the
+machine busy and none of heatpipe's commands is running there, a command waits two minutes at most and then starts anyway.
+
+If you have several machines, a command goes to the first one in your configuration that has room.
+
+- **The first time your first machine is full**, heatpipe gets the second one ready for the project: it installs the packages and fills the caches in the
+  background, inside the container. Commands go there once that is done. If it doesn't work, a waiting command says why, and heatpipe tries again after an hour.
+- **A cloud account after them** gets a command right away if it has a machine up. If it doesn't, heatpipe only starts one when a command has waited for a
+  minute and would have to wait five more. If the cloud refuses, heatpipe asks again after ten minutes at the earliest. In the meantime, commands still go
+  to your own machines as soon as there is room.
+- **If several laptops share a machine**, each has a queue of its own, and sees the commands of the others as part of what is taken.
 
 ## What a command can reach
 

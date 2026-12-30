@@ -4,6 +4,7 @@
 - **Machine of one's own**: one that heatpipe didn't make, as a desktop at home. heatpipe uses it through its **container** there: one for each
   machine, made by `heatpipe init`, with limits.
 - **Away**: a machine of one's own that doesn't answer. Its commands go to the next account.
+- **Others**: what somebody's own machine does besides heatpipe. It counts as taken.
 - **Run**: one command sent to a machine, with the folder it needs.
 - **Snapshot**: the exact contents of a folder at one moment: tracked files as they are on disk, plus new files git doesn't
   ignore.

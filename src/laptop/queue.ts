@@ -2,11 +2,15 @@ import { type Asking, type Options, type Place, type Plan, plan, type Waits } fr
 
 // The commands that wait for room on a machine. By the rules in room.ts, looked at again whenever something may have changed.
 
-/** Under so long nobody is told that he waits, and then not more often than this. */
-const [MOMENT, AGAIN] = [1000, 60_000];
+/** Under so long nobody is told that he waits, and then not more often than once a minute. */
+const MOMENT = 1000;
 
-/** `since`: when it first asked, as Date.now() counts. It keeps its place by that, also with the next daemon. */
-export type Waiter = Omit<Asking, "waited"> & { since: number };
+/** `since`: when it first asked, as Date.now() counts. It keeps its place by that, also with the next daemon. `where`: which machines it may
+ * go to and which accounts could start one for it, asked at every look. */
+export type Waiter = Omit<Asking, "waited" | "may" | "starts"> & {
+  since: number;
+  where(): Pick<Asking, "may" | "starts">;
+};
 type On = {
   say(line: string): void;
   /** It has this machine now. What it needs is taken from there before anybody else is looked at. */
@@ -47,14 +51,16 @@ export function makeQueue(o: {
   /** What a person calls a machine. */
   label(place: string): string;
   options: Options;
+  /** It would be worth it that this account starts one more machine. Said at every look, for as long as it is. */
+  start?(account: string, ms: number | null): void;
 }) {
   const all = new Map<string, Entry>();
   let last: Plan["wait"] = [];
   let looking: Timer | null = null;
 
   const asking = (now: number) =>
-    [...all.values()].map(({ id, may, needs, cpus, isNow, since }): Asking => {
-      return { id, may, needs, cpus, isNow, waited: Math.max(0, now - since) };
+    [...all.values()].map(({ id, needs, cpus, isNow, since, where }): Asking => {
+      return { ...where(), id, needs, cpus, isNow, waited: Math.max(0, now - since) };
     });
   function look(): void {
     if (looking) clearTimeout(looking);
@@ -62,7 +68,7 @@ export function makeQueue(o: {
     last = [];
     if (all.size === 0) return;
     const now = o.now();
-    const { give, wait } = plan(o.places(), asking(now), o.options);
+    const { give, wait, start } = plan(o.places(), asking(now), o.options);
     for (const { id, place } of give) {
       const e = all.get(id)!;
       all.delete(id);
@@ -72,10 +78,15 @@ export function makeQueue(o: {
     last = wait;
     for (const w of wait) {
       const e = all.get(w.id)!;
-      if (!w.place || (e.told ? w.nth === e.told.nth || now - e.told.at < AGAIN : now - e.cameAt < MOMENT)) continue;
+      if (
+        !w.place ||
+        (e.told ? w.nth === e.told.nth || now - e.told.at < (o.options.minute ?? 60_000) : now - e.cameAt < MOMENT)
+      )
+        continue;
       e.told = { nth: w.nth, at: now };
       e.say(lineFor(w, o.label(w.place)));
     }
+    if (start) o.start?.(start.account, start.ms);
   }
   return {
     look,
@@ -93,7 +104,7 @@ export function makeQueue(o: {
     of: (id: string): Waits | null => (all.has(id) ? (last.find((w) => w.id === id) ?? null) : null),
     /** How it would stand with one that asks now, on this machine. Null: it would go at once. */
     would(w: Omit<Asking, "id" | "waited" | "may">, place: Place): Waits | null {
-      const one: Asking = { ...w, id: "would", waited: 0, may: [place.account] };
+      const one: Asking = { ...w, id: "would", waited: 0, may: [place.name] };
       return plan([place], [...asking(o.now()), one], o.options).wait.find((x) => x.id === "would") ?? null;
     },
     has: (id: string): boolean => all.has(id),

@@ -15,16 +15,16 @@ function start(o: { cores?: number } = {}) {
   const runs = new Map<string, Going & { from: number }>();
   const places = (): Place[] => [
     {
-      ...{ name: "host:desk", account: "desk", cpus: 4, ram: 8 * GB, others: { cores: 0, ram: 0 } },
+      ...{ name: "host:desk", cpus: 4, ram: 8 * GB, others: { cores: 0, ram: 0 } },
       runs: [...runs.values()].map((r) => ({ ...r, for: now - r.from })),
     },
   ];
-  const queue = makeQueue({ places, now: () => now, label: () => "desk", options: { mayStart: [], after: () => 0 } });
+  const queue = makeQueue({ places, now: () => now, label: () => "desk", options: { after: () => 0 } });
   const came: string[] = [];
   const ask = (id: string, ram: number, more: { since?: number; minutes?: number; cores?: number } = {}) => {
     const said: string[] = [];
     const needs = { ...gb(ram, more.minutes), cores: more.cores ?? o.cores ?? 1 };
-    const e = { id, since: more.since ?? now, may: ["desk"], needs };
+    const e = { id, since: more.since ?? now, where: () => ({ may: ["host:desk"] }), needs };
     void queue.wait(e, {
       say: (line) => said.push(line),
       take() {

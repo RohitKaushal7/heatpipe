@@ -15,21 +15,21 @@ const large = needs(13.6, 13.5);
 const middle = needs(5, 4);
 const runs = (n: Needs, minutes = 0, has: Going["has"] = null): Going => ({ needs: n, has, for: minutes * MINUTE });
 const place = (o: Partial<Place> = {}): Place => ({
-  ...{ name: "m1", account: "work", cpus: 16, ram: 32 * GB, others: { cores: 0, ram: 0 }, runs: [] },
+  ...{ name: "m1", cpus: 16, ram: 32 * GB, others: { cores: 0, ram: 0 }, runs: [] },
   ...o,
 });
 let ids = 0;
 const asks = (n: Needs, o: Partial<Asking> = {}): Asking => ({
-  ...{ id: `c${++ids}`, waited: 0, may: ["work"], needs: n },
+  ...{ id: `c${++ids}`, waited: 0, may: ["m1"], needs: n },
   ...o,
 });
-const never = { mayStart: [], after: () => 5 * MINUTE };
+const usual = { after: () => 5 * MINUTE };
 /** Where each of them goes, in the order they asked, or null. */
-const where = (places: Place[], queue: Asking[], o: Parameters<typeof plan>[2] = never) => {
+const where = (places: Place[], queue: Asking[], o: Parameters<typeof plan>[2] = usual) => {
   const { give } = plan(places, queue, o);
   return queue.map((q) => give.find((g) => g.id === q.id)?.place ?? null);
 };
-const only = (places: Place[], q: Asking, o: Parameters<typeof plan>[2] = never) => plan(places, [q], o).wait[0]!;
+const only = (places: Place[], q: Asking, o: Parameters<typeof plan>[2] = usual) => plan(places, [q], o).wait[0]!;
 
 test("with room for all, all go at once", () => {
   expect(where([place()], [asks(middle), asks(middle), asks(middle)])).toEqual(["m1", "m1", "m1"]);
@@ -49,8 +49,8 @@ test("processors that are taken make it wait too: two large ones take turns, a l
 });
 
 test("one that may go to several machines gets the first with room, in the configuration's order", () => {
-  const desk = place({ name: "desk", account: "desk", cpus: 8, ram: 16 * GB });
-  const big = place({ name: "big", account: "big" });
+  const desk = place({ name: "desk", cpus: 8, ram: 16 * GB });
+  const big = place({ name: "big" });
   const may = ["desk", "big"];
   expect(where([big, desk], [asks(middle, { may })])).toEqual(["desk"]);
   const full = { ...desk, runs: [runs(needs(8, 14))] };
@@ -78,15 +78,12 @@ test("one that fits passes one that doesn't, but not once that has waited for 2 
   const first = (seconds: number) => asks(large, { waited: seconds * SECOND });
   expect(where([busy], [first(119), asks(middle)])).toEqual([null, "m1"]);
   expect(where([busy], [first(120), asks(middle)])).toEqual([null, null]);
-  expect(plan([busy], [first(120), asks(middle)], never).wait[1]).toMatchObject({ nth: 2, lacks: "turn" });
+  expect(plan([busy], [first(120), asks(middle)], usual).wait[1]).toMatchObject({ nth: 2, lacks: "turn" });
   // Whoever has waited longest is first, in whatever order they are given.
   expect(where([place()], [asks(large, { waited: 1000 }), asks(large, { waited: 2000 })])).toEqual([null, "m1"]);
   // One that can't go there has nothing to say about it.
-  const other = asks(large, { waited: 5 * MINUTE, may: ["other"] });
-  expect(where([busy, place({ name: "o", account: "other", runs: [runs(large)] })], [other, asks(middle)])).toEqual([
-    null,
-    "m1",
-  ]);
+  const other = asks(large, { waited: 5 * MINUTE, may: ["o"] });
+  expect(where([busy, place({ name: "o", runs: [runs(large)] })], [other, asks(middle)])).toEqual([null, "m1"]);
 });
 
 test("a command that nobody knows gets a quarter of the machine, and one with --cpus as many cores as it says", () => {
@@ -121,7 +118,7 @@ test("in its first minute a run counts for what it is known to need, then for wh
 
 test("how long it would wait goes by what runs, and by who is before it", () => {
   const p = place({ runs: [runs(large, 4)] });
-  const { wait } = plan([p], [asks(large, { waited: 2 }), asks(large, { waited: 1 }), asks(large)], never);
+  const { wait } = plan([p], [asks(large, { waited: 2 }), asks(large, { waited: 1 }), asks(large)], usual);
   expect(wait.map((w) => [w.nth, w.ms])).toEqual([
     [1, 1 * MINUTE],
     [2, 6 * MINUTE],
@@ -134,42 +131,38 @@ test("how long it would wait goes by what runs, and by who is before it", () => 
 });
 
 test("another machine is started for one that has waited a minute and would wait five more", () => {
-  const start = (
-    waited: number,
-    more: number,
-    o: Partial<Parameters<typeof plan>[2]> = {},
-    q: Partial<Asking> = {},
-  ) => {
+  const start = (waited: number, more: number, q: Partial<Asking> = {}, after = 5 * MINUTE) => {
     const p = place({ runs: [runs({ ...large, ms: MINUTE + more }, 1)] });
-    return plan([p], [asks(large, { waited, ...q })], { ...never, mayStart: ["work"], ...o }).start;
+    return plan([p], [asks(large, { waited, starts: ["work"], ...q })], { after: () => after }).start;
   };
   expect(start(MINUTE, 5 * MINUTE)).toEqual({ account: "work", ms: 5 * MINUTE });
   expect(start(59 * SECOND, 5 * MINUTE)).toBeNull();
   expect(start(MINUTE, 5 * MINUTE - SECOND)).toBeNull();
-  expect(start(MINUTE, 5 * MINUTE - SECOND, { after: () => MINUTE })).not.toBeNull();
-  expect(start(MINUTE, 5 * MINUTE, { mayStart: [] })).toBeNull();
-  expect(start(MINUTE, 5 * MINUTE, { mayStart: ["other"] })).toBeNull();
-  expect(start(MINUTE, 5 * MINUTE, { mayStart: ["other"] }, { may: ["work", "other"] })?.account).toBe("other");
+  expect(start(MINUTE, 5 * MINUTE - SECOND, {}, MINUTE)).not.toBeNull();
+  expect(start(MINUTE, 5 * MINUTE, { starts: [] })).toBeNull();
+  expect(start(MINUTE, 5 * MINUTE, { starts: ["other", "work"] })?.account).toBe("other");
   // Not while a machine that is up has room for it.
   const two = [place({ runs: [runs(large)] }), place({ name: "m2" })];
-  expect(plan(two, [asks(large, { waited: 9 * MINUTE })], { ...never, mayStart: ["work"] })).toMatchObject({
-    ...{ give: [{ place: "m2" }], start: null },
-  });
+  const q = asks(large, { waited: 9 * MINUTE, may: ["m1", "m2"], starts: ["work"] });
+  expect(plan(two, [q], usual)).toMatchObject({ give: [{ place: "m2" }], start: null });
+  // The first of those who wait may have nobody to start one for him.
+  const p = place({ runs: [runs(large)] });
+  const both = [asks(large, { waited: 9 * MINUTE }), asks(large, { waited: 8 * MINUTE, starts: ["work"] })];
+  expect(plan([p], both, usual).start?.account).toBe("work");
 });
 
 test("what else a machine of one's own does counts, but doesn't keep a command waiting for ever", () => {
-  const game = place({ account: "desk", others: { cores: 6, ram: 20 * GB } });
-  const q = (waited: number) => asks(large, { waited, may: ["desk", "work"] });
-  expect(where([game], [asks(middle, { may: ["desk"] })])).toEqual(["m1"]);
+  const game = place({ others: { cores: 6, ram: 20 * GB } });
+  const q = (waited: number, starts: string[] = []) => asks(large, { waited, starts });
+  expect(where([game], [asks(middle)])).toEqual(["m1"]);
   expect(only([game], q(0))).toMatchObject({ lacks: "memory", free: 12 * GB, ms: 2 * MINUTE });
   expect(where([game], [q(2 * MINUTE)])).toEqual(["m1"]);
   // Nobody knows how long that goes on, so a machine in the cloud is worth it, if there may be one.
-  const cloud = { ...never, mayStart: ["work"] };
-  expect(plan([game], [q(MINUTE)], cloud).start).toEqual({ account: "work", ms: null });
-  expect(where([game], [q(2 * MINUTE)], cloud)).toEqual([null]);
+  expect(plan([game], [q(MINUTE, ["work"])], usual).start).toEqual({ account: "work", ms: null });
+  expect(where([game], [q(2 * MINUTE, ["work"])])).toEqual([null]);
   // What every desktop does at any time isn't worth a word.
   const quiet = { ...game, others: { cores: 1, ram: 5 * GB } };
-  expect(where([quiet], [asks(needs(16, 32), { may: ["desk"] })])).toEqual(["m1"]);
+  expect(where([quiet], [asks(needs(16, 32))])).toEqual(["m1"]);
 });
 
 test("what others have of a machine: the cores they leave, and memory that can't be had though the container may", () => {
@@ -204,17 +197,17 @@ test("whatever comes: memory isn't promised twice, nobody is passed after 2 minu
   let waits = 0;
   for (let seed = 1; seed <= 300; seed++) {
     const d = dice(seed);
-    const accounts = ["a", "b", "c"].slice(0, 1 + Math.floor(d.next() * 3));
-    const places = accounts.map((account): Place => {
-      return place({ name: `m-${account}`, account, cpus: d.among([4, 8, 16]), ram: d.among([8, 16, 32]) * GB });
+    const names = ["a", "b", "c"].slice(0, 1 + Math.floor(d.next() * 3));
+    const places = names.map((name): Place => {
+      return place({ name, cpus: d.among([4, 8, 16]), ram: d.among([8, 16, 32]) * GB });
     });
     type Job = Asking & { at: number; takes: number };
     const jobs = Array.from({ length: 12 }, (_, i): Job => {
       const known = d.next() < 0.8;
       const n = known ? needs(d.next() * 20, d.next() * 40, d.next() * 6, d.among([0, 1, 3])) : nothing;
-      const may = accounts.filter(() => d.next() < 0.7);
+      const may = names.filter(() => d.next() < 0.7);
       return {
-        ...asks(n, { may: may.length > 0 ? may : [accounts[0]!], id: `j${i}` }),
+        ...asks(n, { may: may.length > 0 ? may : [names[0]!], id: `j${i}` }),
         ...{ at: Math.floor(d.next() * 10) * MINUTE, takes: (n.ms ?? 2 * MINUTE) * (0.5 + d.next()) },
       };
     });
@@ -231,13 +224,12 @@ test("whatever comes: memory isn't promised twice, nobody is passed after 2 minu
         runs: going.filter((g) => g.place === p.name).map((g) => ({ needs: g.job.needs, has: null, for: now - g.at })),
       }));
       const queue = waiting.map((j) => ({ ...j, waited: now - j.at }));
-      const got = plan(at, queue, never);
-      expect(plan(at, queue, never)).toEqual(got);
+      const got = plan(at, queue, usual);
+      expect(plan(at, queue, usual)).toEqual(got);
       expect([...got.give, ...got.wait].map((x) => x.id).toSorted()).toEqual(queue.map((q) => q.id).toSorted());
       for (const { id, place } of got.give) {
         const job = waiting.find((j) => j.id === id)!;
-        const { account } = places.find((p) => p.name === place)!;
-        const passed = queue.filter((q) => q.waited >= 2 * MINUTE && q.at < job.at && q.may.includes(account));
+        const passed = queue.filter((q) => q.waited >= 2 * MINUTE && q.at < job.at && q.may.includes(place));
         if (!isSmall(job)) expect(passed.filter((q) => got.wait.some((w) => w.id === q.id))).toEqual([]);
         going.push({ job, at: now, place });
       }
