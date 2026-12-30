@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type MachineEntry, type Seen, verdict } from "../src/laptop/rules.ts";
+import { isExtra, type MachineEntry, type Seen, verdict } from "../src/laptop/rules.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -164,4 +164,24 @@ test("one that has let us in is there, whatever the cloud says, also while it is
     expect(says({ state, madeAt: ago(60) }, { ...long, letIn: true })).toBe("keep");
     expect(says({ state, madeAt: ago(60) }, long)).toBe("forget");
   }
+});
+
+test("which machine is the extra one follows from the record: any that is there while an older one of its account is", () => {
+  const o = { now: NOW, maxRun: 6 * 60 * MIN };
+  const m = (name: string, minutes: number, e: Partial<MachineEntry> = {}) =>
+    entry({ name, madeAt: ago(minutes), ...e });
+  const [first, second, third] = [m("a", 90), m("b", 60), m("c", 5, { state: "starting" })] as const;
+  const all = [third, first, second];
+  const extras = (list: MachineEntry[]) => list.filter((e) => isExtra(e, list, o)).map((e) => e.name);
+  expect(extras(all)).toEqual(["c", "b"]);
+  expect(extras([second, third])).toEqual(["c"]); // (the first is gone, so the second takes its place)
+  expect(extras([third])).toEqual([]);
+  // One that is on its way out is nobody's first, and another account's is nothing to this one.
+  for (const state of ["saving", "maybe"] as const) expect(extras([m("a", 90, { state }), second])).toEqual([]);
+  expect(extras([m("a", 90, { account: "other" }), second])).toEqual([]);
+  // One that is too old for another run only finishes what it has: the next one was made to take over.
+  expect(extras([m("a", 16 * 60), second])).toEqual(["b"]);
+  expect(extras([m("a", 17.5 * 60), second])).toEqual([]);
+  // Made in the same moment, the two still know which is which.
+  expect(extras([m("b", 5), m("a", 5)])).toEqual(["b"]);
 });

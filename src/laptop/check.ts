@@ -4,7 +4,7 @@ import type { Cloud } from "./cloud.ts";
 import type { Db } from "./db.ts";
 import { whereIs } from "./process.ts";
 import { lookAt, removeMachine } from "./remove.ts";
-import { type MachineEntry, verdict } from "./rules.ts";
+import { isExtra, type MachineEntry, verdict } from "./rules.ts";
 
 /** A runner that answered. */
 export type Asked = {
@@ -17,8 +17,9 @@ export type Asked = {
   stop(): void;
 };
 type CheckTools = {
-  /** Null without a token. `idle` is how long the account lets a machine be unused, in ms. */
-  cloudFor(account: string): Promise<{ cloud: Cloud; idle: number } | null>;
+  /** Null without a token. `idle` is how long the account lets a machine be unused, and `extraIdle` one that was made because others were
+   * full, in ms. `maxRun`: how long a run may take. */
+  cloudFor(account: string): Promise<{ cloud: Cloud; idle: number; extraIdle: number; maxRun: number } | null>;
   db: Db;
   clock: Clock;
   /** "let in": the machine itself lets us in, but its runner doesn't answer, as while it is being set up again. */
@@ -96,7 +97,8 @@ async function checkOne(first: MachineEntry, d: CheckTools): Promise<string | nu
       silentFor: asked ? 0 : d.clock.steady() - start,
       imageReady: e.state === "saving" && (await account.cloud.images()).some((i) => i.name === e.image && i.ready),
     };
-    const o = { idle: account.idle, grace: times().grace };
+    const isMore = isExtra(e, d.db.machines(), { now: d.clock.now(), maxRun: account.maxRun });
+    const o = { idle: isMore ? account.extraIdle : account.idle, grace: times().grace };
     const odd = cloud === "denied" ? NO_TOKEN : cloud === "absent" && asked ? OTHER_TEAM : null;
     if (odd) {
       // It can't be deleted, but it can go off, and then the watcher deletes it.

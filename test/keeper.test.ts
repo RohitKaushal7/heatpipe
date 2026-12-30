@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { CloudAccount } from "../src/laptop/config.ts";
 import { openDb } from "../src/laptop/db.ts";
 import { digitalOcean } from "../src/laptop/digitalocean.ts";
-import { type Keeper, makeKeeper, type Reached } from "../src/laptop/keeper.ts";
+import { type Keeper, makeKeeper, NotNowError, type Reached } from "../src/laptop/keeper.ts";
 import { oracleCloud } from "../src/laptop/oracle.ts";
 import type { MachineEntry } from "../src/laptop/rules.ts";
 import type { Holds, Load, Use } from "../src/shared/protocol.ts";
@@ -1534,7 +1534,7 @@ test("a status has what the machine says of itself", async () => {
 });
 
 /** The same at Oracle: a machine that switches itself off isn't seen as off there, and what is saved is a copy of its disk. */
-async function atOracle(o: { cores?: number; disk?: number } = {}) {
+async function atOracle(o: { cores?: number; disk?: number; more?: Partial<CloudAccount> } = {}) {
   const clock = movedClock();
   const fake = fakeOracle({ clock, cores: o.cores });
   fakes.push(fake);
@@ -1545,7 +1545,7 @@ async function atOracle(o: { cores?: number; disk?: number } = {}) {
   const open = (to = disk) =>
     oracleCloud(fake.token, { api: fake.url, sleep: clock.sleep, now: clock.now, size: "e5-16-32", disk: to });
   const cloud = open();
-  const mine = (to = disk) => account({ cloud: "oracle", region: "ap-test-1", size: "e5-16-32", disk: to });
+  const mine = (to = disk) => account({ cloud: "oracle", region: "ap-test-1", size: "e5-16-32", disk: to, ...o.more });
   const keeper = makeKeeper(mine(), {
     ...{ cloud, db, clock, tag: TAG, keys: async () => ["ssh-ed25519 AAAA"] },
     fresh: async () => ({ hostKey: "ssh-ed25519 AAAA", userData: "" }),
@@ -1747,4 +1747,194 @@ test("a disk that was left behind is shown, with what it costs, and deleted when
     ok: false,
   });
   expect(await s.keeper.down({ name: image!.name, force: true, stray: true })).toMatchObject({ ok: false });
+});
+
+/** Two machines, because the first was full. */
+async function withExtra(o: Partial<CloudAccount> = {}) {
+  const s = await start({ maxMachines: 2, ...o });
+  const more = () => s.keeper.more({ maxMs: SIX, say: s.say });
+  const first = await s.need();
+  const [one, two] = [s.boxes.get(first.name)!, await more().then((r) => s.boxes.get(r.name)!)];
+  return { s, more, one, two };
+}
+const refused = async (work: Promise<unknown>): Promise<Error> => {
+  const e = await work.then(
+    () => new Error("it wasn't refused"),
+    (e) => e,
+  );
+  expect(e).toBeInstanceOf(NotNowError);
+  return e;
+};
+
+test("an extra machine goes after its own idle time, unsaved, and the first one stays its ten minutes and is saved", async () => {
+  const { s, one, two } = await withExtra();
+  expect(new Set(s.names())).toEqual(new Set([one.name, two.name]));
+  expect((await s.need()).name).toBe(one.name); // (commands go to the first)
+  const { machines } = await s.keeper.status();
+  expect(machines.map((m) => [m.name, m.extra])).toEqual([
+    [one.name, false],
+    [two.name, true],
+  ]);
+  expect(machines.map((m) => Math.round((m.goesAt! - s.clock.now()) / MIN))).toEqual([10, 2]);
+  one.work(true);
+  two.work(true);
+  for (const box of [one, two]) box.holds = HOLDS;
+  await s.pass(30 * MIN);
+  expect(s.names().length).toBe(2);
+  one.work(false);
+  two.work(false);
+  await s.pass(1.5 * MIN);
+  expect(s.names().length).toBe(2);
+  await s.pass(MIN);
+  expect(s.names()).toEqual([one.name]);
+  expect([two.closed, two.prepared, s.db.images().length]).toEqual([true, 0, 0]);
+  await s.pass(6 * MIN);
+  expect(s.names()).toEqual([one.name]);
+  await s.pass(4 * MIN);
+  expect(s.names()).toEqual([]);
+  expect([one.prepared, s.db.images().length]).toEqual([1, 1]);
+});
+
+test("the account's own idle time for an extra one counts, and the machine itself is told it too", async () => {
+  const { s, two } = await withExtra({ extraIdleMinutes: 5 });
+  await s.pass(4.5 * MIN);
+  expect(s.names()).toContain(two.name);
+  await s.pass(MIN);
+  expect(s.names()).not.toContain(two.name);
+});
+
+test("the first one goes: the extra one takes its place, with ten minutes and its saving", async () => {
+  const { s, one, two } = await withExtra();
+  two.work(true);
+  two.holds = HOLDS;
+  expect((await s.keeper.down({ name: one.name, force: true })).ok).toBe(true);
+  await s.pass(20_000);
+  expect(s.names()).toEqual([two.name]);
+  expect((await s.need()).name).toBe(two.name);
+  expect((await s.keeper.status()).machines[0]!.extra).toBe(false);
+  two.work(false);
+  await s.pass(9 * MIN);
+  expect(s.names()).toEqual([two.name]);
+  await s.pass(3 * MIN);
+  expect(s.names()).toEqual([]);
+  expect(two.prepared).toBe(1);
+});
+
+test("more than max_machines are never made, however many ask, and one at a time", async () => {
+  const s = await start({ maxMachines: 3 });
+  s.slow.reach = 40_000;
+  const more = () => s.keeper.more({ maxMs: SIX, say: s.say });
+  await s.need();
+  const [a, b] = await Promise.all([more(), more()]);
+  expect([a!.name, s.creates()]).toEqual([b!.name, 2]);
+  await more();
+  expect(s.creates()).toBe(3);
+  expect((await refused(more())).message).toContain("max_machines");
+  expect([s.creates(), s.names().length]).toEqual([3, 3]);
+  const alone = await start();
+  await alone.need();
+  expect((await refused(alone.keeper.more({ maxMs: SIX, say: alone.say }))).message).toContain("max_machines");
+  expect(alone.creates()).toBe(1);
+  // While there is none at all it is the first one that is asked for: one's own machines were full.
+  const none = await start();
+  expect((await none.keeper.more({ maxMs: SIX, say: none.say })).name).toBe(none.names()[0]!);
+});
+
+test("a machine that may exist counts: the cloud never said whether it made it", async () => {
+  const s = await start({ maxMachines: 2 });
+  await s.need();
+  s.fake.next.loseAnswer = "POST /v2/droplets";
+  const more = () => s.keeper.more({ maxMs: SIX, say: s.say });
+  const got = await more(); // (it did, and it is found by its name)
+  await refused(more());
+  expect([s.creates(), s.names().length]).toEqual([2, 2]);
+  // One that nobody can tell of, and one that is just being saved or deleted, may cost money as well.
+  for (const state of ["maybe", "saving"] as const) {
+    s.db.changeMachine(got.name, { state });
+    await refused(more());
+  }
+  expect(s.creates()).toBe(2);
+});
+
+test("no extra machine at the month's limit, nor while one can't be deleted or was changed by somebody", async () => {
+  const spent = await start({ maxMachines: 2, monthlyLimit: 1 });
+  const m = await spent.need();
+  spent.boxes.get(m.name)!.busy = true;
+  await spent.pass(2.1 * HOUR, MIN);
+  expect((await refused(spent.keeper.more({ maxMs: SIX, say: spent.say }))).message).toContain("monthly_limit");
+  expect(spent.creates()).toBe(1);
+
+  const { s, more, two } = await withExtra({ maxMachines: 3 });
+  s.fake.next.refuse = { path: "DELETE", status: 403, message: "You are not authorized" };
+  await s.pass(3 * MIN);
+  expect((await refused(more())).message).toContain("not authorized");
+  expect(s.creates()).toBe(2);
+  expect(two.toldOff).toBeGreaterThan(0);
+
+  const other = await withExtra({ maxMachines: 3 });
+  const theirs = [...other.s.fake.machines.values()].find((x) => x.name === other.two.name)!;
+  theirs.name = "somebody-elses";
+  await other.s.pass(12 * MIN);
+  expect(other.s.names()).toEqual(["somebody-elses"]); // (the first went as ever, and this one isn't touched)
+  expect(other.s.notes.length).toBe(1);
+});
+
+test("the cloud has no room for an extra machine: that is what one hears, and the first goes on", async () => {
+  const s = await start({ maxMachines: 2 });
+  const m = await s.need();
+  s.fake.next.refuse = { path: "POST /v2/droplets", status: 422, message: "This size is currently restricted" };
+  expect((await refused(s.keeper.more({ maxMs: SIX, say: s.say }))).message).toContain("currently restricted");
+  expect(s.db.machines().map((e) => e.name)).toEqual([m.name]);
+  expect((await s.need()).name).toBe(m.name);
+});
+
+test("a daemon that dies while an extra one is made, or with two up: the next one looks after both", async () => {
+  const s = await start({ maxMachines: 2 });
+  const first = await s.need();
+  s.slow.reach = 40_000;
+  void s.keeper.more({ maxMs: SIX, say: s.say }).catch(() => {});
+  while (s.db.machines().length < 2) await Bun.sleep(0);
+  s.keeper = s.build();
+  const got = await s.keeper.more({ maxMs: SIX, say: s.say }); // (the one that is on its way)
+  expect(got.name).not.toBe(first.name);
+  expect(s.creates()).toBe(2);
+  s.boxes.get(first.name)!.work(true);
+  s.keeper = s.build();
+  await s.pass(3 * MIN);
+  expect(s.names()).toEqual([first.name]);
+});
+
+test("at Oracle an extra machine starts from the spare copy, takes its disk with it, and leaves the kept one", async () => {
+  const s = await atOracle({ cores: 100, more: { maxMachines: 2 } });
+  Object.assign(s.fake.next, { copyTakes: 10_000, goingTakes: 40_000, diskStays: 10_000 });
+  const setUp = await s.need();
+  s.boxes.get(setUp.name)!.holds = HOLDS;
+  await s.pass(12 * MIN);
+  const [image] = s.db.images();
+  expect([s.up(), s.disks()]).toEqual([[], [image!.name]]);
+
+  const first = await s.need();
+  s.boxes.get(first.name)!.holds = HOLDS;
+  s.boxes.get(first.name)!.work(true);
+  await s.pass(MIN); // (a command waits at least so long, and the copy is there by then)
+  const extra = await s.keeper.more({ maxMs: SIX, say: (line) => void s.said.push(line) });
+  expect(s.said.at(-1)).not.toContain("setting it up");
+  expect(s.up().toSorted()).toEqual([first.name, extra.name].toSorted());
+  await s.pass(3 * MIN);
+  expect(s.up()).toEqual([first.name]);
+  s.boxes.get(first.name)!.work(false);
+  await s.pass(12 * MIN);
+  expect(s.up()).toEqual([]);
+  expect(s.disks()).toEqual([image!.name]);
+});
+
+test("at Oracle, at what the account may have: an extra machine is refused at once, and nobody waits for the first to go", async () => {
+  const s = await atOracle({ cores: 13, more: { maxMachines: 2 } });
+  Object.assign(s.fake.next, { full: ["VM.Standard.E4.Flex"] });
+  const first = await s.need();
+  s.boxes.get(first.name)!.work(true);
+  const before = s.clock.now();
+  await refused(s.keeper.more({ maxMs: SIX, say: (line) => void s.said.push(line) }));
+  expect(s.clock.now() - before).toBeLessThan(10_000);
+  expect(s.up()).toEqual([first.name]);
 });

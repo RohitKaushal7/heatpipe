@@ -40,6 +40,22 @@ export type MachineEntry = {
   memory?: number;
 };
 
+const isThere = (e: MachineEntry) => e.state === "up" || e.state === "starting";
+/** Whether it was made because others were full: it is there while an older one of its account is, that could still take commands. Not kept
+ * anywhere, but told from the record each time, so that the daemon and the check can't disagree, and nothing has to be changed when the
+ * first one goes: the oldest that is left has its place then. `maxRun`: how long a run may take there, in ms. */
+export function isExtra(e: MachineEntry, all: MachineEntry[], o: { now: number; maxRun: number }): boolean {
+  const isOlder = (x: MachineEntry) => x.madeAt < e.madeAt || (x.madeAt === e.madeAt && x.name < e.name);
+  // (one that is too old for another run only finishes what it has, and the next was made to take over)
+  const takes = (x: MachineEntry) => {
+    const age = o.now - x.madeAt;
+    return age < times().young || age + o.maxRun <= times().oldAge;
+  };
+  return (
+    isThere(e) && all.some((x) => x.account === e.account && x.name !== e.name && isThere(x) && isOlder(x) && takes(x))
+  );
+}
+
 /** What is known about a machine at this moment. */
 export type Seen = {
   /** denied: it doesn't accept the token. */

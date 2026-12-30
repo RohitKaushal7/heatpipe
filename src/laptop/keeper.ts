@@ -2,13 +2,13 @@ import type { Load, Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { offered } from "./choose.ts";
 import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
-import type { CloudAccount } from "./config.ts";
+import { type CloudAccount, moreOf } from "./config.ts";
 import { IMAGE_PRICE } from "./db.ts";
 import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
 import { type Fresh, makeMachine, type Tools } from "./make.ts";
 import { GOING } from "./messages.ts";
 import { type LeftDisk, type Look, leftDisks, lookAt, removeImage, removeLeftDisk, removeMachine } from "./remove.ts";
-import { type MachineEntry, verdict } from "./rules.ts";
+import { isExtra, type MachineEntry, verdict } from "./rules.ts";
 
 /** A machine whose runner answers, and the connection to it. */
 export type Reached = {
@@ -77,6 +77,8 @@ export type AccountStatus = {
     runs?: Use["runs"];
     /** How long it hasn't answered, in ms. Then the two above are what it said last. */
     silentFor?: number;
+    /** It is there because the first one was full, and goes sooner. */
+    extra?: boolean;
   }[];
   strays: string[];
   spent: number;
@@ -96,6 +98,8 @@ export type Keeper = ReturnType<typeof makeKeeper>;
 
 /** A machine that was made and never came up. */
 class NoAnswerError extends Error {}
+/** There can't be one more machine at this moment, for the reason it says. */
+export class NotNowError extends Error {}
 
 /** While nothing is wrong, the cloud is asked this often whether it still knows the machine. More recent than the minute that
  * the sleep signal relies on. */
@@ -146,9 +150,15 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   let tendedAt = Number.NEGATIVE_INFINITY;
   let sizes: Size[] | null = null;
   let ticking = false;
-  const idle = () => a.idleMinutes * times().minute;
+  /** Whether it is there because the first one was full. */
+  const isMore = (e: MachineEntry) => isExtra(e, entries(), { now: now(), maxRun: a.maxRunHours * 60 * MINUTE });
+  /** After how long without use it goes, in ms. */
+  const idle = (name: string) => {
+    const e = d.db.machine(name);
+    return (e && isMore(e) ? moreOf(a).extraIdleMinutes : a.idleMinutes) * times().minute;
+  };
   /** The same for a machine that answers. It isn't kept for the next command when there will be none. */
-  const idleNow = () => (d.isOff?.() ? 0 : idle());
+  const idleNow = (name: string) => (d.isOff?.() ? 0 : idle(name));
   const page = (e: MachineEntry) => d.cloud.page(e.id ?? "");
   const now = () => d.clock.now();
   const ago = (at: number | undefined) => (at === undefined ? Number.POSITIVE_INFINITY : Math.abs(now() - at));
@@ -173,7 +183,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     return (
       entries()
         .filter((e) => isUsable(e.name, maxMs))
-        .at(-1) ?? null
+        .at(0) ?? null // (the oldest: so an extra one runs empty by itself)
     );
   }
 
@@ -212,13 +222,17 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   }
   /** The disk of the next machine, in GB, as far as it is known. */
   const diskNow = () => sizes?.find((s) => s.slug === a.size)?.disk;
-  function make(): { done: Promise<void>; line: Promise<string> } {
+  /** `isMore`: there is one already, so it isn't waited for that to go. */
+  function make(isMore = false): { done: Promise<void>; line: Promise<string> } {
     const late = Promise.withResolvers<boolean>();
     const from = (async () => {
       sizes ??= await d.cloud.sizes();
       const size = sizes.find((s) => s.slug === a.size && s.regions.includes(a.region));
       if (!size) throw new Error(`${d.cloud.title} doesn't offer the machine size ${a.size} in ${a.region}.`);
-      await d.cloud.room(size.slug, d.tag, () => late.resolve(true));
+      await d.cloud.room(size.slug, d.tag, () => {
+        if (isMore) throw new NotNowError(`There is no room for another machine in "${a.name}" at the moment.`);
+        late.resolve(true);
+      });
       late.resolve(false);
       // (only now: while it was waited for, the machine before may have been saved)
       return { size, ...(await pickImage(d, a.name, { size, region: a.region })) };
@@ -246,6 +260,16 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       return `${why}starting a machine and setting it up, which takes about 3 minutes`;
     });
     return { done, line };
+  }
+  /** From now on this is the one that is being made. */
+  function begin(mine: NonNullable<typeof making>): void {
+    making = mine;
+    mine.line.catch(() => {});
+    mine.done
+      .finally(() => {
+        if (making === mine) making = null;
+      })
+      .catch(() => {});
   }
 
   /** Follows a machine until its runner answers. Whether it may go meanwhile isn't decided here. */
@@ -286,7 +310,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         }
         let got = null as Reached | null;
         let error = null as Error | null;
-        const about = () => ({ idle: idle(), closing: isClosing(name) });
+        const about = () => ({ idle: idle(name), closing: isClosing(name) });
         d.reach(d.db.machine(name)!, giveUp.signal, about, () => void inside.set(name, Number.POSITIVE_INFINITY)).then(
           (r) => {
             if (giveUp.signal.aborted) r.stop();
@@ -393,7 +417,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       imageReady: e.state === "saving" && d.db.images(a.name).some((i) => i.name === e.image && i.state === "ready"),
     };
     // (one that doesn't answer may have a run on it, so it has as long as ever)
-    const what = verdict(e, seen, now(), { idle: answers ? idleNow() : idle(), grace: 0 });
+    const what = verdict(e, seen, now(), { idle: answers ? idleNow(name) : idle(name), grace: 0 });
     if (what === "forget") {
       d.db.dropMachine(name, "the cloud doesn't know it any more", now());
       forget(name);
@@ -418,7 +442,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     tell(e, why);
     const r = reached.get(e.name);
     const use = r?.silentFor === 0 && !d.isWaitedFor(e.name) ? r.use : null;
-    if (!r || !use || use.inUse || use.building || use.idleFor < idle() || ago(toldOff.get(e.name)) < 2 * MINUTE)
+    if (!r || !use || use.inUse || use.building || use.idleFor < idle(e.name) || ago(toldOff.get(e.name)) < 2 * MINUTE)
       return;
     closing.add(e.name);
     if (!(await r.close().catch(() => false))) return void closing.delete(e.name);
@@ -435,7 +459,13 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     // Agreed with the machine first: a run may have reached it a moment ago.
     const agreed = !r || r.silentFor > 0 || e.state === "maybe" || (await r.close().catch(() => false));
     if (!agreed) return void closing.delete(e.name);
-    if (r?.use && why === "idle" && isWorthSaving(r.use.holds, d.db.images(a.name), diskNow()) && (await save(e, r)))
+    if (
+      r?.use &&
+      why === "idle" &&
+      !isMore(e) &&
+      isWorthSaving(r.use.holds, d.db.images(a.name), diskNow()) &&
+      (await save(e, r))
+    )
       return;
     const how = await removeMachine(e.name, d, { why });
     if (how === "gone") forget(e.name);
@@ -550,14 +580,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         }
         if (!e && !making) {
           refuse();
-          const mine = make();
-          making = mine;
-          mine.line.catch(() => {});
-          mine.done
-            .finally(() => {
-              if (making === mine) making = null;
-            })
-            .catch(() => {});
+          begin(make());
         }
         const now = making;
         // (one that was up is only being reached again, by a new daemon, which takes a moment)
@@ -566,6 +589,38 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
         told = true;
         if (now) await now.done;
         else await bringing.get(e!.name)?.catch(() => {}); // (if it comes to nothing, another is made)
+      }
+    },
+    /** One more machine, because all that are up are full: this account's, or the person's own. The one that is on its way, if there is one.
+     * NotNowError if there can't be one, whatever stands in the way. */
+    async more(o: { maxMs: number; say(line: string): void }): Promise<Reached> {
+      try {
+        const before = new Set(reached.keys());
+        const coming = entries().find((e) => e.state === "starting" && !making);
+        if (coming) {
+          o.say("starting a machine, which takes about a minute");
+          await bring(coming.name);
+        } else {
+          if (!making) {
+            // (all that are in the record, also one that may not exist: each could cost money)
+            const { maxMachines } = moreOf(a);
+            if (entries().length >= maxMachines)
+              throw new NotNowError(
+                `"${a.name}" may have ${maxMachines} at a time (max_machines in heatpipe's config.toml).`,
+              );
+            refuse();
+            begin(make(entries().length > 0));
+          }
+          const mine = making!;
+          o.say(await mine.line);
+          await mine.done;
+        }
+        const all = entries().filter((e) => reached.has(e.name) && isUsable(e.name, o.maxMs));
+        const got = all.findLast((e) => !before.has(e.name)) ?? all.at(-1);
+        if (!got) throw new Error("The machine disappeared before it was ready.");
+        return reached.get(got.name)!;
+      } catch (e) {
+        throw e instanceof NotNowError ? e : new NotNowError((e as Error).message);
       }
     },
     /** How long a command would wait: one that is up, one that comes from an image or doesn't answer at this moment, or minutes.
@@ -746,13 +801,13 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           else if (use.building) why = "building a base";
           else {
             why = "idle";
-            goesAt = now() + Math.max(0, idleNow() - use.idleFor - (r?.useAge ?? 0));
+            goesAt = now() + Math.max(0, idleNow(name) - use.idleFor - (r?.useAge ?? 0));
           }
         }
         const { load, runs } = use ?? {};
         return {
           ...{ name, size, madeAt, state, why, goesAt },
-          ...{ readyAt, cpus, memory, load, runs },
+          ...{ readyAt, cpus, memory, load, runs, extra: isMore(e) },
           silentFor: r?.silentFor || undefined,
         };
       });

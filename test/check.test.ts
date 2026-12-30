@@ -51,7 +51,8 @@ async function start() {
       stop() {},
     };
   };
-  const s = { clock, fake, db, cloud, e, runner, idleOf: 10 * MIN };
+  const another = () => makeMachine({ cloud, db, clock }, want);
+  const s = { clock, fake, db, cloud, e, runner, another, idleOf: 10 * MIN };
   return {
     ...s,
     up: (heard: { inUse: boolean; ago: number }) =>
@@ -62,7 +63,7 @@ async function start() {
     reach,
     check: (o: { cloud?: Cloud; reach?: () => Promise<Asked | "let in" | null>; daemon?: boolean } = {}) =>
       check({
-        cloudFor: async () => ({ cloud: o.cloud ?? cloud, idle: 10 * MIN }),
+        cloudFor: async () => ({ cloud: o.cloud ?? cloud, idle: 10 * MIN, extraIdle: 2 * MIN, maxRun: 360 * MIN }),
         ...{ db, clock, reach: o.reach ?? reach, hasDaemon: () => o.daemon ?? false },
       }),
     left: () => [...fake.machines.values()].map((m) => m.name),
@@ -311,4 +312,25 @@ test("a machine that the cloud is just deleting is nothing to tell", async () =>
   s.clock.pass(MIN);
   expect(await s.check()).toEqual([]);
   expect(s.db.machines()).toEqual([]);
+});
+
+test("an extra machine is deleted after its own idle time also when only the check is there, and the first one isn't", async () => {
+  const s = await start();
+  s.clock.pass(5 * MIN);
+  const extra = await s.another();
+  for (const { name } of s.db.machines())
+    s.db.changeMachine(name, {
+      ...{ state: "up", address: "192.0.2.77" },
+      heard: { at: s.clock.now(), inUse: false, usedAt: s.clock.now() },
+    });
+  s.runner.says = { idleFor: 3.9 * MIN };
+  expect(await s.check()).toEqual([]); // (the check is two minutes more patient than the daemon)
+  s.runner.says = { idleFor: 4.1 * MIN };
+  expect(await s.check()).toEqual([expect.stringContaining(extra.name)]);
+  expect(s.left()).toEqual([s.e.name]);
+  // Alone it is the first, whatever it was.
+  expect(await s.check()).toEqual([]);
+  s.runner.says = { idleFor: 12.1 * MIN };
+  await s.check();
+  expect(s.left()).toEqual([]);
 });
