@@ -10,6 +10,8 @@ heatpipe run --with ~/scratch/film --out film.mp4 -- node render.mjs
 heatpipe copies the folder you're in to the machine, uncommitted changes included, and runs the command there. Once a machine is up, copying takes a
 fraction of a second. You get the output, the exit code and the results back. It works with any command in any folder, with or without git.
 
+Commands run at the same time as long as the machine has room for them. When it is full, a command waits for its turn and tells you for how long.
+
 A machine is started when a command needs one and deleted after ten idle minutes. You pay for the time it exists, plus about $1 a month for its saved
 images.
 
@@ -84,7 +86,7 @@ A desktop at home can run your commands too, either instead of a cloud or before
 name in `~/.ssh/config`. It needs Linux on x64 and Docker.
 
 heatpipe runs in a single container on that machine, with memory and CPU limits that you choose. Commands can't reach the machine's own services or
-your network. When the machine is off, heatpipe uses the next account. See [docs/own-machines.md](docs/own-machines.md).
+your network. When the machine is off or full, heatpipe uses the next account. See [docs/own-machines.md](docs/own-machines.md).
 
 ## Working on heatpipe
 
