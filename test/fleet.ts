@@ -36,6 +36,8 @@ export type Box = {
   idleFor?: number;
   building?: boolean;
   silentFor?: number;
+  /** It is there because the first one was full. */
+  extra?: boolean;
   /** A runner from before it measured anything. */
   old?: boolean;
   runs?: Going[];
@@ -141,7 +143,17 @@ export function statusOf(boxes: Box[], now: number, o: Partial<Status> = {}): St
     const isUp = state === "up";
     const why = b.runs?.length ? "in use" : b.building ? "building a base" : isUp ? "idle" : state === "maybe" ? "being deleted" : state; // biome-ignore format: one after the other
     return {
-      ...{ name, size, madeAt: now - b.ago, state, why, cpus, memory: b.gb * GB, silentFor: b.silentFor },
+      ...{
+        name,
+        size,
+        madeAt: now - b.ago,
+        state,
+        why,
+        cpus,
+        memory: b.gb * GB,
+        silentFor: b.silentFor,
+        extra: b.extra,
+      },
       goesAt: why === "idle" ? now + 10 * MINUTE - (b.idleFor ?? 0) : null,
       ...(isUp ? { readyAt: now - b.ago + b.boot, runs: useRuns(b), load: b.old ? undefined : loadOf(b) } : {}),
     };

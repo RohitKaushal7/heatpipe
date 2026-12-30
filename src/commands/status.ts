@@ -57,7 +57,7 @@ export function statusText(s: Status, now: number, isTurnedOff = false): string 
     if (a.machines.length === 0) lines.push("  no machine");
     for (const m of a.machines) {
       const goes = m.goesAt === null ? "" : `, goes in ${span(m.goesAt - now)}`;
-      lines.push(`  ${m.name}  ${m.size}, for ${span(now - m.madeAt)}, ${m.why}${goes}`);
+      lines.push(`  ${m.name}  ${m.size}${m.extra ? ", extra" : ""}, for ${span(now - m.madeAt)}, ${m.why}${goes}`);
     }
     if (saved) lines.push(`  ${saved}`);
     const trouble = watcherTrouble(a);

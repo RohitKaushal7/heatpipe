@@ -44,7 +44,9 @@ disk = 50           # GB
 Oracle doesn't have a list of sizes. You can choose any even number of CPUs and any amount of memory, for example `e5-12-64`. `e5`, `e6` and `e4` are
 three generations of AMD processors. If Oracle has no room for the one you chose, heatpipe uses another one with the same numbers.
 
-`heatpipe init` offers the sizes that your account may have. A trial account usually allows one machine at a time.
+`heatpipe init` offers the sizes that your account may have. A trial account usually allows one machine at a time. We recommend one
+machine for other accounts too. [More than one](machines.md#more-than-one-machine) should work here, but we have only tested it against a simulated Oracle, not with a
+real account. An extra machine starts from the spare copy of the saved disk, and its own disk is deleted together with it.
 
 A larger disk is faster. In our tests, a 47 GB disk read 50 MB per second and a 200 GB disk 108 MB per second. If you make `disk` larger, that applies from
 the machine after the next one. If you make it smaller, the next machine is set up from scratch.

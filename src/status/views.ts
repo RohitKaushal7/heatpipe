@@ -142,7 +142,8 @@ export function nowView(
   for (const a of s?.accounts ?? []) {
     if ("error" in a) continue;
     for (const m of a.machines) {
-      const { name, size, madeAt, goesAt, cpus, memory, load, runs, silentFor } = m;
+      const { name, madeAt, goesAt, cpus, memory, load, runs, silentFor } = m;
+      const size = m.extra ? `${m.size}, extra` : m.size;
       const state = {
         ...{ starting: "starting", saving: "saving", maybe: "leaving" },
         up: silentFor ? "away" : m.why === "idle" ? "idle" : m.why === "building a base" ? "building" : "up",

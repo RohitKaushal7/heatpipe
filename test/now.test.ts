@@ -170,6 +170,12 @@ test("a long queue, and a small window: the queue gives way before what runs doe
   expect(s.lines()[3]).toContain("30 wait for room");
 });
 
+test("an extra machine says that it is one", () => {
+  const { s } = draw([FLEETS.full[0]!, { ...FLEETS.seven.at(-1)!, extra: true }]);
+  expect(s.lines()[rowOf(s, "mjgvcd")]).toMatch(/heatpipe-mjgvcd {2}c-4, extra {2}idle, deleted in/);
+  expect(s.lines()[rowOf(s, "kvqmna")]).not.toContain("extra");
+});
+
 test("the minutes above the graphs have a space between them at any width", () => {
   for (let width = 80; width <= 180; width++) {
     const lines = draw(FLEETS.one, { size: [width, 38] }).s.lines();

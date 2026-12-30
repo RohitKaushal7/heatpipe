@@ -33,6 +33,7 @@
 - **Hook**: what a shell or an agent reads so that the stand-ins come first.
 - **Patience**: for how long a caught command waits for a machine that is ready.
 - **Room**: the memory and the cores that a machine has left for another command. A machine without is **full**.
+- **Extra machine**: one that was started because the others of its account were full. The oldest one is the **first**, and all others are extra.
 - **Queue**: the commands that wait for room, in the order in which they first asked.
 - **Needs**: the memory and the cores that a command is expected to take, by its last runs.
 - **Load**: how busy a machine is, or what one run uses of it: cores and memory, measured on the machine once a second.

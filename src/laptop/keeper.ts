@@ -255,9 +255,10 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       if (isLate)
         return "waiting until the previous machine is deleted, then starting a new one, which takes about 2 minutes";
       const { id, tooLarge } = await from;
-      if (id) return "starting a machine, which takes about a minute";
+      const what = isMore ? "another machine" : "a machine";
+      if (id) return `starting ${what}, which takes about a minute`;
       const why = tooLarge ? `the saved image doesn't fit on the disk of ${a.size}, so heatpipe is ` : "";
-      return `${why}starting a machine and setting it up, which takes about 3 minutes`;
+      return `${why}starting ${what} and setting it up, which takes about 3 minutes`;
     });
     return { done, line };
   }

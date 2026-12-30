@@ -5,9 +5,9 @@ you own, see [own-machines.md](own-machines.md).
 
 ## When a machine is started
 
-heatpipe starts a machine when a command needs one and there is none. Each account has one machine at a time, and all of its projects share it. A
-second one is only started while the first is being deleted or can't take the command, because it doesn't answer or is too old. Too old means that a
-run of the maximum length might not finish before the machine is 23 hours old.
+heatpipe starts a machine when a command needs one and there is none. Each account has one machine at a time, and all of its projects share it, unless you
+[allow more](#more-than-one-machine). Otherwise a second one is only started while the first is being deleted or can't take the command, because it doesn't
+answer or is too old. Too old means that a run of the maximum length might not finish before the machine is 23 hours old.
 
 | It starts from                                                  | Takes about |
 | --------------------------------------------------------------- | ----------- |
@@ -40,11 +40,33 @@ what the command is really using. `--cpus N` counts as N cores.
 If a command runs out of memory anyway, the kernel stops one of its programs. heatpipe tells you how much memory the run had, and the next time it waits
 until there is more. It never runs a command again by itself.
 
+## More than one machine
+
+**One machine is nearly always enough**, and waiting a few minutes is cheaper than a second machine. We recommend leaving this as it is. If you often have to wait for a
+long time, you can allow more in `config.toml`:
+
+```toml
+[accounts.work]
+max_machines = 2         # how many machines this account may have at a time (1 unless you change it)
+extra_after = 5          # start another one when a command would have to wait this many minutes
+extra_idle_minutes = 2   # delete it after this many minutes without use
+```
+
+heatpipe starts another machine if a command has waited for a minute and would have to wait for another `extra_after` minutes, going by how long the running
+commands usually take. It starts one at a time, tells you, and stays within the monthly limit. The first machine still gets every command that it has room for, so
+the extra one runs empty first. It is then deleted without being saved. If the first one goes before it, the extra one takes its place and is treated like any
+other machine.
+
+If the cloud refuses, for example because your account can't have more machines, heatpipe tells you once and asks again after ten minutes at the earliest. In the
+meantime, waiting commands still start as soon as there is room.
+
+`extra_after` also counts if your [own machines](own-machines.md#when-your-machine-is-full) are full and the cloud account after them has no machine up.
+
 ## When a machine is deleted
 
-- **After ten idle minutes** (`idle_minutes`). A machine isn't idle while a command is running, a result hasn't been fetched yet, `--keep` is holding
+- **After ten idle minutes** (`idle_minutes`), or two for an extra machine (`extra_idle_minutes`). A machine isn't idle while a command is running, a result hasn't been fetched yet, `--keep` is holding
   a folder, or a project's base (its installed packages and caches) is being built. If the machine has something that the last saved image lacks,
-  heatpipe saves it as a new image first. That takes a minute or two and costs about a cent.
+  heatpipe saves it as a new image first, unless it is an extra one. That takes a minute or two and costs about a cent.
 - **As soon as nothing uses it** while heatpipe is off (`heatpipe off`).
 - **Right away** if you run `heatpipe down`, or if heatpipe finds the machine switched off.
 

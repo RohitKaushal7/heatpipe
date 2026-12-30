@@ -66,7 +66,7 @@ If you have several machines, a command goes to the first one in your configurat
 - **The first time your first machine is full**, heatpipe gets the second one ready for the project: it installs the packages and fills the caches in the
   background, inside the container. Commands go there once that is done. If it doesn't work, a waiting command says why, and heatpipe tries again after an hour.
 - **A cloud account after them** gets a command right away if it has a machine up. If it doesn't, heatpipe only starts one when a command has waited for a
-  minute and would have to wait five more. If the cloud refuses, heatpipe asks again after ten minutes at the earliest. In the meantime, commands still go
+  minute and would have to wait five more ([`extra_after`](machines.md#more-than-one-machine)). If the cloud refuses, heatpipe asks again after ten minutes at the earliest. In the meantime, commands still go
   to your own machines as soon as there is room.
 - **If several laptops share a machine**, each has a queue of its own, and sees the commands of the others as part of what is taken.
 

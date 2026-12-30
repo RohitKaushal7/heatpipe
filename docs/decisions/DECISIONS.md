@@ -76,7 +76,7 @@ have to notice and end it.
 
 ## D-10: One machine per account
 
-28 Dec 2026, active. Everything an account's projects need is on it, so a command never waits for a copy, and there is one
+28 Dec 2026, superseded by D-33. Everything an account's projects need is on it, so a command never waits for a copy, and there is one
 thing to delete. One 16-CPU machine takes several agents' test runs at once. Several machines come when that isn't enough,
 and then only for runs, not for what they share.
 
@@ -258,3 +258,27 @@ no difference, but without turns the machine's memory was promised twice 244 tim
 What a command needs is read from its last three runs, and nobody has to write it down. The price: a first run is a guess (a quarter of the machine), and a command that
 suddenly needs more can still be ended by the kernel. heatpipe then says so and never runs it again by itself, because it may have changed something
 elsewhere. Left out, because they would have saved next to nothing: running on half of the CPUs instead of waiting, and going ahead when the wait is much longer than the command itself.
+
+## D-32: Your own machines are filled in the order of the configuration
+
+30 Dec 2026, active. With several machines of one's own, a command goes to the first that has room, not to the emptiest: so the second is only touched when it is needed, and a
+person knows where to look. It is made ready for a project when the first is full for the first time. That costs one wait of a minute or two, once for each project, and
+the second machine doesn't fill up with packages of projects that never need it. Where they can't be installed, no command goes: a run without
+prepared packages does the very install that has just failed.
+
+What else such a machine does counts as taken, so that heatpipe doesn't fight with a game or a build. That can go on all day, so a command waits for it for two minutes at
+most, unless a machine in a cloud may be started instead. Each laptop has a queue of its own and sees the others' commands as load. Two that look at the same moment can both
+think that there is room, and then the memory limit ends one of the commands. A queue on the machine itself would prevent that, and would have to be told about every laptop
+that goes away.
+
+## D-33: An extra machine only when waiting costs minutes, and none unless one asks for it
+
+30 Dec 2026, active, supersedes D-10. An account has one machine unless `max_machines` says more. The author's principle: never start another machine if one can do the work, because
+waiting a while is what everybody did on one laptop. In three weeks of real commands four or more ran at once for under 1% of the time. So a command has to have waited a minute
+and be expected to wait five more, by the usual lengths of what runs. A plain threshold, as 90% load for five minutes and five commands in the queue, would never have been reached in
+those weeks, and says nothing about how long the wait still is.
+
+Which machine is the extra one isn't stored. It is any that is there while an older one of its account is, so the daemon and the check that runs without it always agree, and
+nothing has to be changed when the first one goes. Commands fill the oldest first, so the extra one runs empty by itself. It isn't saved: it knows nothing that the
+first doesn't. The limit counts every machine in the record, also one that is being deleted or may never have been made, because each of them could cost money. The
+price: for a minute or two there may be one machine less than allowed. At Oracle this is only tested against a stand-in for its API.

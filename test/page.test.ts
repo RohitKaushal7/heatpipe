@@ -376,6 +376,11 @@ config.toml: a mistake
 mine:box: can't be reached
 ! the base of app can't be built, so heatpipe uses an older one or none: registry
 `);
+  // An extra machine is told from the first.
+  const [work] = statusOf([FLEETS.full[0]!, { ...FLEETS.seven.at(-1)!, extra: true }], NOW).accounts;
+  const two = statusText({ ...s, accounts: [work!], hands: [], broken: [] }, NOW);
+  expect(two).toContain("heatpipe-kvqmna  c-16, for 14 min, in use");
+  expect(two).toContain("heatpipe-mjgvcd  c-4, extra, for 11 min, idle, goes in 4 min");
   // What waits for room is there too, in its order.
   const full = statusText({ ...statusOf(FLEETS.full, NOW), accounts: [] }, NOW);
   expect(full).toContain(`

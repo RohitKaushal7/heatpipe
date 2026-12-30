@@ -13,6 +13,7 @@ import {
   type CloudAccount,
   type HandAccount,
   isCloud,
+  moreOf,
   type Resolved,
   readAccounts,
   readSettings,
@@ -29,7 +30,7 @@ import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "
 import { identity, waitsFor, whereIs } from "./process.ts";
 import { howLong, makeQueue } from "./queue.ts";
 import { type Going, type Job, othersOn, type Place, type Waits } from "./room.ts";
-import type { MachineEntry } from "./rules.ts";
+import { isExtra, type MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
 import { settle } from "./settle.ts";
 import { watchSleep } from "./sleep.ts";
@@ -39,9 +40,8 @@ import { fresh } from "./userdata.ts";
 import { speaks, version } from "./version.ts";
 import { askWatcher, keyName } from "./watcher.ts";
 
-/** How long a command would have to wait before a machine is started for it, and after how long a cloud that refused is asked again: in
- * minutes. */
-const [EXTRA_AFTER, ASK_AGAIN] = [5, 10];
+/** After how many minutes a cloud that refused another machine is asked again. */
+const ASK_AGAIN = 10;
 /** One that couldn't be made ready for a project is tried again after this. */
 const AGAIN_FIT = 3_600_000;
 
@@ -266,6 +266,9 @@ export async function runDaemon(): Promise<void> {
     }
     return c;
   }
+  /** Whether a machine is there because the first of its account was full. */
+  const isMore = (e: MachineEntry, all: MachineEntry[]) =>
+    isExtra(e, all, { now: Date.now(), maxRun: (db.account(e.account)?.maxRunHours ?? 6) * 3_600_000 });
   type Reachable = Pick<Contact, "name" | "socket" | "silentFor" | "cancel">;
   /** The machine a command had, if it is still there and can be reached at this moment. */
   async function contactFor(name: string): Promise<Reachable | null> {
@@ -498,7 +501,7 @@ export async function runDaemon(): Promise<void> {
       throw new Error(
         `Which one? ${db
           .machines()
-          .map((m) => m.name)
+          .map((m, _, all) => (isMore(m, all) ? `${m.name} (extra)` : m.name))
           .join(", ")}`,
       );
     const of = o.name && db.machine(o.name)?.account;
@@ -776,11 +779,16 @@ export async function runDaemon(): Promise<void> {
     return up.filter((c) => c.isUp).toSorted((x, y) => madeAt(x) - madeAt(y));
   };
   const accountOf = (machine: string) => owns.get(machine)?.account.name ?? db.machine(machine)?.account ?? "";
+  /** How many minutes a command of an account would have to wait before one more machine is started for it. */
+  const extraAfter = (name: string): number => {
+    const its = [...commands].flatMap((x) => x.may).find((m) => m.account.name === name)?.account;
+    return its && isCloud(its) ? moreOf(its).extraAfter : Number.POSITIVE_INFINITY;
+  };
   const queue = makeQueue({
     places: () => [...ownsUp(), ...[...keepersNow.keys()].flatMap(theirsUp)].map(placeOf),
     now: () => Date.now(),
-    label: (name) => owns.get(name)?.account.host ?? "the machine",
-    options: { after: () => EXTRA_AFTER * times().minute, minute: times().minute },
+    label: (name) => owns.get(name)?.account.host ?? (theirsUp(accountOf(name)).length > 1 ? name : "the machine"),
+    options: { after: (account) => extraAfter(account) * times().minute, minute: times().minute },
     start: (account, ms) => void startOne(account, ms),
   });
   /** How a command would fare that isn't there yet, on each machine that is up. */
@@ -855,7 +863,10 @@ export async function runDaemon(): Promise<void> {
     if (starting.has(a.name)) return true; // (it is on its way)
     if (performance.now() - (refusedAt.get(a.name) ?? Number.NEGATIVE_INFINITY) < ASK_AGAIN * times().minute)
       return false;
-    return !existsSync(offFile()) && !db.machines(a.name).some((m) => m.state === "up");
+    if (existsSync(offFile())) return false;
+    // (one that is coming anyway is that one more. All others count, also one that is just going: each costs money)
+    const there = db.machines(a.name);
+    return there.some((m) => m.state === "starting") || there.length < moreOf(a).maxMachines;
   }
   async function startOne(name: string, ms: number | null): Promise<void> {
     if (starting.has(name)) return;
@@ -870,7 +881,7 @@ export async function runDaemon(): Promise<void> {
       const maxMs = Math.max(
         ...[...commands].flatMap((x) => x.may).map((m) => (m.account.name === name ? m.maxMs : 0)),
       );
-      await (await keeperFor(account, true)).need({ maxMs, say: (line) => tell(`${line}, because ${because}`) });
+      await (await keeperFor(account, true)).more({ maxMs, say: (line) => tell(`${line}, because ${because}`) });
     } catch (e) {
       refusedAt.set(name, performance.now());
       tell(`no machine could be started in "${name}": ${(e as Error).message}`);
