@@ -30,7 +30,16 @@ export type CloudAccount = Allowed & {
   monthlyLimit: number;
   idleMinutes: number;
   maxRunHours: number;
+  /** How many machines there may be at once, after how many minutes of waiting another one is worth it, and after how many without use that
+   * one goes. Missing where nothing is said: see moreOf. */
+  maxMachines?: number;
+  extraAfter?: number;
+  extraIdleMinutes?: number;
 };
+/** An account's settings for more than one machine. Nearly always one is enough, and waiting a while is cheaper than a second. */
+export const moreOf = ({ maxMachines = 1, extraAfter = 5, extraIdleMinutes = 2 }: CloudAccount) => ({
+  ...{ maxMachines, extraAfter, extraIdleMinutes },
+});
 export type Account = HandAccount | CloudAccount;
 export const isCloud = (a: Account): a is CloudAccount => "cloud" in a;
 export type ProjectConfig = {
@@ -191,7 +200,10 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         where,
         hand
           ? ["host", "ssh_config", "memory", "cpus", ...both]
-          : ["cloud", "region", "size", "disk", "monthly_limit", "idle_minutes", "max_run_hours", ...both],
+          : [
+              ...["cloud", "region", "size", "disk", "monthly_limit", "idle_minutes", "max_run_hours"],
+              ...["max_machines", "extra_after", "extra_idle_minutes", ...both],
+            ],
       );
       const folders = r.list("folders").map(expand);
       const allowed: Allowed = {
@@ -226,6 +238,12 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         throw new Error(
           `${where}: "${size}" isn't a size at Oracle Cloud. They look like e5-16-32: 16 CPUs and 32 GB.`,
         );
+      const more = {
+        maxMachines: r.number("max_machines", 1, 20),
+        extraAfter: r.number("extra_after", 1, 600),
+        extraIdleMinutes: r.number("extra_idle_minutes", 1, 600),
+      };
+      if (!Number.isInteger(more.maxMachines ?? 1)) throw new Error(`${where}: max_machines should be a whole number`);
       return {
         ...allowed,
         cloud,
@@ -235,6 +253,7 @@ export async function readAccounts(configDir: string): Promise<Account[]> {
         monthlyLimit: r.number("monthly_limit", 1, 1_000_000) ?? 50,
         idleMinutes: r.number("idle_minutes", 1, 600) ?? 10,
         maxRunHours: r.number("max_run_hours", 0.1, 22) ?? 6, // (a machine takes one for an hour, and doesn't get older than a day)
+        ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== undefined)),
       };
     }),
   );

@@ -8,6 +8,7 @@ import {
   allowedOn,
   type CloudAccount,
   listProjects,
+  moreOf,
   NoAccountError,
   type Resolved,
   readAccounts,
@@ -156,6 +157,9 @@ size = "c-32"
 monthly_limit = 200
 idle_minutes = 5
 max_run_hours = 12
+max_machines = 3
+extra_after = 8
+extra_idle_minutes = 1
 `,
   });
   expect(await readAccounts(dir)).toEqual([
@@ -166,8 +170,13 @@ max_run_hours = 12
     {
       ...{ name: "big", owners: [], folders: [], cloud: "digitalocean", region: "fra1", size: "c-32" },
       ...{ monthlyLimit: 200, idleMinutes: 5, maxRunHours: 12 },
+      ...{ maxMachines: 3, extraAfter: 8, extraIdleMinutes: 1 },
     },
   ]);
+  // One that says nothing of it has one machine at a time.
+  const [work, big] = (await readAccounts(dir)) as CloudAccount[];
+  expect(moreOf(work!)).toEqual({ maxMachines: 1, extraAfter: 5, extraIdleMinutes: 2 });
+  expect(moreOf(big!)).toEqual({ maxMachines: 3, extraAfter: 8, extraIdleMinutes: 1 });
 });
 
 const mistakes: [string, string, string][] = [
@@ -183,6 +192,10 @@ const mistakes: [string, string, string][] = [
   ],
   ["runs longer than a machine may live", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_run_hours = 23', "22"],
   ["no idle time at all", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nidle_minutes = 0', "idle_minutes"],
+  ["no machine at all", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_machines = 0', "max_machines"],
+  ["half a machine", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nmax_machines = 1.5', "a whole number"],
+  ["a second machine at once", 'cloud = "digitalocean"\nregion = "a"\nsize = "b"\nextra_after = 0', "extra_after"],
+  ["several of one's own machine", 'host = "x"\nmax_machines = 2', "max_machines"],
 ];
 for (const [what, toml, names] of mistakes)
   test(`a mistake in an account is named: ${what}`, async () => {

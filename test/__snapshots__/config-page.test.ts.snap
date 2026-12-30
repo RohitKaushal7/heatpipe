@@ -21,7 +21,7 @@ exports[`account at 80 by 24 1`] = `
                                     The next start is from plain Ubuntu (3
                                     minutes)
 
-                                    8 more lines in a taller window
+                                    9 more lines in a taller window
 
     ↑↓ choose   e open config.toml   tab next screen   q quit
 "
@@ -107,7 +107,7 @@ exports[`account at 97 by 29 1`] = `
                               Projects       engine, shop
 
 
-                                             5 more lines in a taller window
+                                             6 more lines in a taller window
 
     ↑↓ choose   e open config.toml   tab next screen   q quit
 "
@@ -190,9 +190,8 @@ exports[`account at 123 by 38 1`] = `
                                                 2 min  █████████████████████████████████████████████████████████  $57
     This laptop                                 5 min  █████████████████████████████████████████████████████  $53
                                              › 10 min  ███████████████████████████████████████████████  $47
-    Also ran                                   15 min  █████████████████████████████████████████████  $45
-    ledger, reel                               20 min  ███████████████████████████████████████████  $44
-                                                       █ machines  █ waiting, in a month
+    Also ran                                   20 min  ███████████████████████████████████████████  $44
+    ledger, reel                                       █ machines  █ waiting, in a month
                                              idle_minutes = 20 under [accounts.work] in config.toml
 
                               Machine size   c-16  →  c-8   sure
@@ -210,6 +209,7 @@ exports[`account at 123 by 38 1`] = `
                               Projects       engine, shop
 
                               Machines       63 this month   up for 22 h 25 min
+                              At once        1 machine   commands wait while it is full
                               Saved image    10.3 GB, 2 days old   holds shop
                               Watcher        none   heatpipe watcher on adds one
                               Token          in the keychain
@@ -336,10 +336,10 @@ exports[`account at 180 by 50 1`] = `
                               Projects       engine, shop
 
                               Machines       63 this month   up for 22 h 25 min
+                              At once        1 machine   commands wait while it is full
                               Saved image    10.3 GB, 2 days old   holds shop
                               Watcher        none   heatpipe watcher on adds one
                               Token          in the keychain
-
 
 
 

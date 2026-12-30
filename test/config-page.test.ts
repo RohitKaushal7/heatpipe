@@ -126,6 +126,16 @@ test("the arrows go down the list and up again, also where it is longer than the
   }
 });
 
+test("how many machines an account may have at once, and when another one comes and goes", () => {
+  const one = draw({ size: [123, 38] });
+  expect(one.text).toMatch(/At once +1 machine +commands wait while it is full/);
+  const setup = { accounts: [{ ...WORK, maxMachines: 3, extraAfter: 8 }] };
+  for (const size of SIZES.slice(2)) {
+    const { s } = draw({ size, setup });
+    expect(flat(s)).toMatch(/At once +up to 3 machines +one more for a wait of over 8 min/);
+  }
+});
+
 test("a suggestion says how sure it is, what changes on both sides, and what to write", () => {
   for (const size of SIZES) {
     const { s, text } = draw({ size });
@@ -312,7 +322,7 @@ test("a machine of one's own: whether it is there, what may be used of it, and w
   expect(up).toMatch(/Now +up\n/);
   expect(up).toMatch(/May use +12 CPUs, 32 GB/);
   expect(up).toMatch(/Prepared +shop\n/);
-  expect(up).toMatch(/When away +work {3}takes its commands/);
+  expect(up).toMatch(/After it +work {3}takes its commands while it is full or away/);
   expect(up).not.toMatch(/Idle time|Token/);
   expect(see({ status: { hands: [{ ...hand, up: false }] } })).toMatch(/Now +away {3}it doesn't answer/);
   expect(see({})).toMatch(/Now +not connected/);

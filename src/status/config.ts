@@ -1,7 +1,7 @@
 import path from "node:path";
 import { tilde } from "../commands/common.ts";
 import { TITLES } from "../laptop/cloud.ts";
-import { isCloud, type RouteConfig } from "../laptop/config.ts";
+import { isCloud, moreOf, type RouteConfig } from "../laptop/config.ts";
 import { C, heat } from "./colors.ts";
 import { drawFoot, EDGE, whole } from "./frame.ts";
 import { type Advice, ENOUGH_DAYS, type Learned, type Option } from "./learn.ts";
@@ -304,7 +304,7 @@ function accountRows(s: Sheet, p: Pen, a: AccountView, now: number): Row[][] {
       allowed,
       [
         ...(a.own?.up ? [p.list(RANK.some, "Prepared", a.holds)] : []),
-        ...(a.next.length > 0 ? [p.row(RANK.some, "When away", a.next.join(", "), { note: "takes its commands" })] : []), // biome-ignore format: a line
+        ...(a.next.length > 0 ? [p.row(RANK.some, "After it", a.next.join(", "), { note: "takes its commands while it is full or away" })] : []), // biome-ignore format: a line
       ],
     ];
   }
@@ -335,6 +335,12 @@ function accountRows(s: Sheet, p: Pen, a: AccountView, now: number): Row[][] {
         machines > 0 ? { note: `up for ${about(up)}` } : {},
       ),
     );
+    if (written && isCloud(written)) {
+      const { maxMachines, extraAfter } = moreOf(written);
+      const isOne = maxMachines === 1;
+      const note = isOne ? "commands wait while it is full" : `one more for a wait of over ${minutes(extraAfter)}`;
+      rest.push(p.row(isOne ? RANK.rare : RANK.some, "At once", isOne ? "1 machine" : `up to ${maxMachines} machines`, { note })); // biome-ignore format: a line
+    }
     const image = heard.image && `${(heard.image.bytes / 1e9).toFixed(1)} GB, ${about(now - heard.image.madeAt)} old`;
     const holds = a.holds.length > 0 ? `holds ${some(a.holds, p.room - 6)}` : "";
     rest.push(p.row(RANK.some, "Saved image", image ?? "none yet", image ? { note: holds } : { color: C.dim }));
