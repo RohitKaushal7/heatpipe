@@ -2,10 +2,9 @@
 
 export const REPO = "https://github.com/RohitKaushal7/heatpipe";
 
-/** What to type to get it. The npm package comes here with the release. */
+/** What to type to get it. */
 export const SETUP: { type: string; note?: string }[] = [
-  { type: `git clone ${REPO} && cd heatpipe` },
-  { type: "bun install && bun run link" },
+  { type: "npm install -g heatpipe", note: "or: bun add -g heatpipe" },
   { type: "cd ~/code/your-project" },
   { type: "heatpipe init", note: "asks for a cloud token and sets up the first machine" },
 ];

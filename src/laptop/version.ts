@@ -9,6 +9,11 @@ const isCompiled = () => Bun.main.startsWith("/$bunfs") || Bun.main.startsWith("
 export const ownCommand = (): string[] =>
   isCompiled() ? [process.execPath] : [process.execPath, path.resolve(import.meta.dir, "../cli.ts")];
 
+/** Whether a program is where npx, bunx and the like keep what they fetch. It can be gone tomorrow, and with it the check that deletes
+ * forgotten machines, and what the stand-ins start. */
+export const isKeptForAWhile = (program = process.execPath): boolean =>
+  /\/(_npx|\.?bunx-\d+[^/]*|dlx|dlx-[^/]*)\//.test(program);
+
 /** What it says to a daemon and a runner, as a number. With the same one, two versions work together. */
 export const speaks = (): number => Number(process.env.HEATPIPE_SPEAKS ?? SPEAKS);
 
@@ -20,7 +25,7 @@ export const release = (): string => (typeof HEATPIPE_RELEASE === "undefined" ? 
 export function version(): string {
   if (process.env.HEATPIPE_VERSION) return process.env.HEATPIPE_VERSION;
   const s = statSync(isCompiled() ? process.execPath : Bun.main);
-  return `${s.size}-${Math.round(s.mtimeMs)}`;
+  return `${release()}-${s.size}-${Math.round(s.mtimeMs)}`; // (an installer may give every file the same time)
 }
 
 let runner: Promise<{ bytes: Uint8Array; version: string }> | null = null;

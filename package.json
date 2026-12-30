@@ -12,6 +12,7 @@
     "fix": "biome check --write .",
     "build:runner": "bun build src/machine/runner.ts --target bun --outfile dist/runner.js",
     "build": "scripts/build.sh",
+    "package": "bun scripts/package.ts",
     "link": "bun run build && mkdir -p ~/.local/bin && ln -sf \"$PWD/dist/heatpipe\" ~/.local/bin/heatpipe"
   },
   "devDependencies": {

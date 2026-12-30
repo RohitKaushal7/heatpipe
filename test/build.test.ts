@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { fakeCloud } from "./cloud/fake.ts";
 import { tempDir, tempRepo } from "./fixtures.ts";
@@ -53,6 +53,56 @@ test("it says its version, which is the git tag it was built from", () => {
   }
   const source = Bun.spawnSync([process.execPath, path.join(REPO, "src/cli.ts"), "--version"]);
   expect(source.stdout.toString()).toBe("heatpipe dev\n");
+});
+
+test("the npm package is the program with every licence, for Linux only, and can't be published without a tag", async () => {
+  const out = path.join(path.dirname(PROGRAM), "npm");
+  const r = Bun.spawnSync([process.execPath, "scripts/package.ts", out, PROGRAM], { cwd: REPO });
+  expect([r.exitCode, r.stderr.toString()]).toEqual([0, ""]);
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", ...args], { cwd: REPO })
+      .stdout.toString()
+      .trim();
+  const tag = git("status", "--porcelain") === "" && git("tag", "--points-at", "HEAD", "--list", "v[0-9]*");
+  const made = await Bun.file(`${out}/package.json`).json();
+  expect(made).toMatchObject({
+    name: "heatpipe",
+    bin: { heatpipe: "heatpipe" },
+    os: ["linux"],
+    cpu: ["x64"],
+    license: "MIT",
+  });
+  expect([made.version, made.private]).toEqual(tag ? [tag.slice(1), undefined] : ["0.0.0-dev", true]);
+  // Nothing that runs at the install, and nothing more to fetch.
+  expect([made.scripts, made.dependencies]).toEqual([undefined, undefined]);
+  const licences = await Bun.file(`${out}/THIRD-PARTY-LICENSES.txt`).text();
+  for (const has of [
+    "Bun ",
+    "@clack/core",
+    "@opentui/core-linux-x64",
+    "LICENSE-FFMPEG",
+    "GNU LESSER GENERAL PUBLIC LICENSE",
+    "diff 9",
+  ])
+    expect(licences).toContain(has);
+  expect(Bun.spawnSync([`${out}/heatpipe`, "--version"]).exitCode).toBe(0);
+  // The folder it was built in is nobody's business.
+  expect(Buffer.from(await Bun.file(PROGRAM).bytes()).includes(REPO)).toBe(false);
+});
+
+test("it isn't used from where npx and bunx keep programs for a while", async () => {
+  const cache = path.join(path.dirname(PROGRAM), "_npx/0a1b/node_modules/heatpipe");
+  await mkdir(cache, { recursive: true });
+  await copyFile(PROGRAM, path.join(cache, "heatpipe"));
+  const [state, config] = [await tempDir(), await tempDir()];
+  const env = { ...process.env, HEATPIPE_STATE: state, HEATPIPE_CONFIG: config, HEATPIPE_KEYCHAIN: "off" };
+  const start = (...args: string[]) => Bun.spawnSync([path.join(cache, "heatpipe"), ...args], { env, cwd: config });
+  for (const args of [["init"], ["run", "--", "true"], ["status"]]) {
+    const r = start(...args);
+    expect([r.exitCode, r.stderr.toString()]).toEqual([125, expect.stringContaining("npm install -g heatpipe")]);
+  }
+  expect(start("--version").exitCode).toBe(0);
+  expect(await readdir(state)).toEqual([]);
 });
 
 test("the built program opens the status page, from any folder", async () => {

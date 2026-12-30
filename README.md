@@ -20,11 +20,11 @@ images.
 Your laptop has to run Linux on x64. macOS and Windows aren't supported yet. Use a Linux with systemd: heatpipe has it check every 15 minutes that no machine
 was left behind. Without systemd heatpipe works too, but that check is missing.
 
-You need [Bun](https://bun.sh), git, ssh, and one of these: a DigitalOcean account, an [Oracle Cloud](docs/oracle.md) account, or a Linux machine of your
+You need git, ssh, and one of these: a DigitalOcean account, an [Oracle Cloud](docs/oracle.md) account, or a Linux machine of your
 own.
 
 ```sh
-bun install && bun run link     # puts heatpipe in ~/.local/bin
+npm install -g heatpipe     # or: bun add -g heatpipe
 cd ~/code/your-project
 heatpipe init
 ```
@@ -92,7 +92,24 @@ name in `~/.ssh/config`. It needs Linux on x64 and Docker.
 heatpipe runs in a single container on that machine, with memory and CPU limits that you choose. Commands can't reach the machine's own services or
 your network. When the machine is off or full, heatpipe uses the next account. See [docs/own-machines.md](docs/own-machines.md).
 
+## Updating and removing it
+
+Install it again to update: `npm install -g heatpipe@latest`. Commands that are running aren't interrupted.
+
+Before you uninstall heatpipe, remove what it made, because saved images keep costing money:
+
+1. Run `heatpipe down`, and `heatpipe watcher off` if you use the watcher. For a machine of your own, run `heatpipe remove ACCOUNT`.
+2. In DigitalOcean's control panel, delete the snapshots whose names begin with `heatpipe-`, and the API token that you made for heatpipe. For Oracle, see
+   [docs/oracle.md](docs/oracle.md#remove-it).
+3. Run `systemctl --user disable --now heatpipe-check.timer`, and delete the three `heatpipe` files in `~/.config/systemd/user`.
+4. Remove heatpipe's line from `~/.bashrc` and `~/.zshrc`, and its hook from `~/.claude/settings.json`.
+5. Delete `~/.config/heatpipe`, `~/.local/state/heatpipe` and `~/.local/share/heatpipe`. If your system has a keychain, the token is there under the name
+   `heatpipe`.
+6. Run `npm uninstall -g heatpipe`.
+
 ## Working on heatpipe
+
+You need [Bun](https://bun.sh). `bun install && bun run link` builds heatpipe and puts it in `~/.local/bin`.
 
 `bun run test` needs nothing besides `bun install`. `bun run test:machine` tests the machine's side in local Docker containers. To get to know the
 code, start with [PRODUCT.md](PRODUCT.md), [CONTEXT.md](CONTEXT.md) and [the decisions](docs/decisions/DECISIONS.md).

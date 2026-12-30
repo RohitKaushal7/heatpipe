@@ -306,5 +306,8 @@ The price: an archive downloaded without git's history can only say `dev`.
 ## D-36: Published on npm only
 
 30 Dec 2026, active. No AUR and no Homebrew: npm reaches Linux and Mac alike, and Bun installs from it too, so there is one thing to release. What goes there has to be the
-compiled program, one package for each system: run by Bun from its source, heatpipe would load the `.env` and `bunfig.toml` of whatever folder it is called in (see
-`scripts/build.sh`). The price: people without npm or Bun build it themselves.
+compiled program: run by Bun from its source, heatpipe would load the `.env` and `bunfig.toml` of whatever folder it is called in (see
+`scripts/build.sh`). It is one package without anything to run at the install,
+since Linux is the only system so far; a Mac needs one of its own beside it. `scripts/package.ts` puts it together, with the licences of all that is in the program, and only
+for a commit that has a version tag. heatpipe refuses to work from where `npx` and `bunx` keep programs, because the check for forgotten machines would vanish with
+that folder. The price: about 90 MB to download, most of it Bun, and people without npm or Bun build it themselves.

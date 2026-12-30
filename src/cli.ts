@@ -16,7 +16,10 @@ import { watcherCommand } from "./commands/watcher.ts";
 import { runDaemon } from "./laptop/daemon.ts";
 import { leave } from "./laptop/here.ts";
 import { refresh } from "./laptop/stand-ins.ts";
-import { release } from "./laptop/version.ts";
+import { isKeptForAWhile, release } from "./laptop/version.ts";
+
+const INSTALL =
+  "heatpipe has to be installed: it deletes your machines later, and npx and bunx only keep programs for a while. Run npm install -g heatpipe, or bun add -g heatpipe.";
 
 const HELP = `heatpipe runs a command on another machine, in an exact copy of your current folder.
 
@@ -84,6 +87,15 @@ The exit code is the command's own, or 125 if heatpipe couldn't run it.`;
 
 async function main(args: string[]): Promise<number> {
   const [first, second, ...rest] = args;
+  if (first === "--help" || first === "-h" || first === "help") {
+    process.stdout.write(`${HELP}\n`);
+    return 0;
+  }
+  if (first === "--version" || first === "-v" || first === "version") {
+    process.stdout.write(`heatpipe ${release()}\n`);
+    return 0;
+  }
+  if (isKeptForAWhile()) throw new Error(INSTALL);
   if (first === "run") return runCommand(args.slice(1));
   if (first === "shell") return shellCommand(args.slice(1));
   if (first === "status") return statusCommand(args.slice(1));
@@ -100,14 +112,6 @@ async function main(args: string[]): Promise<number> {
   if (first === "check") return checkCommand(); // (a timer runs it)
   if (first === "daemon") return runDaemon().then(() => 0); // (heatpipe starts it itself)
   if (first === "base" && second === "build") return buildBase(rest);
-  if (first === "--help" || first === "-h" || first === "help") {
-    process.stdout.write(`${HELP}\n`);
-    return 0;
-  }
-  if (first === "--version" || first === "-v" || first === "version") {
-    process.stdout.write(`heatpipe ${release()}\n`);
-    return 0;
-  }
   throw new UsageError(HELP);
 }
 
@@ -115,7 +119,7 @@ async function main(args: string[]): Promise<number> {
 process.stdout.on("error", () => process.exit(0));
 const args = process.argv.slice(2);
 // Rules may have changed since the last command: a new one may have a word that no stand-in looks for yet.
-const fresh = args[0] === "daemon" || args[0] === "check" ? null : refresh().catch(() => {});
+const fresh = args[0] === "daemon" || args[0] === "check" || isKeptForAWhile() ? null : refresh().catch(() => {});
 main(args).then(
   async (code) => {
     await fresh;
