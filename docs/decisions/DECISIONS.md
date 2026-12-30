@@ -255,7 +255,10 @@ worth it for large runs: alone one takes 111 s, two that share the machine take 
 gone through again with these numbers, lose 6.5 hours to one another with turns and 11.6 without. Most of that is from one day with many large runs at once. On quiet days it makes
 no difference, but without turns the machine's memory was promised twice 244 times.
 
-What a command needs is read from its last three runs, and nobody has to write it down. The price: a first run is a guess (a quarter of the machine), and a command that
+Three such runs at once on a machine of 32 GB, by mistake before the queue was in use, took all its memory, and all three failed after five minutes.
+
+What a command needs is read from its earlier runs, and nobody has to write it down. For its cores that is the most of ten runs and not of three: a few that had to share a
+machine had 5 cores each instead of 13.6, and would have been let in together again. The price: a first run is a guess (a quarter of the machine), and a command that
 suddenly needs more can still be ended by the kernel. heatpipe then says so and never runs it again by itself, because it may have changed something
 elsewhere. Left out, because they would have saved next to nothing: running on half of the CPUs instead of waiting, and going ahead when the wait is much longer than the command itself.
 

@@ -33,9 +33,10 @@ heatpipe: waiting for room on the machine: needs about 13 GB, 5 GB free. 2nd in 
 - A command that needs more than the whole machine runs when nothing else does.
 - Ctrl-C takes it out of the queue. If the laptop goes to sleep, the queue continues when it wakes up.
 
-heatpipe knows how much a command needs from its last three runs on a machine: the most memory and the most cores (on average over a run) that it used. If
-the command has never run, heatpipe uses what is usual for commands with the same rule, or else a quarter of the machine. After a minute it goes by
-what the command is really using. `--cpus N` counts as N cores.
+heatpipe knows how much a command needs from its earlier runs on a machine: the most memory of the last three, and the most cores of the last ten, because a
+run that had to share a busy machine got fewer cores than it could have used. If the command has never run, heatpipe uses what is usual for commands with the same
+rule, or else a quarter of the machine. After a minute it goes by what the command is really using, unless all cores are busy. `--cpus N` counts as N
+cores.
 
 If a command runs out of memory anyway, the kernel stops one of its programs. heatpipe tells you how much memory the run had, and the next time it waits
 until there is more. It never runs a command again by itself.
