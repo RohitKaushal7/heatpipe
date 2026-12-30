@@ -30,7 +30,7 @@ export type Setup = {
   tokens: Record<string, string>;
   /** Each account's saved image, with the projects whose base is in it, by their keys. */
   images: Record<string, { madeAt: number; bases: string[] }>;
-  /** Null: it was never switched on. */
+  /** Off: heatpipe is, and not only that. Null: it was never switched on. */
   routing: "on" | "off" | null;
   /** Whether the end of what a run prints is kept. */
   keepsOutput: boolean;
@@ -72,7 +72,7 @@ export async function readSetup(o: { db: Db; configDir: string; stateRoot: strin
       const newest = ready.findLast((i) => i.account === name);
       return newest && { madeAt: newest.madeAt, bases: Object.keys(newest.holds.bases) };
     }),
-    routing: wasOn ? (isNowOff ? "off" : "on") : null,
+    routing: isNowOff ? "off" : wasOn ? "on" : null,
     keepsOutput: keepOutput,
     check: isElsewhere() ? null : checkOf(), // (that one looks after the usual heatpipe)
     record: stateRoot,

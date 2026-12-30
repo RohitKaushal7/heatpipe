@@ -60,7 +60,7 @@ exports[`laptop at 80 by 24 1`] = `
 
     Accounts       › This laptop
     work ●
-                     Routing        on
+                     Routing        on   t turns heatpipe off
     Projects         Ran locally    nothing that a setting could change
     engine
     shop             Waiting        20 cents a minute   for the suggestions
@@ -151,7 +151,7 @@ exports[`laptop at 97 by 29 1`] = `
 
     Accounts                › This laptop
     work      suggestion
-                              Routing        on
+                              Routing        on   t turns heatpipe off
     Projects                  Ran locally    nothing that a setting could change
     engine    work
     shop      work            Waiting        20 cents a minute   for the suggestions
@@ -265,7 +265,7 @@ exports[`laptop at 123 by 38 1`] = `
 
     Accounts                › This laptop
     work      suggestion
-                              Routing        on
+                              Routing        on   t turns heatpipe off
     Projects                  Ran locally    nothing that a setting could change
     engine    work
     shop      work            Waiting        20 cents a minute   for the suggestions
@@ -412,7 +412,7 @@ exports[`laptop at 180 by 50 1`] = `
 
     Accounts                › This laptop
     work      suggestion
-                              Routing        on
+                              Routing        on   t turns heatpipe off
     Projects                  Ran locally    nothing that a setting could change
     engine    work
     shop      work            Waiting        20 cents a minute   for the suggestions

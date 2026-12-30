@@ -37,9 +37,15 @@ export const firstView = (now: number): View => ({
 });
 
 export type Key = { name: string } | { click: { x: number; y: number } } | { over: { x: number; y: number } };
-/** `open`: a file of the configuration. */
+/** `open`: a file of the configuration. `turn`: heatpipe on or off, whichever it isn't. */
 export type Do =
-  { quit: true } | { stop: string } | { down: string; force: boolean } | { shell: string } | { open: string } | null;
+  | { quit: true }
+  | { stop: string }
+  | { down: string; force: boolean }
+  | { shell: string }
+  | { open: string }
+  | { turn: true }
+  | null;
 /** What is where on the sheet, from the top. Of a list that is longer than the sheet, what isn't seen is there without a size.
  * What can be done with it goes with it: to stop a run or delete a machine, as the question that is asked first, and to look into
  * the folder of one that failed. */
@@ -91,6 +97,7 @@ export function press(v: View, k: Key, spots: Spot[], now: number): { view: View
 
   const { name } = k;
   if (name === "q") return same({}, { quit: true });
+  if (name === "t") return same({}, { turn: true });
   if (/^[1-4]$/.test(name)) return open(SCREENS[Number(name) - 1]![0]);
   if (name === "tab") return open(SCREENS[(SCREENS.findIndex(([s]) => s === v.screen) + 1) % SCREENS.length]![0]);
   if (name === "escape") return same(v.open ? { open: false } : { run: null, command: null, day: null });

@@ -378,7 +378,7 @@ test("the first sentence says how much left the laptop, and why the rest stayed"
     "91% of the heavy work left the laptop: 14 stayed: 9 were short, 3 needed an ignored file, 2 had no machine ready",
   );
   p.routing = [{ at: at("2027-01-10T00:00:00"), isOn: false }, { at: at("2027-01-12T00:00:00"), isOn: true }]; // biome-ignore format: a line
-  expect(say(sentences(p, NOW, 7, null))[0]).toContain("routing was off on 2 days, which aren't counted");
+  expect(say(sentences(p, NOW, 7, null))[0]).toContain("heatpipe was off on 2 days, which aren't counted");
   p.runs = p.runs.filter((r) => r.machine !== "here");
   p.routing = [];
   expect(say(sentences(p, NOW, 7, null))[0]).toBe("100% of the heavy work left the laptop");

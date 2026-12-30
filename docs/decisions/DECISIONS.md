@@ -237,3 +237,12 @@ and the kept caches, which later runs start from, are written as before.
 30 Dec 2026, active. GNOME's keyring without a password, as Omarchy sets it up, is a text file, and reads `\n` in it as a new line. Oracle's key came back changed a few
 minutes after it was stored, when the keyring read its file again. With real new lines in a value, its next write would also have spoiled the file for all other
 programs. So what holds anything but plain letters, digits and signs is stored as base64. A DigitalOcean token stays as it is.
+
+## D-30: One switch for all of heatpipe
+
+30 Dec 2026, active. `heatpipe off` and `heatpipe on` replace `heatpipe route off` and `route on`, which only stopped the commands that go to a machine by themselves:
+an agent that types `heatpipe run` still started one. Now that is refused with exit code 125, which agents already take as "run it here". It doesn't run the
+command on the laptop itself, because `run` promises an exact copy of the folder, and the command would work in the real one. Runs on a machine finish, and the machine then goes without its idle time, but only
+if it answers: one that is silent may have a run on it and has as long as ever. The switch has no end time, because the author wanted a plain on and off. It is a file, so the
+stand-ins can look at it without starting anything, a desktop's bar can watch it, and it outlasts a restart. The price: with heatpipe off, not even one command can be
+sent.

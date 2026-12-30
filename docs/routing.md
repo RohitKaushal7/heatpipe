@@ -5,14 +5,23 @@ code and files as if it had run on your laptop. It works the same way for script
 
 ## Turning it on
 
-`heatpipe init` suggests a list of commands and asks if you want routing. You can also turn it on later with `heatpipe route on`. Both add a hook
+`heatpipe init` suggests a list of commands and asks if you want routing. You can also turn it on later with `heatpipe on`. Both add a hook
 where it's missing, and ask before they do:
 
 - One line at the end of `~/.bashrc` or `~/.zshrc`. Codex reads it too.
 - A `SessionStart` hook in Claude Code's settings, because Claude Code doesn't take its `PATH` from your shell's startup file.
 
-Shells and agents that are already open don't change until you restart them. `heatpipe route off` turns routing off for the whole laptop right away,
-and `HEATPIPE=off` in front of a command skips it for that command. If heatpipe isn't installed, the line in your startup file does nothing.
+Shells and agents that are already open don't change until you restart them. If heatpipe isn't installed, the line in your startup file does nothing.
+
+## Running on your laptop instead
+
+- **One command:** put `HEATPIPE=off` in front of it.
+- **Everything:** `heatpipe off`, or `t` on the status page. It counts for the whole laptop right away, also in shells and agents that are open, and it
+  stays off after a restart, until `heatpipe on`.
+
+While heatpipe is off, `heatpipe run`, `shell`, `base build` and `init` stop with exit code 125 and say so, because they need a machine. A command that is
+already running on a machine finishes there, and so does one that is waiting for a machine. After that the machine is deleted without the usual idle time. A
+folder that you kept with `--keep` is still held for its hour, and `heatpipe shell --run` still opens it.
 
 ## Choosing the commands
 

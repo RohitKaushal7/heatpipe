@@ -178,9 +178,9 @@ function drawLead(s: Sheet, n: NowView, isOld: boolean, _now: number): number {
   const said = isOld ? askingAgain(n.heardAt) : more;
   const at = EDGE + lead.length + 3;
   if (n.isOff && !isOld) {
-    const what = "routing is off";
+    const what = "heatpipe is off";
     s.text(what, at, 3, C.bad, { bold: true });
-    const more = "heavy commands stay on the laptop. heatpipe route on";
+    const more = "commands run on the laptop";
     s.text(cut(more, s.width - EDGE - at - what.length - 2), at + what.length + 2, 3, C.soft);
   } else s.text(said, at, 3, C.cold);
 
@@ -564,6 +564,8 @@ function drawEnd(s: Sheet, v: View, n: NowView, now: number): void {
       ...(run?.state === "runs" ? [["x", "stop it"] as [string, string]] : []),
       ...(run?.state === "held" ? [["s", "shell in its folder"] as [string, string]] : []),
       ["tab", "next screen"],
+      // (with a run chosen the line is about that, and there is no room for more)
+      ...(run ? [] : [["t", n.isOff ? "turn on" : "turn off"] as [string, string]]),
       ["q", "quit"],
     ],
     now,

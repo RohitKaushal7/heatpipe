@@ -20,6 +20,7 @@ import { depsKey } from "../shared/deps.ts";
 import type { Changes } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { asTyped, FAILED, raise, say, write } from "./common.ts";
+import { refuseWhenOff } from "./turn.ts";
 
 export type RunOptions = {
   with: string[];
@@ -131,6 +132,7 @@ export function losses(what: string) {
 export async function inFolder(o: RunOptions, asShell: boolean): Promise<number> {
   const start = performance.now();
   const began = Date.now();
+  await refuseWhenOff(!asShell);
   const cwd = process.cwd();
   const quit = () => {
     if (!asShell) endBy("SIGINT");

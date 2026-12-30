@@ -159,8 +159,16 @@ export async function openPage(o: { source?: Source; drawer?: Drawer } = {}): Pr
     view = { ...view, said: { text, at: Date.now(), goesOn } };
     drawNow();
   };
-  async function act(what: { stop: string } | { down: string; force: boolean } | { open: string }): Promise<void> {
+  async function act(
+    what: { stop: string } | { down: string; force: boolean } | { open: string } | { turn: true },
+  ): Promise<void> {
     try {
+      if ("turn" in what) {
+        const text = await source.turn(shown.past.routing.at(-1)?.isOn === false);
+        shown.past = read();
+        await readConfig();
+        return say(text[0]!.toUpperCase() + text.slice(1));
+      }
       if ("open" in what) return say(await source.open(what.open));
       if ("stop" in what) {
         const run = shown.status?.running.find((r) => r.id === what.stop);

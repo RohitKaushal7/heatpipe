@@ -1,4 +1,4 @@
-import { chmodSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Use } from "../shared/protocol.ts";
 import { realClock, times } from "../shared/times.ts";
@@ -25,7 +25,7 @@ import { LinkLostError, openProject } from "./link.ts";
 import { ownKey } from "./make.ts";
 import type { FromDaemon, Need, Status, ToDaemon, Waiting } from "./messages.ts";
 import { sweepOutput } from "./output.ts";
-import { configDir, glanceFile, laptopId, socketDir, stateRoot } from "./places.ts";
+import { configDir, glanceFile, laptopId, offFile, socketDir, stateRoot } from "./places.ts";
 import { identity, waitsFor, whereIs } from "./process.ts";
 import type { MachineEntry } from "./rules.ts";
 import { GoneError } from "./run.ts";
@@ -125,6 +125,7 @@ export async function runDaemon(): Promise<void> {
     db.keepAccount(account);
     const keeper = makeKeeper(account, {
       ...{ cloud: cloudFor(account, token), db, clock: realClock, tag: `heatpipe-${id}`, fresh, isWaitedFor, notify },
+      isOff: () => existsSync(offFile()),
       keys: async (cloud) => [await cloud.addKey("heatpipe", key.public)],
       reach: (e, giveUp, about, letIn) => {
         // (at Oracle a machine that is told to go off costs next to nothing from then on, as with a watcher)

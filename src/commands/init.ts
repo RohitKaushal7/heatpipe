@@ -16,7 +16,7 @@ import { openDb } from "../laptop/db.ts";
 import { type Detected, detectProject } from "../laptop/detect.ts";
 import { configDir, stateRoot } from "../laptop/places.ts";
 import { installService } from "../laptop/service.ts";
-import { isOff, isSetUp } from "../laptop/stand-ins.ts";
+import { isSetUp } from "../laptop/stand-ins.ts";
 import { readToken } from "../laptop/token.ts";
 import { isElsewhere } from "../laptop/version.ts";
 import { dollars, newAccount, tokenFor } from "../setup/account.ts";
@@ -27,6 +27,7 @@ import { ownMachine, stillThere } from "../setup/own.ts";
 import { accountOf, configFile, nameOf } from "../setup/place.ts";
 import { FAILED, say, tilde, UsageError } from "./common.ts";
 import { offerHooks, switchOn } from "./route.ts";
+import { refuseWhenOff } from "./turn.ts";
 import { setUpWatcher } from "./watcher.ts";
 
 const { soft, dim } = words;
@@ -73,6 +74,7 @@ async function everything(
   guide: Guide,
   o: { account: string; host: string; piped: string },
 ): Promise<number> {
+  await refuseWhenOff();
   const account = await accountOf(cwd);
   if (account && o.account && o.account !== account.name && !o.host)
     throw new Error(
@@ -193,18 +195,14 @@ async function offerRouting(p: Resolved, guide: Guide): Promise<void> {
   const { route } = p.project;
   const rules = [...(route?.commands ?? []), ...(route?.renders ?? [])];
   if (rules.length === 0) return;
-  if ((await isSetUp()) && !(await isOff())) return switchOn(p); // (this project's rules are new)
+  if (await isSetUp()) return switchOn(p); // (this project's rules are new)
   const isWanted = await guide.yes({
     title: "Send heavy commands to the machine automatically?",
     about: [
       `You and your agents type them as usual, and they run on the machine: ${words.ink(rules.join(", "))}.`,
       "To run one on your laptop, put HEATPIPE=off in front of it.",
     ],
-    settled: (yes) => [
-      "Routing",
-      yes ? "on" : "off",
-      yes ? "off again: heatpipe route off" : "later: heatpipe route on",
-    ],
+    settled: (yes) => ["Routing", yes ? "on" : "off", yes ? "off again: heatpipe off" : "later: heatpipe on"],
   });
   if (!isWanted) return;
   await switchOn(p);

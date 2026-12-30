@@ -425,8 +425,8 @@ test("which commands stay on the laptop, for each way it can be set", () => {
   expect(stays(3000, 5000)).toMatch(/Stays local +under 5 s\n/);
   expect(stays(0, 0)).toMatch(/Stays local +nothing\n/);
   expect(stays(20_000, 500)).toContain("under 0.5 s, or 20 s with no machine up");
-  expect(stays(0, 0, "off")).toContain("Routing is off on this laptop.");
-  expect(stays(0, 0)).not.toContain("Routing is off");
+  expect(stays(0, 0, "off")).toContain("heatpipe is off on this laptop.");
+  expect(stays(0, 0)).not.toContain("heatpipe is off");
 });
 
 test("projects without a configuration are named, and only those", () => {
@@ -438,7 +438,7 @@ test("projects without a configuration are named, and only those", () => {
 
 test("the laptop: routing, waiting, output, the check, and where things are", () => {
   const { s, text } = draw({ on: LAPTOP });
-  expect(text).toMatch(/Routing +on\n/);
+  expect(text).toMatch(/Routing +on {3}t turns heatpipe off\n/);
   expect(text).toMatch(/Ran locally +nothing that a setting could change/);
   expect(text).toMatch(/Waiting +20 cents a minute {3}for the suggestions/);
   expect(text).toMatch(/Output +last 200 lines, for a week/);
@@ -446,7 +446,7 @@ test("the laptop: routing, waiting, output, the check, and where things are", ()
   expect(text).toMatch(/Record +~\/\.local\/state\/heatpipe/);
   expect(s.toString()).not.toContain("needs you");
   const other = (setup: Partial<Setup>) => draw({ on: LAPTOP, setup }).text;
-  expect(other({ routing: "off" })).toMatch(/Routing +off {3}heatpipe route on switches it on/);
+  expect(other({ routing: "off" })).toMatch(/Routing +off {3}heatpipe is off\. t turns it on/);
   expect(other({ routing: null })).toMatch(/Routing +never switched on/);
   expect(other({ keepsOutput: false })).toMatch(/Output +not kept/);
   expect(other({ check: null })).toMatch(/Check +none/);

@@ -3,7 +3,7 @@ import path from "node:path";
 import { openDb } from "./db.ts";
 import { plainForm, wordsOf } from "./heavy.ts";
 import hook from "./hook.sh" with { type: "text" };
-import { configDir, shareDir, stateRoot } from "./places.ts";
+import { configDir, offFile, shareDir, stateRoot } from "./places.ts";
 import standIn from "./stand-in.sh" with { type: "text" };
 import { ownCommand } from "./version.ts";
 
@@ -113,15 +113,15 @@ export async function refresh(at?: Places, o: { force?: boolean; carried?: strin
 
 /** Whether anybody has ever switched it on. */
 export const isSetUp = (share = shareDir()): Promise<boolean> => Bun.file(path.join(share, "made.json")).exists();
-export const isOff = (share = shareDir()): Promise<boolean> => Bun.file(path.join(share, "off")).exists();
-/** For the whole laptop, and at once: the stand-ins look each time. */
+export const isOff = (share = shareDir()): Promise<boolean> => Bun.file(offFile(share)).exists();
+/** For the whole laptop, and at once: the stand-ins, the commands and the daemon look each time. */
 export async function turn(on: boolean, at?: Places): Promise<void> {
   const p = at ?? (await usual());
   if ((await isOff(p.share)) !== on) return;
-  if (on) await rm(path.join(p.share, "off"), { force: true });
+  if (on) await rm(offFile(p.share), { force: true });
   else {
     await mkdir(p.share, { recursive: true });
-    await writeFile(path.join(p.share, "off"), "heatpipe route on switches it on again\n");
+    await writeFile(offFile(p.share), "heatpipe on turns it on again\n");
   }
   openDb(p.state).routingIs(on);
 }

@@ -1,5 +1,6 @@
 import type { RunRow } from "../laptop/db.ts";
 import type { Status } from "../laptop/messages.ts";
+import { isOff } from "../laptop/stand-ins.ts";
 import { brokenBase, watcherTrouble } from "../status/needs.ts";
 import { projectName } from "../status/past.ts";
 import { clean, cut } from "../status/sheet.ts";
@@ -36,14 +37,16 @@ export async function statusCommand(args: string[]): Promise<number> {
   const got = await askOnce({ t: "status" });
   if (got.t !== "status") throw new Error("heatpipe's daemon gave an unexpected answer");
   process.stdout.write(
-    args.length > 0 ? `${JSON.stringify(got.status, null, 2)}\n` : statusText(got.status, Date.now()),
+    args.length > 0 ? `${JSON.stringify(got.status, null, 2)}\n` : statusText(got.status, Date.now(), await isOff()),
   );
   return 0;
 }
 
 /** The same for a pipe, an agent, or a terminal without room for a page. */
-export function statusText(s: Status, now: number): string {
-  const lines: string[] = [];
+export function statusText(s: Status, now: number, isTurnedOff = false): string {
+  const lines: string[] = isTurnedOff
+    ? ["heatpipe is off: commands run on your laptop. Turn it on with heatpipe on", ""]
+    : [];
   for (const a of s.accounts) {
     if ("error" in a) {
       lines.push(`${a.account}: ${a.error}`);
@@ -71,7 +74,8 @@ export function statusText(s: Status, now: number): string {
   }
   for (const h of s.hands) lines.push(`${h.name.replace(/^host:/, "")}: ${h.up ? "connected" : "can't be reached"}`);
   for (const b of s.broken) lines.push(`! ${brokenBase(b)}`);
-  if (lines.length === 0) lines.push("no account is set up, or nothing has run yet");
+  if (s.accounts.length + s.hands.length + s.broken.length === 0)
+    lines.push("no account is set up, or nothing has run yet");
   if (s.kept.length > 0) lines.push("", "folder kept");
   for (const k of s.kept) lines.push(`  heatpipe shell --run ${k.id}  (${typed(k.command)}, ${span(k.for)} ago)`);
   if (s.running.length > 0) lines.push("", "running");

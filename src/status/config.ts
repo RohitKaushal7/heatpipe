@@ -631,7 +631,7 @@ function routeRows(s: Sheet, p: Pen, x: ProjectView, m: ConfigView): Row[] {
     };
     return { rank: i < 3 ? RANK.keep : RANK.more + 3, lines: [line] };
   });
-  const off = m.setup.routing === "on" ? [] : p.below("Routing is off on this laptop.", C.soft);
+  const off = m.setup.routing === "on" ? [] : p.below("heatpipe is off on this laptop.", C.soft);
   return [
     { rank: RANK.keep, lines: [title, ...off] },
     ...rules,
@@ -654,7 +654,6 @@ function laptopRows(p: Pen, m: ConfigView, o: Options, spots: Spot[]): Row[][] {
   const { setup } = m;
   const cents = Math.round(o.waitingCosts * 1000) / 10;
   const worth = cents >= 100 ? `$${o.waitingCosts.toFixed(2)}` : cents > 0 ? count(cents, "cent") : "nothing";
-  const hint = { note: "heatpipe route on switches it on" };
   const stayed = m.stayed.map((k) => `${k.runs} runs of ${k.project}: ${k.reason}`);
   const link: Row = { rank: RANK.keep, lines: [] };
   const { file } = setup;
@@ -674,8 +673,10 @@ function laptopRows(p: Pen, m: ConfigView, o: Options, spots: Spot[]): Row[][] {
       : [],
     [
       setup.routing === "on"
-        ? p.row(RANK.keep, "Routing", "on")
-        : p.row(RANK.keep, "Routing", setup.routing ?? "never switched on", hint),
+        ? p.row(RANK.keep, "Routing", "on", { note: "t turns heatpipe off" })
+        : setup.routing === "off"
+          ? p.row(RANK.keep, "Routing", "off", { note: "heatpipe is off. t turns it on" })
+          : p.row(RANK.keep, "Routing", "never switched on", { note: "heatpipe on switches it on" }),
       ...(stayed.length > 0 ? stayed : ["nothing that a setting could change"]).map((text, i) =>
         p.text(RANK.more, i === 0 ? "Ran locally" : "", text, stayed.length > 0 ? C.ink : C.dim, 3),
       ),

@@ -91,6 +91,7 @@ async function start(o: Partial<CloudAccount> = {}, state?: string) {
   const said: string[] = [];
   const waiting = new Set<string>();
   const slow = { reach: 0 };
+  const off = { is: false };
   const cloud = digitalOcean(fake.token, { api: fake.url, pause: 1 });
   const build = (): Keeper =>
     makeKeeper(account(o), {
@@ -104,10 +105,11 @@ async function start(o: Partial<CloudAccount> = {}, state?: string) {
         return box;
       },
       isWaitedFor: (name) => waiting.has(name),
+      isOff: () => off.is,
       notify: (title, text) => void notes.push(`${title}: ${text}`),
     });
   const s = {
-    ...{ clock, fake, db, cloud, boxes, notes, said, waiting, slow, build, dir },
+    ...{ clock, fake, db, cloud, boxes, notes, said, waiting, slow, off, build, dir },
     keeper: build(),
     say: (line: string) => void said.push(line),
     need: (maxMs = SIX) => s.keeper.need({ maxMs, say: s.say }),
@@ -206,6 +208,50 @@ test("the account's own idle time counts", async () => {
   expect(s.names().length).toBe(1);
   await s.pass(MIN);
   expect(s.names()).toEqual([]);
+});
+
+test("heatpipe turned off: a machine that nobody uses goes at once, and one in use when it is done", async () => {
+  const s = await start();
+  const idle = await s.need();
+  s.off.is = true;
+  expect((await s.keeper.status()).machines[0]!.goesAt).toBe(s.clock.now());
+  await s.keeper.tick();
+  expect([s.names(), s.boxes.get(idle.name)!.askedToClose]).toEqual([[], 1]);
+  for (const what of ["run", "command", "build"] as const) {
+    s.off.is = false;
+    const m = await s.need();
+    const box = s.boxes.get(m.name)!;
+    if (what === "run") box.work(true);
+    if (what === "command") s.waiting.add(m.name);
+    if (what === "build") box.building = true;
+    s.off.is = true;
+    await s.pass(HOUR, MIN);
+    expect([what, s.names()]).toEqual([what, [m.name]]);
+    box.work(false);
+    box.building = false;
+    s.waiting.clear();
+    await s.keeper.tick();
+    expect([what, s.names()]).toEqual([what, []]);
+  }
+});
+
+test("heatpipe turned off and a machine that doesn't answer: it has as long as ever, since a run may be on it", async () => {
+  for (const [wasBusy, until] of [
+    [true, HOUR],
+    [false, 10 * MIN],
+  ] as const) {
+    const s = await start();
+    const m = await s.need();
+    const box = s.boxes.get(m.name)!;
+    box.work(wasBusy);
+    await s.keeper.tick();
+    s.off.is = true;
+    for (let gone = MIN; gone < until - MIN; gone += MIN) {
+      box.silentFor = gone;
+      await s.pass(MIN);
+    }
+    expect([wasBusy, s.names()]).toEqual([wasBusy, [m.name]]);
+  }
 });
 
 test("in use, or with a command waiting for it, or building: never deleted, over 5 hours", async () => {

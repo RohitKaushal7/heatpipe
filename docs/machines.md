@@ -21,6 +21,7 @@ heatpipe doesn't start a machine if the monthly limit (`monthly_limit`) is reach
 - **After ten idle minutes** (`idle_minutes`). A machine isn't idle while a command is running, a result hasn't been fetched yet, `--keep` is holding
   a folder, or a project's base (its installed packages and caches) is being built. If the machine has something that the last saved image lacks,
   heatpipe saves it as a new image first. That takes a minute or two and costs about a cent.
+- **As soon as nothing uses it** while heatpipe is off (`heatpipe off`).
 - **Right away** if you run `heatpipe down`, or if heatpipe finds the machine switched off.
 
 A single run can take up to 6 hours (`max_run_hours`). `--max` changes that for one run, up to 22 hours.

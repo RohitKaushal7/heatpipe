@@ -49,6 +49,10 @@ const acts: Source = {
       ? { ok: true, message: `${name} is deleted` }
       : { ok: false, busy: true, message: `${name} is in use.` };
   },
+  async turn(on) {
+    done(`turn ${on}`);
+    return "turned off. Commands run on your laptop until you turn it on again.";
+  },
   leave: () => done("leave"),
 };
 

@@ -44,6 +44,8 @@ export type KeeperTools = Tools & {
   ): Promise<Reached>;
   /** A command is there that needs this machine, whether the machine knows it yet or not. */
   isWaitedFor(name: string): boolean;
+  /** The person has turned heatpipe off. */
+  isOff?(): boolean;
   /** For the person, whatever they are looking at. */
   notify(title: string, text: string): void;
 };
@@ -145,6 +147,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
   let sizes: Size[] | null = null;
   let ticking = false;
   const idle = () => a.idleMinutes * times().minute;
+  /** The same for a machine that answers. It isn't kept for the next command when there will be none. */
+  const idleNow = () => (d.isOff?.() ? 0 : idle());
   const page = (e: MachineEntry) => d.cloud.page(e.id ?? "");
   const now = () => d.clock.now();
   const ago = (at: number | undefined) => (at === undefined ? Number.POSITIVE_INFINITY : Math.abs(now() - at));
@@ -388,7 +392,8 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       ),
       imageReady: e.state === "saving" && d.db.images(a.name).some((i) => i.name === e.image && i.state === "ready"),
     };
-    const what = verdict(e, seen, now(), { idle: idle(), grace: 0 });
+    // (one that doesn't answer may have a run on it, so it has as long as ever)
+    const what = verdict(e, seen, now(), { idle: answers ? idleNow() : idle(), grace: 0 });
     if (what === "forget") {
       d.db.dropMachine(name, "the cloud doesn't know it any more", now());
       forget(name);
@@ -741,7 +746,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
           else if (use.building) why = "building a base";
           else {
             why = "idle";
-            goesAt = now() + Math.max(0, idle() - use.idleFor - (r?.useAge ?? 0));
+            goesAt = now() + Math.max(0, idleNow() - use.idleFor - (r?.useAge ?? 0));
           }
         }
         const { load, runs } = use ?? {};

@@ -7,7 +7,7 @@ import { downCommand } from "./commands/down.ts";
 import { imageCommand } from "./commands/image.ts";
 import { initCommand } from "./commands/init.ts";
 import { removeCommand } from "./commands/remove.ts";
-import { caughtCommand, routeCommand, whyCommand } from "./commands/route.ts";
+import { caughtCommand, turnCommand, whyCommand } from "./commands/route.ts";
 import { runCommand } from "./commands/run.ts";
 import { shellCommand } from "./commands/shell.ts";
 import { statusCommand } from "./commands/status.ts";
@@ -38,9 +38,12 @@ const HELP = `heatpipe runs a command on another machine, in an exact copy of yo
   heatpipe shell --run RUN
       open a terminal in the folder of a failed run that was started with --keep
 
-  heatpipe route on|off
-      turn routing on or off. With routing on, the commands on a project's list go to the machine automatically.
-      To run one of them on your laptop, put HEATPIPE=off in front of it
+  heatpipe off
+      turn heatpipe off: every command runs on your laptop, and heatpipe run is refused. A machine that is up finishes what it is
+      running and is then deleted. It stays off, also after a restart, until you turn it on.
+      To run a single command on your laptop, put HEATPIPE=off in front of it
+  heatpipe on
+      turn it on again. The commands on a project's list then go to the machine automatically (routing)
   heatpipe why -- <command...>
       show where a command would run, and why
 
@@ -87,7 +90,7 @@ async function main(args: string[]): Promise<number> {
   if (first === "init") return initCommand(args.slice(1));
   if (first === "allow") return allowCommand(args.slice(1));
   if (first === "watcher") return watcherCommand(args.slice(1));
-  if (first === "route") return routeCommand(args.slice(1));
+  if (first === "on" || first === "off") return turnCommand(first === "on", args.slice(1));
   if (first === "why") return whyCommand(args.slice(1));
   if (first === "caught") return caughtCommand(args.slice(1)); // (the stand-ins call it)
   if (first === "check") return checkCommand(); // (a timer runs it)

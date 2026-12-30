@@ -17,6 +17,9 @@ export function shareDir(): string {
   return path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "heatpipe");
 }
 
+/** Is there while heatpipe is turned off. The stand-ins look for it, and a desktop's bar watches it. */
+export const offFile = (share = shareDir()) => path.join(share, "off");
+
 /** Where the sockets are. Short, because a socket's path may have 107 bytes and no more, and closed to others, because whoever
  * can open one can run commands on the machine. */
 export function socketDir(): string {

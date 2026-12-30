@@ -27,6 +27,7 @@ import { inputOf, setForIt } from "../laptop/variables.ts";
 import { type Guide, openGuide, words } from "../setup/guide.ts";
 import { asTyped, say, tilde, UsageError } from "./common.ts";
 import { inFolder, nameOnce, parseRun } from "./run.ts";
+import { OffError, turnTo } from "./turn.ts";
 
 type Plan = {
   p: Resolved;
@@ -186,6 +187,7 @@ export async function caughtCommand(argv: string[]): Promise<number> {
   } catch (e) {
     // With `ran`, or without a word from the machine, the command may have done something there already.
     if (e instanceof RunnerError ? e.ran : isSent) throw e;
+    if (e instanceof OffError) return runHere(argv); // (since the stand-in looked)
     isGivenUp = true;
     job.catch(() => {});
     if (e instanceof LaterError)
@@ -247,7 +249,7 @@ export async function whyCommand(args: string[]): Promise<number> {
   const may = mayGoTo(p).map((a) => a.name);
   const before = may.slice(0, may.indexOf(ready ?? "")).map((n) => `"${n}"`);
   const not = before.length > 0 ? `. ${before.join(" and ")} would be tried first, but isn't up` : "";
-  if (await isOff()) tell("on your laptop: routing is off. Turn it on with heatpipe route on");
+  if (await isOff()) tell("on your laptop: heatpipe is off. Turn it on with heatpipe on");
   else if (process.env.HEATPIPE === "off") tell("on your laptop: HEATPIPE=off is set");
   else if (verdict.where === "here") tell(`on your laptop: ${verdict.why}`);
   else if (ready !== null)
@@ -261,19 +263,17 @@ export async function whyCommand(args: string[]): Promise<number> {
   return 0;
 }
 
-/** `heatpipe route on` and `off`. */
-export async function routeCommand(args: string[]): Promise<number> {
-  const [what, more] = args;
-  if ((what !== "on" && what !== "off") || more) throw new UsageError("heatpipe route on|off");
-  if (what === "off") {
-    await turn(false);
-    say("heatpipe: routing is off. Every command runs on your laptop until you run heatpipe route on.");
+/** `heatpipe on` and `heatpipe off`. */
+export async function turnCommand(on: boolean, args: string[]): Promise<number> {
+  if (args.length > 0) throw new UsageError(`heatpipe ${on ? "on" : "off"}`);
+  if (!on || (await isOff())) {
+    say(`heatpipe: ${await turnTo(on)}`);
     return 0;
   }
-  const p = await resolveProject(process.cwd(), configDir()).catch(() => null);
-  await switchOn(p);
-  say("heatpipe: routing is on. Commands on a project's list go to the machine automatically.");
-  const guide = openGuide({ stopped: "Stopped. Run heatpipe route on again to be asked again." });
+  // It is on, so this is about the commands that go there by themselves: they may never have been set up.
+  await switchOn(await resolveProject(process.cwd(), configDir()).catch(() => null));
+  say("heatpipe: on. Commands on a project's list go to the machine automatically.");
+  const guide = openGuide({ stopped: "Stopped. Run heatpipe on again to be asked again." });
   await offerHooks(guide);
   guide?.close();
   return 0;
@@ -292,7 +292,7 @@ export async function offerHooks(guide: Guide | null): Promise<void> {
       say(`   For ${h.what}, heatpipe adds this to ${tilde(h.file)}:`);
       say(`      ${h.shown}`);
     }
-    say("   To add them, run heatpipe route on in a terminal.");
+    say("   To add them, run heatpipe on in a terminal.");
     return;
   }
   let isAdded = false;
@@ -307,7 +307,7 @@ export async function offerHooks(guide: Guide | null): Promise<void> {
       guide.settle([
         "Hook",
         `${isWanted ? "added" : "not added"} for ${h.what}`,
-        isWanted ? tilde(h.file) : "later: heatpipe route on",
+        isWanted ? tilde(h.file) : "later: heatpipe on",
       ]);
     isAdded ||= isWanted && !problem;
   }

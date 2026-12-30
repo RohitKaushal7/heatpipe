@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { tilde } from "../commands/common.ts";
 import { deleteMachine } from "../commands/down.ts";
+import { turnTo } from "../commands/turn.ts";
 import { askDaemon } from "../laptop/ask.ts";
 import { readWaitingCosts } from "../laptop/config.ts";
 import { openDb, type Past, type RunRow } from "../laptop/db.ts";
@@ -34,6 +35,8 @@ export type Source = {
   stop(r: RunRow): string;
   /** Deletes a machine that heatpipe made. Without `force` it doesn't while something needs it. */
   down(name: string, force: boolean): Promise<Down>;
+  /** Turns heatpipe on or off, and says what that means. */
+  turn(on: boolean): Promise<string>;
   leave(): void;
 };
 
@@ -97,6 +100,7 @@ export function fromDaemon(): Source {
     open: async (file) => (existsSync(file) ? openFile(file) : `${tilde(file)} no longer exists.`),
     stop: stopCommand,
     down: (name, force) => deleteMachine({ name, force }),
+    turn: turnTo,
     leave() {
       left = true;
       hangUp();

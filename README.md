@@ -44,8 +44,9 @@ allow`.
 | `heatpipe remove ACCOUNT`          | remove heatpipe from a machine of your own                                    |
 
 With routing on, you don't have to type `heatpipe run`. Heavy commands such as `pnpm test` go to the machine automatically, whether you or a coding
-agent runs them. `heatpipe init` suggests which commands, and `heatpipe route on` and `heatpipe route off` switch it on and off. See
-[docs/routing.md](docs/routing.md).
+agent runs them. `heatpipe init` suggests which commands. See [docs/routing.md](docs/routing.md).
+
+`heatpipe off` keeps everything on your laptop until you run `heatpipe on`.
 
 [docs/status.md](docs/status.md) explains what `heatpipe status` shows. `heatpipe help` lists all the commands.
 

@@ -165,7 +165,7 @@ On the last line, the key in ink and what it does in dim. Only keys that do some
 
 ## Questions
 
-`heatpipe init`, `allow`, `watcher` and `route on` ask a person in their own terminal, one question after the other, and it stays there to be read again. An agent
+`heatpipe init`, `allow`, `watcher` and `on` ask a person in their own terminal, one question after the other, and it stays there to be read again. An agent
 never sees any of this: without a terminal it gets plain text. The code is `src/setup/guide.ts`.
 
 - **A line on the left** holds all of it together, with a dot for each question. It gets warmer with every answer, which is the one place where heat stands for how

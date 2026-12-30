@@ -424,7 +424,7 @@ export function sentences(p: Past, now: number, n: Range, learned: Learned<numbe
 
 function whatLeft(l: Stayed): Sentence {
   const why = l.reasons.map(([words, n]) => `${n} ${words}`).join(", ");
-  const off = `routing was off on ${count(l.offDays, "day")}, which ${l.offDays === 1 ? "isn't" : "aren't"} counted`;
+  const off = `heatpipe was off on ${count(l.offDays, "day")}, which ${l.offDays === 1 ? "isn't" : "aren't"} counted`;
   return {
     lead: `${percent(l.share)} of the heavy work left the laptop`,
     rest: l.offDays > 0 ? off : l.stayed > 0 ? `${l.stayed} stayed: ${why}` : "",

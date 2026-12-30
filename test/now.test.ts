@@ -502,17 +502,17 @@ test("a heavy command that stayed is among the finished ones, on the laptop, wit
   expect(draw(FLEETS.one).s.toString()).toContain("this month");
 });
 
-test("routing that is switched off is said at the top, and the wire from the laptop is cut", () => {
+test("that heatpipe is off is said at the top, and the wire from the laptop is cut", () => {
   const off = { ...pastOf(FLEETS.one, NOW), routing: [{ at: NOW - DAY, isOn: true }, { at: NOW - MINUTE, isOn: false }] }; // biome-ignore format: a line
   const { s } = draw(FLEETS.one, { past: off });
-  const at = s.find("routing is off")!;
+  const at = s.find("heatpipe is off")!;
   expect([at.y, s.at(at.x, at.y).fg, s.at(at.x, at.y).bold]).toEqual([3, C.bad, true]);
-  expect(s.lines()[3]).toContain("heavy commands stay on the laptop. heatpipe route on");
+  expect(s.lines()[3]).toContain("commands run on the laptop");
   const wire = s.lines()[rowOf(s, "47°")]!.slice(16, 28);
   expect(wire).toMatch(/^━╸ +╺━+/);
   const on = { ...off, routing: [{ at: NOW - DAY, isOn: false }, { at: NOW - MINUTE, isOn: true }] }; // biome-ignore format: a line
-  expect(draw(FLEETS.one, { past: on }).s.toString()).not.toContain("routing is off");
-  for (const size of SIZES) expect(draw(FLEETS.one, { past: off, size }).s.toString()).toContain("routing is off");
+  expect(draw(FLEETS.one, { past: on }).s.toString()).not.toContain("heatpipe is off");
+  for (const size of SIZES) expect(draw(FLEETS.one, { past: off, size }).s.toString()).toContain("heatpipe is off");
 });
 
 test("what a shell was given is shown, not the shell, and what was typed above its output", () => {

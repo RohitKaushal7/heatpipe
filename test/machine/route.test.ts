@@ -42,7 +42,7 @@ async function start(o: Parameters<typeof cloudy>[1] & { route?: string; project
   await write(s.dir, { "heavy.ts": HEAVY, ".gitignore": "out/\n" });
   plain(s.dir, "git", "add", "-A");
   plain(s.dir, "git", "commit", "-qm", "heavy");
-  expect((await s.l.heatpipe(s.dir, ["route", "on"])).code).toBe(0);
+  expect((await s.l.heatpipe(s.dir, ["on"])).code).toBe(0);
   const { key } = await resolveProject(s.dir, s.l.configDir);
   return { ...s, scratch, key };
 }
@@ -376,7 +376,8 @@ test.concurrent("heatpipe why says where a command would run and because of what
   expect([s.names(), s.l.daemon()]).toEqual([[], null]);
   await s.l.heatpipe(s.dir, ["run", "--", "true"]);
   expect(await why("bun", "heavy.ts")).toContain("on the machine: one is up");
-  await s.l.heatpipe(s.dir, ["route", "off"]);
-  expect(await why("bun", "heavy.ts")).toContain("routing is off");
+  await s.l.heatpipe(s.dir, ["off"]);
+  expect(await why("bun", "heavy.ts")).toContain("heatpipe is off");
+  expect(await until(() => s.names().length === 0)).toBe(true); // (its ten idle minutes aren't waited for)
   expect((await go(s, "bun heavy.ts")).out).toBe("here\n");
 }, 60_000);

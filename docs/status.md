@@ -122,6 +122,7 @@ After you switch to a smaller machine, only the minutes on that machine and on l
 | `d`                 | on Machines: delete the machine, like `heatpipe down`                                                    |
 | `s`                 | open a shell in the folder of a run that failed with `--keep`                                            |
 | `←` `→`, `r`        | on History: select a day, and switch between 7 and 30 days                                               |
+| `t`                 | turn heatpipe off, or on again, like `heatpipe off` and `heatpipe on`                                    |
 | `e`                 | on Config: open the file that the selected account or project is written in                              |
 | `esc`, `q`          | clear the selection, quit                                                                                |
 
@@ -138,7 +139,9 @@ After you switch to a smaller machine, only the minutes on that machine and on l
 - **`heatpipe status --follow`**, for as long as someone is looking closely. It prints one line of JSON with each machine, its account, cores and
   commands, the day in steps of five minutes, the latest commands and what each account has cost this month. When any of that changes it prints another
   line, at most once a second. It doesn't start a daemon, and it ends when the program that started it ends.
-- **`heatpipe stop RUN`** and **`heatpipe down --force MACHINE`**, for buttons.
+- **`off` in `~/.local/share/heatpipe`** (or in `$XDG_DATA_HOME/heatpipe`): this file is there while heatpipe is turned off, and only then. It is
+  there after a restart too, when no daemon has run yet.
+- **`heatpipe stop RUN`**, **`heatpipe down --force MACHINE`**, **`heatpipe off`** and **`heatpipe on`**, for buttons.
 
 `src/status/glance.ts` defines the format of both. The field `v` goes up when there is a change that readers have to know about.
 

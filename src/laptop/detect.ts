@@ -90,7 +90,7 @@ async function write(
   const route =
     f.heavy.length > 0 || renders
       ? `
-# With routing on (heatpipe route on), these commands go to the machine automatically. To run one on your laptop, put HEATPIPE=off in front.
+# With routing on (heatpipe on), these commands go to the machine automatically. To run one on your laptop, put HEATPIPE=off in front.
 [route]
 commands = ${list(f.heavy)}
 ${renders}`
