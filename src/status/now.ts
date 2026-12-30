@@ -1,6 +1,6 @@
 import { C, faded, heat } from "./colors.ts";
 import { askingAgain, drawFoot, EDGE, isLate, isSaid } from "./frame.ts";
-import { about, gist, hoursOf } from "./past.ts";
+import { about, gist } from "./past.ts";
 import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import { type MachineNow, type NowView, type RunNow, shortName } from "./views.ts";
@@ -16,7 +16,7 @@ const WINDOW = 150 * SECOND;
 const STEP = 5 * SECOND;
 
 /** Where the wire leaves the laptop and where it forks, where the groups hang, and where they begin. */
-const [OUT, FORK, SPINE, LEFT] = [16, 21, 26, 28];
+const [OUT, FORK, SPINE, LEFT] = [16, 24, 26, 28];
 /** Over so many degrees the laptop stands on a red line. */
 const HOT = 70;
 /** The widest a machine's cores get. */
@@ -517,6 +517,12 @@ function drawNothing(s: Sheet, n: NowView, y: number): number {
   return y + 2;
 }
 
+/** Time in the fewest letters: "44m", "5.9h", "120h". */
+function brief(ms: number): string {
+  const [minutes, hours] = [Math.round(ms / MINUTE), ms / (60 * MINUTE)];
+  if (minutes < 60) return ms < MINUTE ? "<1m" : `${minutes}m`;
+  return hours >= 9.95 ? `${Math.round(hours)}h` : `${hours.toFixed(1)}h`;
+}
 const ends = { one: "━", first: "┏", last: "┗", between: "┣", past: "┃" };
 /** The laptop, and the wire that forks to each machine. Gives the line after the last thing it wrote. */
 function drawLaptop(
@@ -534,12 +540,20 @@ function drawLaptop(
   if (n.degrees !== null) s.text(`${n.degrees}°`, n.degrees > 99 ? 8 : 9, mid, C.ink, { bold: true });
   s.text("this laptop", 5, mid + 3, C.soft);
   let end = mid + 4;
-  // What it was spared, if that costs the finished ones no line they need.
-  if (n.workThisMonth > MINUTE && (mid + 8 <= at.below || at.foot - (mid + 9) > FINISHED)) {
-    s.text(`${hoursOf(n.workThisMonth)} of work`, 5, mid + 5, C.soft);
-    s.text(n.share === null ? "moved off it" : "moved off it,", 5, mid + 6, C.dim);
-    s.text(n.share === null ? "this month" : `${Math.round(n.share * 100)}% of all`, 5, mid + 7, C.dim);
-    end = mid + 8;
+  // What it was spared, if that costs the finished ones no line they need: the CPU time, and how long all its cores would have
+  // been busy with that. Each line says one thing, as there is no room for a sentence.
+  const spared = Object.entries(n.spared).filter(([, coreMs]) => coreMs >= MINUTE);
+  const under = mid + 6 + spared.length;
+  if (spared.length > 0 && (under <= at.below || at.foot - (under + 1) > FINISHED)) {
+    s.text("Load spared", 5, mid + 5, C.soft);
+    const wide = Math.max(...spared.map(([, coreMs]) => brief(coreMs).length));
+    for (const [i, [since, coreMs]] of spared.entries()) {
+      const [y, to] = [mid + 6 + i, 11 + wide];
+      s.text(since, 5, y, C.dim);
+      s.right(brief(coreMs), to, y, C.ink);
+      s.text(`(${brief(coreMs / n.cores)})`, to + 1, y, C.dim);
+    }
+    end = under;
   }
 
   const machines = groups.map((g) => g.machine);

@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { type Account, isCloud, type Listed } from "../laptop/config.ts";
 import { HERE, type MinuteRow, type Past, type RunRow } from "../laptop/db.ts";
 import { GOING, type Status, type Waiting } from "../laptop/messages.ts";
@@ -30,7 +31,6 @@ import {
   type Range,
   type Sentence,
   sentences,
-  stayed,
   typicalStart,
   work,
 } from "./past.ts";
@@ -93,10 +93,10 @@ export type NowView = {
   /** What runs or waits, the oldest first, then what is over, the newest first. */
   runs: RunNow[];
   degrees: number | null;
-  /** Core-ms, on machines. */
-  workThisMonth: number;
-  /** How much of the heavy work of 30 days left the laptop, from 0 to 1. Null: heatpipe didn't decide about any. */
-  share: number | null;
+  /** What the laptop was spared, in core-ms: the work on machines. */
+  spared: { today: number; month: number };
+  /** The laptop's own. */
+  cores: number;
   /** Heavy commands were switched to stay on the laptop. */
   isOff: boolean;
   /** When the daemon said this. 0: it hasn't said anything yet. */
@@ -130,6 +130,7 @@ export function nowView(
   heardAt: number,
   degrees: number | null,
   trouble: string | null = null,
+  cores = availableParallelism(),
 ): NowView {
   const typical = typicalStart(p);
   const recorded = new Map(p.machines.map((m) => [m.name, m]));
@@ -219,7 +220,8 @@ export function nowView(
   const running = (s?.running ?? p.runs.filter((r) => r.endedAt === null)).toSorted((a, b) => a.at - b.at);
   const held = new Set((s?.kept ?? []).map((k) => k.id));
   const over = p.runs.filter((r) => r.endedAt !== null).toSorted((a, b) => b.endedAt! - a.endedAt!);
-  const from = monthStart(heardAt || Date.now());
+  const at = heardAt || Date.now();
+  const sparedSince = (from: number) => onMachines(over).reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0);
   return {
     needs: s ? needsOf(s) : [],
     trouble,
@@ -230,10 +232,9 @@ export function nowView(
       ...waiting.toSorted((a, b) => (a.room?.nth ?? 0) - (b.room?.nth ?? 0)),
       ...over.slice(0, OVER).map((r) => runOf(r, held.has(r.id) ? "held" : "over")),
     ],
-    share: stayed(p, heardAt || Date.now(), 30)?.share ?? null,
     isOff: p.routing.at(-1)?.isOn === false,
-    workThisMonth: onMachines(over).reduce((sum, r) => sum + (r.at >= from ? work(r) : 0), 0),
-    ...{ degrees, heardAt, live: s?.live === true },
+    spared: { today: sparedSince(dayStarts(at, 1)[0]!), month: sparedSince(monthStart(at)) },
+    ...{ cores, degrees, heardAt, live: s?.live === true },
   };
 }
 

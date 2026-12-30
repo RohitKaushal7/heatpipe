@@ -12,9 +12,9 @@ exports[`one at 80 by 24 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂        10 of 32 GB
      this laptop          │ ● ffmpeg -i take-4.mov -pre…  5.1 cores    1m 4s
                           │ ● cargo build --release       6.6 cores      21s
-     21 h of work         ╰ ● pnpm test packages/web      3.4 cores       9s
-     moved off it
-     this month
+     Load spared          ╰ ● pnpm test packages/web      3.4 cores       9s
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ──────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
@@ -34,13 +34,13 @@ exports[`three at 80 by 24 1`] = `
     4 runs on 2 machines   1 more starting
 
 
-                     ┏━━━━━ kvqmna  ▌▌▌▌▌▌▌▌               14 of 16   3m 46s
-                     ┃    │ ● ffmpeg -i take-4.mov -pre…  5.1 cores    1m 4s
-                     ┃    │ ● cargo build --release       6.6 cores      21s
-     ╭─────────╮     ┃    ╰ ● pnpm test packages/web      3.4 cores       9s
-     │   47°   │━━━━━╋━━━━━ xhdwtr  ▌▌▌▌                            starting
-     ╰─────────╯     ┃    ╰ ◌ go test ./...            waits for the machine
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┗━━━━━ attic   ▌▌▌▌▌▌                  3 of 12    yours
+                        ┏━━ kvqmna  ▌▌▌▌▌▌▌▌               14 of 16   3m 46s
+                        ┃ │ ● ffmpeg -i take-4.mov -pre…  5.1 cores    1m 4s
+                        ┃ │ ● cargo build --release       6.6 cores      21s
+     ╭─────────╮        ┃ ╰ ● pnpm test packages/web      3.4 cores       9s
+     │   47°   │━━━━━━━━╋━━ xhdwtr  ▌▌▌▌                            starting
+     ╰─────────╯        ┃ ╰ ◌ go test ./...            waits for the machine
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┗━━ attic   ▌▌▌▌▌▌                  3 of 12    yours
      this laptop          ╰ ● python train.py --epochs 3  2.8 cores   1m 48s
 
     Finished  ──────────────────────────────────────────────────────────────
@@ -61,18 +61,18 @@ exports[`seven at 80 by 24 1`] = `
     6 runs on 4 machines   1 more starting
 
 
-                     ┏━━━━━ wmfrtb  ▌▌▌▌▌▌▌▌▌▌▌▌▌          21 of 32   22m 0s
-                     ┃    ╰ ● pnpm test --shard 1/2      21.0 cores      52s
-                     ┣━━━━━ bqznsk  ▌▌▌                      0 of 8   builds
-     ╭─────────╮     ┣━━━━━ mjgvcd  ▌▌                       0 of 4     idle
-     │   47°   │━━━━━╋━━━━━ txpdgh  ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌   37 of 48    5m 0s
-     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2      37.0 cores      52s
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┣━━━━━ kvqmna  ▌▌▌▌▌▌▌                14 of 16   3m 46s
-     this laptop     ┃    ╰   and 3 more
-                     ┣━━━━━ xhdwtr  ▌▌▌                             starting
-     21 h of work    ┃    ╰ ◌ go test ./...            waits for the machine
-     moved off it    ┗━━━━━ attic   ▌▌▌▌▌                   3 of 12    yours
-     this month           ╰ ● python train.py --epochs 3  2.8 cores   1m 48s
+                        ┏━━ wmfrtb  ▌▌▌▌▌▌▌▌▌▌▌▌▌          21 of 32   22m 0s
+                        ┃ ╰ ● pnpm test --shard 1/2      21.0 cores      52s
+                        ┣━━ bqznsk  ▌▌▌                      0 of 8   builds
+     ╭─────────╮        ┣━━ mjgvcd  ▌▌                       0 of 4     idle
+     │   47°   │━━━━━━━━╋━━ txpdgh  ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌   37 of 48    5m 0s
+     ╰─────────╯        ┃ ╰ ● pnpm test --shard 2/2      37.0 cores      52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┣━━ kvqmna  ▌▌▌▌▌▌▌                14 of 16   3m 46s
+     this laptop        ┃ ╰   and 3 more
+                        ┣━━ xhdwtr  ▌▌▌                             starting
+     Load spared        ┃ ╰ ◌ go test ./...            waits for the machine
+     today 2.1h (15m)   ┗━━ attic   ▌▌▌▌▌                   3 of 12    yours
+     month  21h (2.6h)    ╰ ● python train.py --epochs 3  2.8 cores   1m 48s
 
     Finished  ──────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
@@ -93,9 +93,9 @@ exports[`none at 80 by 24 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ──────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web       shop      on hgpgfv    3.3 cores      12s
@@ -147,9 +147,9 @@ exports[`one at 97 by 29 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                10 of 32 GB
      this laptop          │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
                           │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
-     21 h of work         ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
-     moved off it
-     this month
+     Load spared          ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ───────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
@@ -174,19 +174,19 @@ exports[`three at 97 by 29 1`] = `
     4 runs on 2 machines   1 more starting
 
 
-                     ┏━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                 14 of 16 10/32 GB  3m 46s
-                     ┃    │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
-                     ┃    │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
-                     ┃    ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
-     ╭─────────╮     ┃
-     │   47°   │━━━━━╋━━━━━ xhdwtr c-8     ▌▌▌▌                                      starting
-     ╰─────────╯     ┃    ╰ ◌ go test ./...               ledger        waits for the machine
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃
-     this laptop     ┗━━━━━ attic          ▌▌▌▌▌▌                    3 of 12 39/64 GB   yours
+                        ┏━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                 14 of 16 10/32 GB  3m 46s
+                        ┃ │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
+                        ┃ │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
+                        ┃ ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     ╭─────────╮        ┃
+     │   47°   │━━━━━━━━╋━━ xhdwtr c-8     ▌▌▌▌                                      starting
+     ╰─────────╯        ┃ ╰ ◌ go test ./...               ledger        waits for the machine
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┃
+     this laptop        ┗━━ attic          ▌▌▌▌▌▌                    3 of 12 39/64 GB   yours
                           ╰ ● python train.py --epoc…   forecast   2.8 cores  38.0 GB  1m 48s
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ───────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
@@ -206,19 +206,19 @@ exports[`seven at 97 by 29 1`] = `
     6 runs on 4 machines   1 more starting
 
 
-                     ┏━━━━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌           21 of 32 20/64 GB  22m 0s
-                     ┃    ╰ ● pnpm test --shard 1/2         shop  21.0 cores  19.0 GB     52s
-                     ┣━━━━━ bqznsk g-8     ▌▌▌▌                       0 of 8  1/32 GB  builds
-     ╭─────────╮     ┣━━━━━ mjgvcd c-4     ▌▌                         0 of 4   1/8 GB    idle
-     │   47°   │━━━━━╋━━━━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌    37 of 48 32/96 GB   5m 0s
-     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2         shop  37.0 cores  31.0 GB     52s
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┣━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌                  14 of 16 10/32 GB  3m 46s
-     this laptop     ┃    │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
-                     ┃    │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
-     21 h of work    ┃    ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
-     moved off it    ┣━━━━━ xhdwtr c-8     ▌▌▌▌                                      starting
-     this month      ┃    ╰ ◌ go test ./...               ledger        waits for the machine
-                     ┗━━━━━ attic          ▌▌▌▌▌                     3 of 12 39/64 GB   yours
+                        ┏━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌           21 of 32 20/64 GB  22m 0s
+                        ┃ ╰ ● pnpm test --shard 1/2         shop  21.0 cores  19.0 GB     52s
+                        ┣━━ bqznsk g-8     ▌▌▌▌                       0 of 8  1/32 GB  builds
+     ╭─────────╮        ┣━━ mjgvcd c-4     ▌▌                         0 of 4   1/8 GB    idle
+     │   47°   │━━━━━━━━╋━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌    37 of 48 32/96 GB   5m 0s
+     ╰─────────╯        ┃ ╰ ● pnpm test --shard 2/2         shop  37.0 cores  31.0 GB     52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┣━━ kvqmna c-16    ▌▌▌▌▌▌▌                  14 of 16 10/32 GB  3m 46s
+     this laptop        ┃ │ ● ffmpeg -i take-4.mov -…       reel   5.1 cores   1.9 GB   1m 4s
+                        ┃ │ ● cargo build --release       engine   6.6 cores   4.9 GB     21s
+     Load spared        ┃ ╰ ● pnpm test packages/web        shop   3.4 cores   2.1 GB      9s
+     today 2.1h (15m)   ┣━━ xhdwtr c-8     ▌▌▌▌                                      starting
+     month  21h (2.6h)  ┃ ╰ ◌ go test ./...               ledger        waits for the machine
+                        ┗━━ attic          ▌▌▌▌▌                     3 of 12 39/64 GB   yours
                           ╰ ● python train.py --epoc…   forecast   2.8 cores  38.0 GB  1m 48s
 
     Finished  ───────────────────────────────────────────────────────────────────────────────
@@ -243,9 +243,9 @@ exports[`none at 97 by 29 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ───────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web               shop      on hgpgfv     3.3 cores   4.1 GB     12s
@@ -275,9 +275,9 @@ exports[`full at 97 by 29 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                27 of 32 GB
      this laptop          │ ● pnpm test packages/pla…       shop   8.1 cores  13.1 GB  2m 51s
                           ╰ ● pnpm test packages/core       shop   6.2 cores  12.4 GB  1m 36s
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Waiting for room                                                            needs  starts
     ◌ pnpm test packages/reel              shop                               13.0 GB   ~30 s
@@ -307,9 +307,9 @@ exports[`one at 123 by 38 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▃▃  10 of 32 GB
      this laptop          │ ● ffmpeg -i take-4.mov …       reel      ▏         ▄▅▄▄▄▃▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
                           │ ● cargo build --release      engine      ▏          ▏     ▄▄▄▄▄  6.6 cores   4.9 GB     21s
-     21 h of work         ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
-     moved off it
-     this month
+     Load spared          ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web              shop      on hgpgfv    12 min ago                  3.3 cores   4.1 GB     12s
@@ -343,22 +343,22 @@ exports[`three at 123 by 38 1`] = `
     4 runs on 2 machines   1 more starting
 
                                                                      2 min      1 min   now
-                     ┏━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s     ▏          ▏
-                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▄▇▆▆▅▇▅▆▇▅▄  14 of 16 cores
-                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▃▃  10 of 32 GB
-                     ┃    │ ● ffmpeg -i take-4.mov …       reel      ▏         ▄▅▄▄▄▃▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
-                     ┃    │ ● cargo build --release      engine      ▏          ▏     ▄▄▄▄▄  6.6 cores   4.9 GB     21s
-                     ┃    ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
-                     ┃                                               ▏          ▏
-     ╭─────────╮     ┃                                               ▏          ▏
-     │   47°   │━━━━━╋━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s  ▏
-     ╰─────────╯     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                          ━━━━━━━━━━━━━━━━━━━━━━━━━━
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                              ▏          ▏
-     this laptop     ┃    ╰ ◌ go test ./...              ledger  waits for the machine                              11s
-                     ┃                                               ▏          ▏
-     21 h of work    ┃                                               ▏          ▏
-     moved off it    ┗━━━━━ attic  your own  in use                  ▏          ▏
-     this month           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                cpu ▁▁▁▁▁▁▂▁▁▂▁▁▂▂▂▂▁▂▁▁▁▂▁▂▁▂  3 of 12 cores
+                        ┏━━ heatpipe-kvqmna  c-16  up 3 min 46 s     ▏          ▏
+                        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▄▇▆▆▅▇▅▆▇▅▄  14 of 16 cores
+                        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▃▃  10 of 32 GB
+                        ┃ │ ● ffmpeg -i take-4.mov …       reel      ▏         ▄▅▄▄▄▃▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                        ┃ │ ● cargo build --release      engine      ▏          ▏     ▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                        ┃ ╰ ● pnpm test packages/web       shop      ▏          ▏        ▃▃  3.4 cores   2.1 GB      9s
+                        ┃                                            ▏          ▏
+     ╭─────────╮        ┃                                            ▏          ▏
+     │   47°   │━━━━━━━━╋━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s  ▏
+     ╰─────────╯        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂                          ━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┃ │ ▂▂ ▂▂ ▂▂ ▂▂                              ▏          ▏
+     this laptop        ┃ ╰ ◌ go test ./...              ledger  waits for the machine                              11s
+                        ┃                                            ▏          ▏
+     Load spared        ┃                                            ▏          ▏
+     today 2.1h (15m)   ┗━━ attic  your own  in use                  ▏          ▏
+     month  21h (2.6h)    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                cpu ▁▁▁▁▁▁▂▁▁▂▁▁▂▂▂▂▁▂▁▁▁▂▁▂▁▂  3 of 12 cores
                           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                ram ▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
                           ╰ ● python train.py --epo…   forecast      ▏ ▃▄▄▄▄▃▃▄▃▃▃▃▄▄▄▄▃▄▃▃  2.8 cores  38.0 GB  1m 48s
 
@@ -384,25 +384,25 @@ exports[`seven at 123 by 38 1`] = `
     6 runs on 4 machines   1 more starting
 
                                                                            2 min  1 min now
-                     ┏━━━━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌             ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▄▄▃▄▅   21 of 32 20/64 GB  22m 0s
-                     ┃    ╰ ● pnpm test --shard 1/2               shop     ▏      ▏ ▅▆▆▆▆▆▅ 21.0 cores  19.0 GB     52s
-                     ┃                                                     ▏      ▏
-                     ┣━━━━━ bqznsk g-8     ▌▌▌▌                         ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 8  1/32 GB  builds
-                     ┃                                                     ▏      ▏
-                     ┣━━━━━ mjgvcd c-4     ▌▌                           ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 4   1/8 GB    idle
-     ╭─────────╮     ┃                                                     ▏      ▏
-     │   47°   │━━━━━╋━━━━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌     ▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▆▄▆   37 of 48 32/96 GB   5m 0s
-     ╰─────────╯     ┃    ╰ ● pnpm test --shard 2/2               shop     ▏      ▏ ▆▆▆▆▇▇▆ 37.0 cores  31.0 GB     52s
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃                                                     ▏      ▏
-     this laptop     ┣━━━━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                     ▁▁▁▁▁▁▁▁▁▁▆▄▆▄▅▅▆▅▄   14 of 16 10/32 GB  3m 46s
-                     ┃    │ ● ffmpeg -i take-4.mov -preset…       reel     ▏      ▄▅▄▄▃▄▄▄▄  5.1 cores   1.9 GB   1m 4s
-     21 h of work    ┃    │ ● cargo build --release             engine     ▏      ▏    ▄▄▄▄  6.6 cores   4.9 GB     21s
-     moved off it    ┃    ╰ ● pnpm test packages/web              shop     ▏      ▏      ▃▃  3.4 cores   2.1 GB      9s
-     this month      ┃                                                     ▏      ▏
-                     ┣━━━━━ xhdwtr c-8     ▌▌▌▌                            ▏      ▏                            starting
-                     ┃    ╰ ◌ go test ./...                     ledger  waits for the machine                       11s
-                     ┃                                                     ▏      ▏
-                     ┗━━━━━ attic          ▌▌▌▌▌▌                       ▁▁▁▁▁▁▂▁▂▁▂▂▂▁▁▂▁▁▂    3 of 12 39/64 GB   yours
+                        ┏━━ wmfrtb c-32    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌             ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▄▄▃▄▅   21 of 32 20/64 GB  22m 0s
+                        ┃ ╰ ● pnpm test --shard 1/2               shop     ▏      ▏ ▅▆▆▆▆▆▅ 21.0 cores  19.0 GB     52s
+                        ┃                                                  ▏      ▏
+                        ┣━━ bqznsk g-8     ▌▌▌▌                         ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 8  1/32 GB  builds
+                        ┃                                                  ▏      ▏
+                        ┣━━ mjgvcd c-4     ▌▌                           ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0 of 4   1/8 GB    idle
+     ╭─────────╮        ┃                                                  ▏      ▏
+     │   47°   │━━━━━━━━╋━━ txpdgh c-48    ▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌▌     ▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▆▄▆   37 of 48 32/96 GB   5m 0s
+     ╰─────────╯        ┃ ╰ ● pnpm test --shard 2/2               shop     ▏      ▏ ▆▆▆▆▇▇▆ 37.0 cores  31.0 GB     52s
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┃                                                  ▏      ▏
+     this laptop        ┣━━ kvqmna c-16    ▌▌▌▌▌▌▌▌                     ▁▁▁▁▁▁▁▁▁▁▆▄▆▄▅▅▆▅▄   14 of 16 10/32 GB  3m 46s
+                        ┃ │ ● ffmpeg -i take-4.mov -preset…       reel     ▏      ▄▅▄▄▃▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+     Load spared        ┃ │ ● cargo build --release             engine     ▏      ▏    ▄▄▄▄  6.6 cores   4.9 GB     21s
+     today 2.1h (15m)   ┃ ╰ ● pnpm test packages/web              shop     ▏      ▏      ▃▃  3.4 cores   2.1 GB      9s
+     month  21h (2.6h)  ┃                                                  ▏      ▏
+                        ┣━━ xhdwtr c-8     ▌▌▌▌                            ▏      ▏                            starting
+                        ┃ ╰ ◌ go test ./...                     ledger  waits for the machine                       11s
+                        ┃                                                  ▏      ▏
+                        ┗━━ attic          ▌▌▌▌▌▌                       ▁▁▁▁▁▁▂▁▂▁▂▂▂▁▁▂▁▁▂    3 of 12 39/64 GB   yours
                           ╰ ● python train.py --epochs 3      forecast     ▏ ▄▄▄▃▃▃▃▃▄▄▄▃▃▃  2.8 cores  38.0 GB  1m 48s
 
     Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -430,9 +430,9 @@ exports[`none at 123 by 38 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web              shop      on hgpgfv    12 min ago                  3.3 cores   4.1 GB     12s
@@ -471,9 +471,9 @@ exports[`full at 123 by 38 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂          ram ▄▄▄▄▄▄▄▄▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  27 of 32 GB
      this laptop          │ ● pnpm test packages/pl…       shop  ▅▅▅▅▅▆▅▄▄▅▆▅▅▅▅▅▅▅▅▅▅▅▄▅▅▅  8.1 cores  13.1 GB  2m 51s
                           ╰ ● pnpm test packages/co…       shop      ▏   ▄▄▄▄▅▄▅▄▅▄▄▅▄▄▄▅▄▄  6.2 cores  12.4 GB  1m 36s
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Waiting for room                                                                                      needs  starts
     ◌ pnpm test packages/reel             shop                   for CPUs                               13.0 GB   ~30 s
@@ -512,9 +512,9 @@ exports[`one at 180 by 50 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
      this laptop          │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
                           │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
-     21 h of work         ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
-     moved off it
-     this month
+     Load spared          ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
@@ -560,22 +560,22 @@ exports[`three at 180 by 50 1`] = `
     4 runs on 2 machines   1 more starting
 
                                                                                                             2 min              1 min             now
-                     ┏━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
-                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
-                     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
-                     ┃    │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
-                     ┃    │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
-                     ┃    ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
-                     ┃                                                                                      ▏                  ▏
-     ╭─────────╮     ┃                                                                                      ▏                  ▏
-     │   47°   │━━━━━╋━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
-     ╰─────────╯     ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                                                            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂ ▂▂ ▂▂ ▂▂                                                                     ▏                  ▏
-     this laptop     ┃    ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
-                     ┃                                                                                      ▏                  ▏
-     21 h of work    ┃                                                                                      ▏                  ▏
-     moved off it    ┗━━━━━ attic  your own  in use                                                         ▏                  ▏
-     this month           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                                  cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▂▂▁▁▁▂▂▁▁▂▂▂▂▂▁▂▂▁▁▁▁▁▁▂▂▁▁▂▁▁▂▂  3 of 12 cores
+                        ┏━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
+                        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
+                        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
+                        ┃ │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                        ┃ │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                        ┃ ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+                        ┃                                                                                   ▏                  ▏
+     ╭─────────╮        ┃                                                                                   ▏                  ▏
+     │   47°   │━━━━━━━━╋━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
+     ╰─────────╯        ┃ │ ▂▂ ▂▂ ▂▂ ▂▂                                                            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┃ │ ▂▂ ▂▂ ▂▂ ▂▂                                                                     ▏                  ▏
+     this laptop        ┃ ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
+                        ┃                                                                                   ▏                  ▏
+     Load spared        ┃                                                                                   ▏                  ▏
+     today 2.1h (15m)   ┗━━ attic  your own  in use                                                         ▏                  ▏
+     month  21h (2.6h)    │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                                  cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▂▂▁▁▁▂▂▁▁▂▂▂▂▂▁▂▂▁▁▁▁▁▁▂▂▁▁▂▁▁▂▂  3 of 12 cores
                           │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                                  ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
                           ╰ ● python train.py --epochs 3                                 forecast           ▏   ▃▄▄▄▄▄▄▄▃▃▃▃▃▄▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▃▃▄▃▃▃▃  2.8 cores  38.0 GB  1m 48s
 
@@ -613,37 +613,37 @@ exports[`seven at 180 by 50 1`] = `
     6 runs on 4 machines   1 more starting
 
                                                                                                             2 min              1 min             now
-                     ┏━━━━━ heatpipe-wmfrtb  c-32  up 22 min 0 s                                            ▏                  ▏
-                     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▄▄▅▅▄▄▅▄▄▃▃▃▄▄▅▅  21 of 32 cores
-                     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  20 of 64 GB
-                     ┃    ╰ ● pnpm test --shard 1/2                                          shop           ▏                  ▏  ▅▅▅▅▆▆▆▆▅▆▆▆▆▅▆▆▅▅ 21.0 cores  19.0 GB     52s
-                     ┃                                                                                      ▏                  ▏
-                     ┣━━━━━ heatpipe-bqznsk  g-8  building a base                                           ▏                  ▏
-                     ┃    │ ▂▂▂▂                                                               cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 8 cores
-                     ┃    ╰ ▂▂▂▂                                                               ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 32 GB
-                     ┃                                                                                      ▏                  ▏
-                     ┣━━━━━ heatpipe-mjgvcd  c-4  idle, deleted in 4 min 0 s                                ▏                  ▏
-                     ┃    │ ▂▂                                                                 cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 4 cores
-                     ┃    ╰ ▂▂                                                                 ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 8 GB
-     ╭─────────╮     ┃                                                                                      ▏                  ▏
-     │   47°   │━━━━━╋━━━━━ heatpipe-txpdgh  c-48  up 5 min 0 s                                             ▏                  ▏
-     ╰─────────╯     ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄▅▅▅▅▅▅▅▅▅▅▆▆▅▄▄▆▆  37 of 48 cores
-    ▔▔▔▔▔▔▔▔▔▔▔▔▔    ┃    │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  32 of 96 GB
-     this laptop     ┃    ╰ ● pnpm test --shard 2/2                                          shop           ▏                  ▏  ▆▆▆▆▆▆▆▆▆▆▆▇▇▆▇▇▆▆ 37.0 cores  31.0 GB     52s
-                     ┃                                                                                      ▏                  ▏
-     21 h of work    ┣━━━━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
-     moved off it    ┃    │ ▂▂▂▂▂▂▂▂                                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
-     this month      ┃    │ ▂▂▂▂▂▂▂▂                                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
-                     ┃    │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
-                     ┃    │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
-                     ┃    ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
-                     ┃                                                                                      ▏                  ▏
-                     ┣━━━━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
-                     ┃    │ ▂▂▂▂                                                                   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                     ┃    │ ▂▂▂▂                                                                            ▏                  ▏
-                     ┃    ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
-                     ┃                                                                                      ▏                  ▏
-                     ┗━━━━━ attic  your own  in use                                                         ▏                  ▏
+                        ┏━━ heatpipe-wmfrtb  c-32  up 22 min 0 s                                            ▏                  ▏
+                        ┃ │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▄▄▅▅▄▄▅▄▄▃▃▃▄▄▅▅  21 of 32 cores
+                        ┃ │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                   ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  20 of 64 GB
+                        ┃ ╰ ● pnpm test --shard 1/2                                          shop           ▏                  ▏  ▅▅▅▅▆▆▆▆▅▆▆▆▆▅▆▆▅▅ 21.0 cores  19.0 GB     52s
+                        ┃                                                                                   ▏                  ▏
+                        ┣━━ heatpipe-bqznsk  g-8  building a base                                           ▏                  ▏
+                        ┃ │ ▂▂▂▂                                                               cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 8 cores
+                        ┃ ╰ ▂▂▂▂                                                               ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 32 GB
+                        ┃                                                                                   ▏                  ▏
+                        ┣━━ heatpipe-mjgvcd  c-4  idle, deleted in 4 min 0 s                                ▏                  ▏
+                        ┃ │ ▂▂                                                                 cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  0 of 4 cores
+                        ┃ ╰ ▂▂                                                                 ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  1 of 8 GB
+     ╭─────────╮        ┃                                                                                   ▏                  ▏
+     │   47°   │━━━━━━━━╋━━ heatpipe-txpdgh  c-48  up 5 min 0 s                                             ▏                  ▏
+     ╰─────────╯        ┃ │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄▅▅▅▅▅▅▅▅▅▅▆▆▅▄▄▆▆  37 of 48 cores
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔       ┃ │ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  32 of 96 GB
+     this laptop        ┃ ╰ ● pnpm test --shard 2/2                                          shop           ▏                  ▏  ▆▆▆▆▆▆▆▆▆▆▆▇▇▆▇▇▆▆ 37.0 cores  31.0 GB     52s
+                        ┃                                                                                   ▏                  ▏
+     Load spared        ┣━━ heatpipe-kvqmna  c-16  up 3 min 46 s                                            ▏                  ▏
+     today 2.1h (15m)   ┃ │ ▂▂▂▂▂▂▂▂                                                           cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆▆▄▄▇▆▆▆▄▄▅▅▇▅▅▆▆▇▅▅▄▄  14 of 16 cores
+     month  21h (2.6h)  ┃ │ ▂▂▂▂▂▂▂▂                                                           ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▃▃▃▃  10 of 32 GB
+                        ┃ │ ● ffmpeg -i take-4.mov -preset slow out.mp4                      reel           ▏                 ▄▄▅▅▄▄▄▄▄▄▃▃▄▄▄▄▄▄▄▄▄▄  5.1 cores   1.9 GB   1m 4s
+                        ┃ │ ● cargo build --release                                        engine           ▏                  ▏           ▄▄▄▄▄▄▄▄▄  6.6 cores   4.9 GB     21s
+                        ┃ ╰ ● pnpm test packages/web                                         shop           ▏                  ▏                ▃▃▃▃  3.4 cores   2.1 GB      9s
+                        ┃                                                                                   ▏                  ▏
+                        ┣━━ heatpipe-xhdwtr  c-8  starting, 12 s of about 44 s                              ▏                  ▏
+                        ┃ │ ▂▂▂▂                                                                   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                        ┃ │ ▂▂▂▂                                                                            ▏                  ▏
+                        ┃ ╰ ◌ go test ./...                                                ledger  waits for the machine                                                     11s
+                        ┃                                                                                   ▏                  ▏
+                        ┗━━ attic  your own  in use                                                         ▏                  ▏
                           │ ▂▂▂▂▂▂                                                             cpu ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▂▂▁▁▁▂▂▁▁▂▂▂▂▂▁▂▂▁▁▁▁▁▁▂▂▁▁▂▁▁▂▂  3 of 12 cores
                           │ ▂▂▂▂▂▂                                                             ram ▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  39 of 64 GB
                           ╰ ● python train.py --epochs 3                                 forecast           ▏   ▃▄▄▄▄▄▄▄▃▃▃▃▃▄▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▃▃▄▃▃▃▃  2.8 cores  38.0 GB  1m 48s
@@ -671,9 +671,9 @@ exports[`none at 180 by 50 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔
      this laptop
 
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Finished  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     ✓ pnpm test packages/web                                                shop      on hgpgfv    12 min ago                                         3.3 cores   4.1 GB     12s
@@ -724,9 +724,9 @@ exports[`full at 180 by 50 1`] = `
     ▔▔▔▔▔▔▔▔▔▔▔▔▔         │ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂                                            ram ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  27 of 32 GB
      this laptop          │ ● pnpm test packages/platform                                    shop  ▅▅▅▅▅▅▅▅▅▆▆▅▅▅▄▄▄▅▅▆▆▅▅▅▄▄▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▄▄▅▅▅▅▅  8.1 cores  13.1 GB  2m 51s
                           ╰ ● pnpm test packages/core                                        shop           ▏      ▄▄▄▄▄▄▅▅▅▅▄▅▅▄▄▅▄▄▄▄▄▅▅▄▄▄▄▄▅▄▄▄▄  6.2 cores  12.4 GB  1m 36s
-     21 h of work
-     moved off it
-     this month
+     Load spared
+     today 2.1h (15m)
+     month  21h (2.6h)
 
     Waiting for room                                                                                                                                               needs  starts
     ◌ pnpm test packages/reel                                               shop                   for CPUs                                                      13.0 GB   ~30 s

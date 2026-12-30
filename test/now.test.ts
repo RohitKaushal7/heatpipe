@@ -4,6 +4,7 @@ import type { Status } from "../src/laptop/messages.ts";
 import { C, heat } from "../src/status/colors.ts";
 import { degreesOf } from "../src/status/laptop.ts";
 import { drawNow } from "../src/status/now.ts";
+import { dayStarts } from "../src/status/past.ts";
 import { firstView, press, type Spot, type View } from "../src/status/view.ts";
 import { nowView } from "../src/status/views.ts";
 import { type Box, DAY, FLEETS, inTwo, MINUTE, pastOf, SECOND, statusOf } from "./fleet.ts";
@@ -25,7 +26,7 @@ type Options = {
 function draw(boxes: Box[], o: Options = {}): { s: TestSheet; spots: Spot[] } {
   const s = testSheet(...(o.size ?? WIDE));
   const { heardAgo = 300 } = o;
-  const n = nowView(statusOf(boxes, NOW, o.status), o.past ?? pastOf(boxes, NOW), NOW - heardAgo, 47);
+  const n = nowView(statusOf(boxes, NOW, o.status), o.past ?? pastOf(boxes, NOW), NOW - heardAgo, 47, null, 8);
   const spots = drawNow(s, { ...firstView(NOW - 60_000), ...o.view }, n, o.output ?? null, NOW);
   return { s, spots };
 }
@@ -577,13 +578,39 @@ test("a heavy command that stayed is among the finished ones, on the laptop, wit
   }
   const { s } = draw(FLEETS.one, { past: withStayed(), size: [80, 24] });
   expect(s.toString()).toContain("on laptop");
-  // It is the laptop's own work, so it wasn't spared that; and how much left is said under it.
-  const spared = (past: Past) => /([\d.]+ (?:h|min)) of work/.exec(draw(FLEETS.one, { past }).s.toString())![1];
+  // It is the laptop's own work, so it wasn't spared that.
+  const spared = (past: Past) => /month +(\S+ \(\S+\))/.exec(draw(FLEETS.one, { past }).s.toString())![1];
   const much = withStayed();
   much.runs.at(-1)!.at -= 5 * 60 * MINUTE;
   expect(spared(much)).toBe(spared(withStayed()));
-  expect(draw(FLEETS.one, { past: withStayed() }).s.toString()).toMatch(/moved off it,[\s\S]*\n {5}\d+% of all/);
-  expect(draw(FLEETS.one).s.toString()).toContain("this month");
+});
+
+/** What is said under the laptop when these ran on a machine: when each ended, and its CPU time. */
+function sparedBy(runs: [endedAt: number, cpuMs: number][], boxes = FLEETS.three): string[] {
+  const past = structuredClone(pastOf(boxes, NOW));
+  const one = past.runs.find((r) => r.endedAt !== null)!;
+  past.runs = runs.map(([endedAt, cpuMs], i) => ({ ...one, id: `spared${i}`, at: endedAt - SECOND, endedAt, cpuMs }));
+  const { s } = draw(boxes, { past, size: [180, 50] });
+  const at = s.find("Load spared");
+  return at ? s.lines().slice(at.y, at.y + 3).map((l) => l.slice(5, 23).trimEnd()) : []; // biome-ignore format: a line
+}
+
+test("under the laptop is the CPU time it was spared, and how long all its cores would have needed", () => {
+  const [now, before] = [NOW - MINUTE, dayStarts(NOW, 1)[0]! - MINUTE];
+  const HOUR = 60 * MINUTE;
+  expect(sparedBy([[now, 5.9 * HOUR], [before, 2.9 * HOUR]])).toEqual(["Load spared", "today 5.9h (44m)", "month 8.8h (1.1h)"]); // biome-ignore format: a line
+  expect(sparedBy([[now, 40 * MINUTE], [before, 119.4 * HOUR]])).toEqual(["Load spared", "today  40m (5m)", "month 120h (15h)"]); // biome-ignore format: a line
+  expect(sparedBy([[now, 4 * MINUTE]])).toEqual(["Load spared", "today 4m (<1m)", "month 4m (<1m)"]);
+  // The widest there is still ends before the wire.
+  expect(sparedBy([[now, 900 * HOUR], [before, 900 * HOUR]])).toEqual(["Load spared", "today  900h (113h)", "month 1800h (225h)"]); // biome-ignore format: a line
+  // Nothing today: only the month is there. Nothing at all: neither.
+  expect(sparedBy([[before, 2 * HOUR]]).slice(0, 2)).toEqual(["Load spared", "month 2.0h (15m)"]);
+  expect(sparedBy([[before, 2 * HOUR]])[2]).not.toContain("today");
+  expect(sparedBy([])).toEqual([]);
+  // The time is read first, and the brackets are dim.
+  const { s } = draw(FLEETS.none);
+  const [value, bracket] = [s.find("21h")!, s.find("(2.6h)")!];
+  expect([s.at(value.x, value.y).fg, s.at(bracket.x, bracket.y).fg]).toEqual([C.ink, C.dim]);
 });
 
 test("that heatpipe is off is said at the top, and the wire from the laptop is cut", () => {
