@@ -255,5 +255,10 @@ await alive();
 setInterval(() => void alive().catch(console.error), 20_000); // (off.sh looks at its age)
 setInterval(() => void lookAround().catch(console.error), 250);
 setInterval(() => runs.loads.tick(), 1000);
-if (await isBox()) setInterval(() => void cleanUp().catch(console.error), Math.min(times().clean, 60_000));
+if (await isBox()) {
+  setInterval(() => void cleanUp().catch(console.error), Math.min(times().clean, 60_000));
+  // A command that took all the memory is ended by the kernel, but it can take a moment until that is free, and then the next one is chosen.
+  // In a container that can be its first process, and with that everything in it would end. (On a whole machine it is never chosen.)
+  await writeFile("/proc/1/oom_score_adj", "-900").catch(console.error);
+}
 serveWires<ToMachine, ToLaptop>(RUNNER_SOCKET, (w) => void session(w).catch(console.error));

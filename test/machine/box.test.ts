@@ -189,6 +189,9 @@ test("a command that takes more memory than there is ends alone, and heatpipe sa
   expect(r.code).not.toBe(0);
   expect(r.stderr).toContain("the machine (1 GB) ran out of memory");
   expect(r.stderr).toContain("raise memory in the account's configuration");
+  // The container's first process holds up all the others, so the kernel has to think of it last. And a command before anything else.
+  expect(await d.sh("cat /proc/1/oom_score_adj")).toBe("-900");
+  expect((await run("cat", "/proc/self/oom_score_adj")).stdout).toBe("0\n");
   expect(await other.end()).toMatchObject({ code: 0, stdout: "ready\ndone\n" });
 }, 90_000);
 
