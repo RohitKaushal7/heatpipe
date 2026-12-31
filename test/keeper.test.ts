@@ -1523,6 +1523,52 @@ test("a live status asks the cloud once a minute, any other each time", async ()
   expect(lists(s.fake) - before).toBe(4);
 });
 
+test("a machine that was deleted since the cloud was asked last isn't taken for a stranger's", async () => {
+  const s = await start();
+  const m = await s.need();
+  // An open page: the cloud's list is up to a minute old, and has the machine that goes meanwhile.
+  expect((await s.keeper.status({ live: true })).machines.map((x) => x.name)).toEqual([m.name]);
+  expect(await s.keeper.down({ name: m.name, force: true })).toMatchObject({ ok: true });
+  expect(s.names()).toEqual([]);
+  for (let i = 0; i < 90; i++) {
+    const got = await s.keeper.status({ live: true });
+    expect([got.machines, got.strays, got.needsYou]).toEqual([[], [], []]);
+    s.clock.pass(1000);
+  }
+});
+
+test("nor is one that the cloud still lists for a moment after it said that it is gone", async () => {
+  const s = await start();
+  const m = await s.need();
+  const planted = [...s.fake.machines.values()][0]!;
+  expect(await s.keeper.down({ name: m.name, force: true })).toMatchObject({ ok: true });
+  // Its list is behind what it says of the machine itself.
+  s.fake.hooks.before = (call) => {
+    if (call.startsWith("GET /v2/droplets?")) s.fake.machines.set(`${planted.id}`, planted);
+    if (call.startsWith("GET /v2/droplets/")) s.fake.machines.delete(`${planted.id}`);
+  };
+  expect((await s.keeper.status()).needsYou).toEqual([]);
+});
+
+test("one that is there though the record has it as gone is told of, within a minute on an open page", async () => {
+  const s = await start();
+  const m = await s.need();
+  await s.keeper.status({ live: true });
+  s.db.dropMachine(m.name, "the cloud doesn't know it any more", s.clock.now());
+  s.keeper = s.build();
+  s.clock.pass(MIN);
+  const got = await s.keeper.status({ live: true });
+  expect([got.strays, got.needsYou.length]).toEqual([[m.name], 1]);
+  // Nor is it kept quiet when the cloud can't say more about it.
+  s.clock.pass(MIN);
+  s.fake.hooks.before = (call) => {
+    if (call.startsWith("GET /v2/droplets/"))
+      s.fake.next.refuse = { path: "", status: 429, message: "Too many", id: "too_many_requests" }; // biome-ignore format: a line
+    else s.fake.next.refuse = undefined;
+  };
+  expect((await s.keeper.status({ live: true })).strays).toEqual([m.name]);
+});
+
 test("a status has what the machine says of itself", async () => {
   const s = await start();
   const m = await s.need();

@@ -1,7 +1,7 @@
 import type { Load, Use } from "../shared/protocol.ts";
 import { times } from "../shared/times.ts";
 import { offered } from "./choose.ts";
-import { type Cloud, CloudRefused, type Size } from "./cloud.ts";
+import { type Cloud, type CloudMachine, CloudRefused, type Size } from "./cloud.ts";
 import { type CloudAccount, moreOf } from "./config.ts";
 import { IMAGE_PRICE } from "./db.ts";
 import { imageName, isWorthSaving, pickImage, tendImages } from "./images.ts";
@@ -544,8 +544,12 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     };
   }
 
-  /** What the cloud listed last under this laptop's tag. */
-  let listed = { at: Number.NEGATIVE_INFINITY, names: [] as string[], disks: [] as LeftDisk[], isDenied: false };
+  /** What the cloud listed last under this laptop's tag. `others`: the machines that weren't in the record. */
+  let listed = { at: Number.NEGATIVE_INFINITY, others: [] as string[], disks: [] as LeftDisk[], isDenied: false };
+  /** Whether one that the cloud lists was ours and is no more. Its list can be a moment behind what it says of the machine itself, and that is
+   * what a machine was taken out of the record by. While it can't say, it is taken to be there. */
+  const isGone = async (m: CloudMachine): Promise<boolean> =>
+    d.db.gone(m.name) !== null && (await d.cloud.get(m.id).catch(() => m)) === null;
   /** The cloud's sizes, for someone who looks. */
   let offer = { at: Number.NEGATIVE_INFINITY, sizes: [] as Size[] };
   function smallerSizes(): AccountStatus["sizes"] {
@@ -776,12 +780,17 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
       await Promise.all([...reached.values()].map((r) => r.ask()));
       if (!o.live || Math.abs(now() - listed.at) >= MINUTE) {
         let isDenied = false;
+        // One that is in the record now may be deleted before the cloud is asked again, and is no stranger then: the list would still have it.
+        const known = new Set(d.db.machines().map((e) => e.name));
         const list = await d.cloud.list(d.tag).catch((e) => {
           isDenied = e instanceof CloudRefused && (e.status === 401 || e.status === 403);
           return [];
         });
+        const others = await Promise.all(
+          list.filter((m) => !known.has(m.name)).map(async (m) => ((await isGone(m)) ? [] : [m.name])),
+        );
         const disks = isDenied ? [] : await leftDisks(d, d.tag).catch(() => []);
-        listed = { at: now(), names: list.map((m) => m.name), disks, isDenied };
+        listed = { at: now(), others: others.flat(), disks, isDenied };
       }
       return self.known(o);
     },
@@ -789,7 +798,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
     known(o: { live?: boolean } = {}): AccountStatus {
       const all = entries();
       const known = new Set(d.db.machines().map((e) => e.name)); // (another account may be the same team's)
-      const strays = listed.names.filter((n) => !known.has(n));
+      const strays = listed.others.filter((n) => !known.has(n));
       const machines = all.map((e) => {
         const r = reached.get(e.name);
         const use = r?.use ?? null;
@@ -820,7 +829,7 @@ export function makeKeeper(settings: CloudAccount, tools: KeeperTools) {
             ? [`The cloud no longer accepts heatpipe's token, so machines can't be created or deleted. ${NEW_TOKEN}`]
             : []),
         ...all.filter((e) => e.refused).map((e) => `${e.name} can't be deleted: ${e.refused}. Delete it at ${page(e)}`),
-        ...strays.map((n) => `${n} has this laptop's tag, but isn't in the record. To delete it: heatpipe down ${n}`),
+        ...strays.map((n) => `${n} still costs money, but isn't in the record. To delete it: heatpipe down ${n}`),
         ...listed.disks.map((x) => `${aboutDisk(x)} To delete it: heatpipe down ${x.name}`),
       ];
       const image = d.db.images(a.name).findLast((i) => i.state === "ready");
