@@ -1,8 +1,8 @@
 import { C, faded, heat } from "./colors.ts";
 import { drawFolder, folderWidth } from "./folder.ts";
 import { drawFoot, EDGE } from "./frame.ts";
-import { type Command, gist, hoursOf } from "./past.ts";
-import { bar, cut, dayName, fit, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
+import { type Command, gist } from "./past.ts";
+import { bar, brief, cut, dayName, fit, monthOf, type Sheet, spell, weekday, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import type { HistoryView } from "./views.ts";
 
@@ -136,6 +136,8 @@ function groundsOf(h: HistoryView): string[] {
   });
 }
 
+type Costs = Pick<HistoryView["days"][number], "running" | "idle" | "starting" | "image">;
+const sumOf = (d: Costs) => d.running + d.idle + d.starting + d.image;
 /** What the days that are shown come to, or the chosen one. */
 function drawSum(pen: Pen, now: number): void {
   const { s, h, chosen } = pen;
@@ -144,16 +146,18 @@ function drawSum(pen: Pen, now: number): void {
   const isToday = day !== undefined && now - day < 86_400_000 && new Date(now).getDate() === new Date(day).getDate();
   const who = day === undefined ? "" : isToday ? "Today: " : `${dayName(day).replace(/ +/, " ")} ${monthOf(day)}: `;
   s.text(who, x, 3, C.ink, { bold: true });
-  const { runs, work, starts, running, idle, starting, image } = h.sum;
+  const { runs, work, starts } = h.sum;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const parts = [
-    ...[count(runs, "run"), `${hoursOf(work)} of work`, count(starts, "cold start")],
-    dollars(running + idle + starting + image),
-  ];
-  if (day !== undefined && day < h.since!) parts.splice(0, 4, "nothing was recorded on that day");
+  // The same as on Now: the CPU time, as of one core, and how long all of the laptop's would have been busy with that.
+  const spared = `load spared ${brief(work)} (${brief(work / h.cores)}`;
+  const parts = (load: string) => [count(runs, "run"), load, count(starts, "cold start"), dollars(sumOf(h.sum))];
+  let text = parts(`${spared} on the laptop's ${h.cores} cores)`).join(", ");
   // In a small window the least telling goes first.
-  while (parts.length > 1 && widthOf(parts.join(", ")) > s.width - EDGE - x - who.length) parts.splice(-2, 1);
-  s.text(parts.join(", "), x + who.length, 3, C.soft);
+  const short = parts(`${spared})`);
+  const room = s.width - EDGE - x - who.length;
+  for (; widthOf(text) > room && short.length > 1; short.splice(-2, 1)) text = short.join(", ");
+  if (day !== undefined && day < h.since!) text = "nothing was recorded on that day";
+  s.text(cut(text, room), x + who.length, 3, C.soft);
 }
 
 function drawDates(pen: Pen): void {
@@ -225,17 +229,19 @@ function drawHours(pen: Pen, y: number): void {
   }
 }
 
-/** What each day cost, and on what. */
+/** What each day cost, and on what. The first line has the sums: of all that is shown, and above each day its own. */
 function drawCost(pen: Pen, y: number): void {
   const { s, h, shape, grounds } = pen;
   s.text("Cost", EDGE, y, C.ink, { bold: true });
   const kinds = ["running", "idle", "starting", "image"] as const;
   const tint = { running: heat(0.68), idle: C.idle, starting: C.cold, image: C.dim };
   const pale = { running: heat(faded(0.68)), idle: C.chosen, starting: C.hairline, image: C.hairline };
-  const total = (d: HistoryView["days"][number]) => d.running + d.idle + d.starting + d.image;
-  const most = Math.max(...h.days.map(total));
+  const most = Math.max(...h.days.map(sumOf));
   const isKnown = most > 0 && (pen.chosen < 0 || h.days[pen.chosen]!.at >= h.since!);
-  if (most > 0) s.right(dollars(most), shape.x - 2, y, C.dim);
+  const { ms } = h.sum;
+  const hasTimes = isKnown && !shape.isNarrow;
+  s.right(isKnown ? dollars(sumOf(h.sum)) : "–", EDGE + 17, y, C.ink, { bold: true });
+  if (hasTimes) s.right(brief(ms.running + ms.idle + ms.starting), EDGE + 24, y, C.soft, { bold: true });
   // From the top: as they lie on one another. (in a small window without the thinnest)
   for (const [i, kind] of kinds
     .slice(0, shape.cost - 1)
@@ -244,8 +250,11 @@ function drawCost(pen: Pen, y: number): void {
     s.text("■", EDGE, y + 1 + i, tint[kind]);
     s.text(kind, EDGE + 2, y + 1 + i, C.soft);
     s.right(isKnown ? dollars(h.sum[kind]) : "–", EDGE + 17, y + 1 + i, C.ink);
+    if (hasTimes && kind !== "image" && ms[kind] > 0) s.right(brief(ms[kind]), EDGE + 24, y + 1 + i, C.soft);
   }
   if (most <= 0) return;
+  drawDayCosts(pen, y);
+  const tall = shape.cost - 1;
   const grown = ease(pen.sinceOpen / 800);
   const wide = shape.wide - 2 * shape.pad;
   for (const [i, d] of h.days.entries()) {
@@ -253,11 +262,11 @@ function drawCost(pen: Pen, y: number): void {
     let sum = 0;
     const tops = kinds.map((kind) => {
       sum += d[kind];
-      return (sum / most) * shape.cost * 8 * grown;
+      return (sum / most) * tall * 8 * grown;
     });
     // (a day that cost next to nothing is seen all the same)
     if (sum > 0) tops[3] = Math.max(1, tops[3]!);
-    for (let q = 0; q < shape.cost; q++) {
+    for (let q = 0; q < tall; q++) {
       const which = tops.findIndex((t) => t > q * 8 + 0.5);
       if (which < 0) break;
       const part = Math.min(8, Math.max(1, Math.round(tops[which]! - q * 8)));
@@ -267,6 +276,26 @@ function drawCost(pen: Pen, y: number): void {
         bg,
       });
     }
+  }
+}
+
+/** Each day's sum above it. Where days are narrow, only the chosen one's, and that of the day that cost most, which all are measured
+ * against. */
+function drawDayCosts(pen: Pen, y: number): void {
+  const { s, h, shape, chosen } = pen;
+  const costs = h.days.map(sumOf);
+  const all = [...costs.keys()].filter((i) => costs[i]! >= 0.005);
+  const isWide = shape.wide - shape.pad > Math.max(...costs.map((c) => dollars(c).length));
+  const top = costs.indexOf(Math.max(...costs));
+  const end = shape.x + h.range * shape.wide;
+  let taken = null as { from: number; to: number } | null;
+  for (const i of isWide ? all : [...new Set([chosen, top])].filter((i) => all.includes(i))) {
+    const text = dollars(costs[i]!);
+    const middle = columnOf(pen, i) + Math.floor((shape.wide - text.length) / 2);
+    const x = isWide ? columnOf(pen, i) + shape.pad : Math.max(shape.x, Math.min(end - text.length, middle));
+    if (!isWide && taken && x <= taken.to && x + text.length >= taken.from) continue;
+    taken = { from: x, to: x + text.length };
+    s.text(text, x, y, i === chosen ? C.ink : isAway(pen, i) ? C.dim : C.soft, { bold: i === chosen });
   }
 }
 

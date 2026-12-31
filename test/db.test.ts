@@ -259,8 +259,8 @@ test("what a saved image cost is known after it is gone", async () => {
   add("heatpipe-now", "ready", since + HOUR, null);
   add("heatpipe-coming", "saving", since + 3 * HOUR, null);
   expect(openDb(root).past(since).images).toEqual([
-    { madeAt: since - 5 * HOUR, goneAt: since + HOUR, bytes: 5e9 },
-    { madeAt: since + HOUR, goneAt: null, bytes: 5e9 },
+    { account: "work", madeAt: since - 5 * HOUR, goneAt: since + HOUR, bytes: 5e9 },
+    { account: "work", madeAt: since + HOUR, goneAt: null, bytes: 5e9 },
   ]);
   expect(db.images().map((i) => i.name)).toEqual(["heatpipe-coming", "heatpipe-now"]);
 });

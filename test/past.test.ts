@@ -202,8 +202,8 @@ test("it says which command got slower", () => {
 
 test("a saved image costs a little each day, from when it was made until it is gone", () => {
   const images = [
-    { madeAt: at("2027-01-10T12:00:00"), goneAt: at("2027-01-13T00:00:00"), bytes: 10e9 },
-    { madeAt: at("2027-01-13T00:00:00"), goneAt: null, bytes: 20e9 },
+    { account: null, madeAt: at("2027-01-10T12:00:00"), goneAt: at("2027-01-13T00:00:00"), bytes: 10e9 },
+    { account: null, madeAt: at("2027-01-13T00:00:00"), goneAt: null, bytes: 20e9 },
   ];
   const got = days([], [], NOW, 7, images).map((d) => d.image / ((10 * 0.06) / 30)); // (in days of the first one)
   for (const [i, n] of [0, 0.5, 1, 1, 2, 2, (2 * (16 + 20 / 60)) / 24].entries()) expect(got[i]!).toBeCloseTo(n, 6);
@@ -244,7 +244,7 @@ test("it says what idle time costs, and leaves what would suit better to Config"
 
 test("the bill has the saved images in it", () => {
   const p = daily(7, [[0, 5], [13, 3], [16, 2]], { up: 29, price: 1 }); // biome-ignore format: a line
-  const images = [{ madeAt: at("2026-12-01T00:00:00"), goneAt: null, bytes: 100e9 }];
+  const images = [{ account: null, madeAt: at("2026-12-01T00:00:00"), goneAt: null, bytes: 100e9 }];
   const [paid, saved] = [(7 * 29) / 60, ((100 * 0.06) / 30) * (6 + (16 + 20 / 60) / 24)];
   const share = Math.round((((7 * 18) / 60) * 100) / (paid + saved));
   const idle = sentences({ ...p, images }, NOW, 7, null).find((x) => x.lead.includes("idle"))!;

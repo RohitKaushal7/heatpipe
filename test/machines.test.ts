@@ -247,8 +247,29 @@ test("the second line has the saved image and the watcher", () => {
   expect(without.toString()).toContain("no watcher needed");
   const broken = watched(false).find("the watcher doesn't work")!;
   expect(watched(false).at(broken.x, broken.y).fg).toBe(C.bad);
-  const two = draw(FLEETS.one, { status: { accounts: [account, { ...account, account: "play", machines: [], image: null }] } }).s; // biome-ignore format: a line
-  expect(two.toString()).toContain("work: saved image");
+});
+
+test("each account has a line, with what all of its saved images cost a month", () => {
+  const account = statusOf(FLEETS.one, NOW).accounts[0] as Extract<Status["accounts"][number], { spent: number }>;
+  const accounts = [account, { ...account, account: "play", machines: [], stopsItself: true as const }, { ...account, account: "new", machines: [], image: null }]; // biome-ignore format: a line
+  const kept = (its: string, days: number, bytes: number) => ({ account: its, madeAt: NOW - days * DAY, goneAt: null, bytes }); // biome-ignore format: a line
+  const images = [kept("work", 3, 9.7e9), kept("play", 4, 50e9), kept("work", 2, 10.3e9)];
+  const past = { ...recordOf(FLEETS.one), images: [{ ...kept("work", 9, 90e9), goneAt: NOW - DAY }, ...images] };
+  const lines = draw(FLEETS.one, { status: { accounts }, past, size: [180, 50] })
+    .s.lines()
+    .slice(3, 9);
+  expect(lines[1]).toMatch(/^ {4}work +2 saved images: 20\.0 GB, newest 2 days old +\$0\.06 per GB a month \(about \$1\.20 a month\) +no watcher *$/); // biome-ignore format: a line
+  expect(lines[2]).toMatch(/^ {4}play +saved image: 50\.0 GB, 4 days old +\$0\.06 per GB a month \(about \$3\.00 a month\) +no watcher needed *$/); // biome-ignore format: a line
+  expect(lines[3]).toMatch(/^ {4}new +no saved image yet +no watcher *$/);
+  expect(lines[5]).toMatch(/^ {4}Up/);
+  // In a smaller window the price goes, but not what it comes to.
+  for (const size of SIZES) {
+    const text = draw(FLEETS.one, { status: { accounts: accounts.slice(0, 2) }, past, size }).s.toString();
+    expect(text).toMatch(/^ {4}work .*about \$1\.20 a month.* no watcher$/m);
+    expect(text).toMatch(/^ {4}play .*about \$3\.00 a month.* no watcher needed$/m);
+  }
+  const small = draw(FLEETS.one, { status: { accounts }, past, size: SIZES[0] }).s.toString();
+  expect(small).toContain("and 2 more accounts, see Config");
 });
 
 test("a long list goes along with the choice, down to the first machine there ever was and back", () => {

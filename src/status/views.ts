@@ -263,10 +263,18 @@ export type MachinesView = {
   starts: { ms: number; from: "image" | "plain" | null }[];
   accounts: {
     name: string;
-    image: { madeAt: number; bytes: number } | null;
-    watcher: "on" | "off" | "broken" | "not needed";
+    /** The saved images that are kept, the newest and perhaps one to fall back on: all of them cost money. `madeAt`: the newest. */
+    images: { count: number; bytes: number; madeAt: number } | null;
+    /** Null: the daemon hasn't said yet. */
+    watcher: "on" | "off" | "broken" | "not needed" | null;
   }[];
 };
+function keptImages(p: Past, account: string): MachinesView["accounts"][number]["images"] {
+  const its = p.images.filter((i) => i.goneAt === null && i.account === account);
+  if (its.length === 0) return null;
+  const bytes = its.reduce((sum, i) => sum + i.bytes, 0);
+  return { count: its.length, bytes, madeAt: Math.max(...its.map((i) => i.madeAt)) };
+}
 export function machinesView(s: Status | null, p: Past, now: number): MachinesView {
   const minutes = Map.groupBy(p.minutes, (m) => m.machine);
   const running = new Set((s?.running ?? p.runs.filter((r) => r.endedAt === null)).map((r) => r.machine));
@@ -298,12 +306,15 @@ export function machinesView(s: Status | null, p: Past, now: number): MachinesVi
     starts: all
       .filter((l) => l.madeAt >= from && l.readyAt !== null)
       .map((l) => ({ ms: l.readyAt! - l.madeAt, from: l.from })),
-    accounts: (s?.accounts ?? []).flatMap((a) => {
-      if ("error" in a) return [];
-      const without = a.stopsItself ? "not needed" : "off";
-      const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : without;
-      return [{ name: a.account, image: a.image, watcher }];
-    }),
+    // (before the daemon has said anything, those that had a machine: so nothing moves when it does)
+    accounts: s
+      ? s.accounts.flatMap((a) => {
+          if ("error" in a) return [];
+          const without = a.stopsItself ? "not needed" : "off";
+          const watcher = a.watcher ? (a.watcher.ok === false ? "broken" : "on") : without;
+          return [{ name: a.account, images: keptImages(p, a.account), watcher }];
+        })
+      : [...new Set(p.machines.map((m) => m.account))].map((name) => ({ name, images: keptImages(p, name), watcher: null })), // biome-ignore format: a line
   };
 }
 
@@ -321,6 +332,8 @@ export type HistoryView = {
   commands: Command[];
   /** Of the chosen day, or of all of them. `work` in core-ms, the rest in dollars. */
   sum: Omit<Day, "at">;
+  /** The laptop's own. */
+  cores: number;
   sentences: Sentence[];
 };
 export function historyView(
@@ -328,6 +341,7 @@ export function historyView(
   v: Pick<View, "range" | "day" | "command">,
   idle: Learned<number> | null,
   now: number,
+  cores = availableParallelism(),
 ): HistoryView {
   const { range } = v;
   const edges = dayStarts(now, range);
@@ -356,7 +370,13 @@ export function historyView(
       ...{ runs: add((d) => d.runs), work: add((d) => d.work) * 1000, starts: add((d) => d.starts) },
       ...{ running: add((d) => d.running), idle: add((d) => d.idle), starting: add((d) => d.starting) },
       image: add((d) => d.image),
+      ms: {
+        running: add((d) => d.ms.running),
+        idle: add((d) => d.ms.idle),
+        starting: add((d) => d.ms.starting),
+      },
     },
+    cores,
     sentences: sentences(p, now, range, idle),
   };
 }

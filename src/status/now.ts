@@ -3,7 +3,7 @@ import { C, faded, heat } from "./colors.ts";
 import { checkoutOf, drawFolder, folderWidth, inSeveral, pathOf } from "./folder.ts";
 import { askingAgain, drawFoot, EDGE, isLate, isSaid } from "./frame.ts";
 import { about, gist } from "./past.ts";
-import { bar, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
+import { bar, brief, clean, cut, fit, memory, plain, type Sheet, spell, widthOf } from "./sheet.ts";
 import type { Spot, View } from "./view.ts";
 import { type MachineNow, type NowView, type RunNow, shortName } from "./views.ts";
 
@@ -577,12 +577,6 @@ function drawNothing(s: Sheet, n: NowView, y: number): number {
   return y + 2;
 }
 
-/** Time in the fewest letters: "44m", "5.9h", "120h". */
-function brief(ms: number): string {
-  const [minutes, hours] = [Math.round(ms / MINUTE), ms / (60 * MINUTE)];
-  if (minutes < 60) return ms < MINUTE ? "<1m" : `${minutes}m`;
-  return hours >= 9.95 ? `${Math.round(hours)}h` : `${hours.toFixed(1)}h`;
-}
 const ends = { one: "━", first: "┏", last: "┗", between: "┣", past: "┃" };
 /** The laptop, and the wire that forks to each machine. Gives the line after the last thing it wrote. */
 function drawLaptop(

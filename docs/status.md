@@ -33,7 +33,7 @@ output you can see it as it was typed, as far as it fits in the window.
 Press `↵` on a command to see its whole path and its branch above its output. For one that waits for room you also see its place in the queue. For one that stayed on the laptop you see the whole reason. Runs from
 before heatpipe recorded the folder don't have these.
 
-Problems that only you can fix are at the top in red: a machine that can't be deleted, a token that no longer works, or a base that can't be built. If
+Problems that only you can fix are at the top in red: a machine that can't be deleted, one that heatpipe has no record of, a token that no longer works, or a base that can't be built. If
 the daemon hasn't answered for five seconds, every screen says so, and the page stops looking live.
 
 ## Machines
@@ -42,6 +42,9 @@ This screen lists the machines that are up, followed by the ones that are gone, 
 created and shows when it was starting, how busy its cores were, and when it was idle. All lines have the same scale, which goes up to the longest one
 on the screen. For a machine of your own, you see only the most recent part. If you have several cloud accounts, each machine's account is shown here and
 on Now. In that case the cost at the top right is given for each account, or in a small window only for the one closest to its limit.
+
+At the top, each cloud account has a line with its saved images and what keeping them costs: the price per GB, and in brackets about how much that is
+a month for all of them together. DigitalOcean accounts keep the newest two. At Oracle the first 200 GB are free, which isn't taken into account here.
 
 Below the list you see what happened to the machine you've selected and what ran on it. Below that is how long cold starts took over the last 30 days,
 both from the saved image and from plain Ubuntu.
@@ -56,7 +59,10 @@ commands took.
 - **Heaviest** is measured in processor time. Two commands count as the same if they have the same text, or if routing treats them as the same.
 - **typical** is the median of the successful runs. **trend** compares the last three days with the days before, and needs at least five runs on each
   side.
-- **Cost** is the machines' time plus the saved images, at $0.06 per GB per month spread over the days. The total at the top right counts an image's
+- **Load spared** is the processor time used on machines. In brackets is about how long that would have kept all of the laptop's cores busy, as on Now.
+- **Cost** is the machines' time plus the saved images, at $0.06 per GB per month spread over the days. The first line is the sum. In a wide enough
+  window, the times beside the amounts say for how long machines were starting, idle and running. Two machines at once count twice. The amount above
+  a day is that day's cost. With 30 days it is only shown for the most expensive day and the selected one. The total at the top right counts an image's
   whole month from its first day, so it's slightly higher than the days added up. For images from before 29 December 2026 that no longer exist, the
   cost isn't known.
 - Commands that ran on the laptop aren't part of these numbers, and `heatpipe shell` isn't listed as a command.

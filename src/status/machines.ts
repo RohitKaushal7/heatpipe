@@ -1,3 +1,4 @@
+import { IMAGE_PRICE } from "../laptop/db.ts";
 import { GOING } from "../laptop/messages.ts";
 import { C, faded, heat } from "./colors.ts";
 import { drawFolder, folderWidth } from "./folder.ts";
@@ -12,7 +13,8 @@ import type { MachineRow, MachinesView } from "./views.ts";
 
 const MINUTE = 60_000;
 const GB = 2 ** 30;
-const TOP = 6;
+/** An account has a line at the top, up to so many of them: in a small window the list needs the room more. */
+const linesFor = (s: Sheet, m: MachinesView) => Math.max(1, Math.min(m.accounts.length, s.height < 38 ? 2 : 5));
 
 type Columns = {
   /** Where the name, the account, the size and the line begin, and how wide the account and the line are. With one account that has no
@@ -84,20 +86,22 @@ const isStarting = (m: MachineRow) => m.live && !m.own && m.readyAt === null && 
 /** `isOld`: the daemon doesn't answer, so nothing here is known to be so now. */
 export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, isOld = false): Spot[] {
   const all = [...m.up, ...m.gone];
+  const top = 5 + linesFor(s, m);
   drawLead(s, m, now);
   if (all.length === 0) {
-    s.text("No machine yet. The first heavy command starts one.", EDGE, TOP, C.soft);
+    s.text("No machine yet. The first heavy command starts one.", EDGE, top, C.soft);
     drawFoot(s, v, [["tab", "next screen"], ["q", "quit"]], now); // biome-ignore format: a line of keys
     return [];
   }
   const c = columns(s, all, m.several);
   const chosen = all.find((x) => x.name === v.machine) ?? all[0]!;
-  const lower = s.height >= 38 ? 12 : s.height >= 29 ? 9 : 7;
+  // (in a small window a second account's line comes out of the details, and not out of the list)
+  const lower = s.height >= 38 ? 12 : (s.height >= 29 ? 9 : 7) - (top - 6);
   const bottom = s.height - 3 - lower; // (where the details begin)
-  const room = bottom - 1 - (TOP + 1);
+  const room = bottom - 1 - (top + 1);
   const upRoom = m.gone.length > 0 ? Math.min(m.up.length, Math.max(1, room - 4)) : room;
   const up = part(m.up, m.up.indexOf(chosen), upRoom);
-  const goneAt = TOP + (up.length > 0 ? up.length + 2 : 0);
+  const goneAt = top + (up.length > 0 ? up.length + 2 : 0);
   const gone = part(m.gone, m.gone.indexOf(chosen), bottom - 1 - (goneAt + 1));
 
   const seen = [...up, ...gone].map(([x]) => x);
@@ -110,10 +114,10 @@ export function drawMachines(s: Sheet, v: View, m: MachinesView, now: number, is
   };
   const places = new Map<string, number>();
   if (up.length > 0) {
-    drawTitle(s, c, up.length < m.up.length ? `Up, ${up.length} of ${m.up.length}` : "Up", TOP, ticks);
+    drawTitle(s, c, up.length < m.up.length ? `Up, ${up.length} of ${m.up.length}` : "Up", top, ticks);
     for (const [i, [x]] of up.entries()) {
-      row(x, TOP + 1 + i, x === chosen ? C.chosen : null, "");
-      places.set(x.name, TOP + 1 + i);
+      row(x, top + 1 + i, x === chosen ? C.chosen : null, "");
+      places.set(x.name, top + 1 + i);
     }
   }
   if (gone.length > 0) {
@@ -168,21 +172,45 @@ function drawLead(s: Sheet, m: MachinesView, now: number): void {
   const said = typical.filter(Boolean).join(", ");
   if (said) s.text(`typically ${said}`, EDGE + lead.length + 3, 3, C.soft);
 
-  let x = EDGE;
-  const put = (text: string, color: string) => {
-    s.text(cut(text, s.width - EDGE - x), x, 4, color);
-    x += widthOf(text) + 3;
+  drawAccounts(s, m, now);
+}
+
+const WATCHERS = { on: "watcher: on", off: "no watcher", "not needed": "no watcher needed", broken: "the watcher doesn't work" }; // biome-ignore format: a line
+/** What each account keeps for the next machine, and what that costs while nothing runs. A line for each, in columns. */
+function drawAccounts(s: Sheet, m: MachinesView, now: number): void {
+  const lines = linesFor(s, m);
+  const shown = m.accounts.slice(0, m.accounts.length > lines ? lines - 1 : lines);
+  const several = m.accounts.length > 1;
+  /** The least telling goes first: the price of a GB, then the age. */
+  const cells = (a: MachinesView["accounts"][number], room: 0 | 1 | 2): string[] => {
+    const { images } = a;
+    const name = several ? [cut(clean(a.name), 20)] : [];
+    const watcher = a.watcher ? WATCHERS[a.watcher] : "";
+    if (!images) return [...name, "no saved image yet", "", watcher];
+    const { count, bytes, madeAt } = images;
+    const what = `${count === 1 ? "saved image" : `${count} saved images`}: ${(bytes / 1e9).toFixed(1)} GB`;
+    const age = count === 1 ? `, ${about(now - madeAt)} old` : `, newest ${about(now - madeAt)} old`;
+    const month = `$${((bytes / 1e9) * IMAGE_PRICE).toFixed(2)} a month`;
+    const cost = room === 2 ? `$${IMAGE_PRICE} per GB a month (about ${month})` : `about ${month}`;
+    return [...name, room > 0 ? what + age : `${(bytes / 1e9).toFixed(1)} GB saved`, cost, watcher];
   };
-  for (const a of m.accounts) {
-    const whose = m.accounts.length > 1 ? `${a.name}: ` : "";
-    const image = a.image;
-    const saved = image
-      ? `saved image: ${(image.bytes / 1e9).toFixed(1)} GB, ${about(now - image.madeAt)} old`
-      : "no saved image yet";
-    put(`${whose}${saved}`, C.dim);
-    if (a.watcher === "broken") put("the watcher doesn't work", C.bad);
-    else put({ on: "watcher: on", off: "no watcher", "not needed": "no watcher needed" }[a.watcher], C.dim);
+  const widths = (table: string[][]) =>
+    (table[0] ?? []).map((_, i) => Math.max(...table.map((row) => widthOf(row[i]!))));
+  const wide = (table: string[][]) => widths(table).reduce((sum, w) => sum + (w > 0 ? w + 3 : 0), -3);
+  const tables = ([2, 1, 0] as const).map((room) => shown.map((a) => cells(a, room)));
+  const table = tables.find((t) => wide(t) <= s.width - 2 * EDGE) ?? tables.at(-1)!;
+  const columns = widths(table);
+  for (const [i, row] of table.entries()) {
+    let x = EDGE;
+    for (const [k, text] of row.entries()) {
+      const isBad = k === row.length - 1 && shown[i]!.watcher === "broken";
+      const isName = several && k === 0;
+      s.text(cut(text, s.width - EDGE - x), x, 4 + i, isBad ? C.bad : isName ? C.soft : C.dim);
+      if (columns[k]! > 0) x += columns[k]! + 3;
+    }
   }
+  const more = m.accounts.length - shown.length;
+  if (more > 0) s.text(`and ${more} more accounts, see Config`, EDGE, 4 + shown.length, C.dim);
 }
 
 /** A section's name. The first one also names the columns and has the time axis, with what the colours of the lines mean above it. */

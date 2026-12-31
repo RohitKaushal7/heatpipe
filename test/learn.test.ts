@@ -393,7 +393,7 @@ test("another account's starts, and what images cost, don't count twice or at al
     p.machines.push(machine(`heatpipe-p${i}`, NOW - DAY, NOW - DAY + 9 * MINUTE, { account: "play", readyAt: NOW - DAY + 5 * MINUTE })); // biome-ignore format: a line
   expect(learnIdle(p, { account: "work", now: NOW, idleMinutes: 10, price: 0.5, waitingCosts: 0.2 })).toEqual(before);
   // What is spent already has an image with its whole month.
-  const images = [{ madeAt: NOW - 14 * DAY, goneAt: null, bytes: 30e9 }];
+  const images = [{ account: "work", madeAt: NOW - 14 * DAY, goneAt: null, bytes: 30e9 }];
   const facts = factsOf(past({ images }), { account: "work", now: NOW, spent: 1.8, limit: 50, maxRunHours: 6 });
   expect(facts.month.byEnd).toBeCloseTo(1.8, 6);
 });

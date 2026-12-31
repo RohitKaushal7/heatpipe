@@ -167,18 +167,22 @@ export type Day = {
   runs: number;
   work: number;
   starts: number;
+  /** For how long machines were running, idle and starting, in ms. Two at a time count twice, as they cost twice. */
+  ms: Record<"running" | "idle" | "starting", number>;
 };
 export function days(l: Life[], runs: RunRow[], now: number, n: Range, images: PastImage[] = []): Day[] {
   const edges = dayStarts(now, n);
-  const all = edges
-    .slice(0, n)
-    .map((at): Day => ({ at, running: 0, idle: 0, starting: 0, image: 0, runs: 0, work: 0, starts: 0 }));
+  const all = edges.slice(0, n).map((at): Day => {
+    const ms = { running: 0, idle: 0, starting: 0 };
+    return { at, running: 0, idle: 0, starting: 0, image: 0, runs: 0, work: 0, starts: 0, ms };
+  });
   const count = (at: number, what: "runs" | "starts") => share([at, at + 1], edges, (i) => void all[i]![what]++);
   for (const m of l) {
     const { up, ready, busy } = spansOf(m, m.runs, now);
     const pay = (span: Span, what: "running" | "idle" | "starting", sign = 1) =>
       share(span, edges, (i, ms) => {
         all[i]![what] += ((sign * ms) / HOUR) * m.price;
+        all[i]!.ms[what] += sign * ms;
       });
     count(m.madeAt, "starts");
     pay([up[0], ready], "starting");
@@ -304,11 +308,6 @@ export function about(ms: number): string {
   if (min < 60) return `${min} min`;
   if (min < 48 * 60) return min % 60 === 0 ? `${min / 60} h` : `${Math.floor(min / 60)} h ${min % 60} min`;
   return `${Math.round(min / 60 / 24)} days`;
-}
-/** Work, which is counted in core-ms: "14 h", "1.5 h", "40 min". */
-export function hoursOf(coreMs: number): string {
-  const hours = coreMs / HOUR;
-  return hours >= 9.95 ? `${Math.round(hours)} h` : hours >= 1 ? `${hours.toFixed(1)} h` : about(coreMs);
 }
 const SHELL = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-[a-z]*c\s+/;
 const MISE = /^mise\s+(?:exec|x)\s+(?:[^-\s]\S*\s+)*--\s+/;

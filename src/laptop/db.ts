@@ -103,7 +103,8 @@ export type Past = {
   /** Saved images, from when they were made: what they cost is part of the bill. */
   images: PastImage[];
 };
-export type PastImage = { madeAt: number; goneAt: number | null; bytes: number };
+/** `account`: null for those from before that was noted. */
+export type PastImage = { account: string | null; madeAt: number; goneAt: number | null; bytes: number };
 
 export const IMAGE_PRICE = 0.06; // dollars per GB and month
 export const MONTH = 30 * 24 * 3_600_000; // (as clouds bill one, give or take a day)
@@ -434,10 +435,12 @@ export function openDb(stateRoot: string) {
         .query<MinuteRow, { since: number }>("select * from minutes where at >= $since order by at, machine")
         .all({ since });
       const gone = db
-        .query<PastImage, { since: number }>("select madeAt, goneAt, bytes from goneImages where goneAt > $since")
+        .query<PastImage, { since: number }>(
+          "select account, madeAt, goneAt, bytes from goneImages where goneAt > $since",
+        )
         .all({ since });
       const there = this.images().filter((i) => i.state === "ready");
-      const images = [...gone.map((i) => ({ ...i })), ...there.map(({ madeAt, bytes }) => ({ madeAt, goneAt: null, bytes }))]; // biome-ignore format: a line
+      const images = [...gone.map((i) => ({ ...i })), ...there.map(({ account, madeAt, bytes }) => ({ account, madeAt, goneAt: null, bytes }))]; // biome-ignore format: a line
       return {
         ...{ machines, runs: runs.map((r) => ({ ...r })), minutes: minutes.map((m) => ({ ...m })) },
         ...{ routing: this.routing(), images: images.toSorted((a, b) => a.madeAt - b.madeAt) },
@@ -588,7 +591,7 @@ export function openDb(stateRoot: string) {
       }
       const gone = db
         .query<PastImage, { account: string; from: number }>(
-          "select madeAt, goneAt, bytes from goneImages where account = $account and goneAt > $from",
+          "select account, madeAt, goneAt, bytes from goneImages where account = $account and goneAt > $from",
         )
         .all({ account, from });
       const there = this.images(account).filter((i) => i.state === "ready");

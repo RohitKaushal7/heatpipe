@@ -90,6 +90,12 @@ export function spell(ms: number, short = false): string {
   return `${Math.round(s / 86_400)} days`;
 }
 
+/** Time in the fewest letters: "44m", "5.9h", "120h". */
+export function brief(ms: number): string {
+  const [minutes, hours] = [Math.round(ms / 60_000), ms / 3_600_000];
+  if (minutes < 60) return ms < 60_000 ? "<1m" : `${minutes}m`;
+  return hours >= 9.95 ? `${Math.round(hours)}h` : `${hours.toFixed(1)}h`;
+}
 /** "4.9 GB", or "3 MB" where that would be nought. */
 export const memory = (bytes: number): string =>
   bytes < 0.095 * 2 ** 30 ? `${Math.max(1, Math.round(bytes / 2 ** 20))} MB` : `${(bytes / 2 ** 30).toFixed(1)} GB`;

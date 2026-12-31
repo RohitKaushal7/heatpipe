@@ -5,7 +5,7 @@ exports[`one at 80 by 24 1`] = `
 
 
     45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up                                    ready in    up for    runs    cost
   › ●       16:16  kvqmna   c-16               43s    3m 46s       3   $0.03
@@ -32,7 +32,7 @@ exports[`three at 80 by 24 1`] = `
 
 
     46 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up, 2 of 3                            ready in    up for    runs    cost
   › ●       16:16  kvqmna   c-16               43s    3m 46s       3   $0.03
@@ -59,7 +59,7 @@ exports[`seven at 80 by 24 1`] = `
 
 
     50 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up, 2 of 7                            ready in    up for    runs    cost
   › ●       15:58  wmfrtb   c-32               47s    22m 0s       1   $0.37
@@ -86,7 +86,7 @@ exports[`none at 80 by 24 1`] = `
 
 
     44 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Gone                                  ready in    up for    runs    cost
   › Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
@@ -108,12 +108,39 @@ exports[`none at 80 by 24 1`] = `
 "
 `;
 
+exports[`full at 80 by 24 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
+
+    Up                                    ready in    up for    runs    cost
+  › ●       16:06  kvqmna   c-16               47s    14m 0s       2   $0.12
+
+    Gone  ──────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16               41s   19m 18s       6   $0.16
+
+  › heatpipe-kvqmna is up
+    16:18  ● pnpm test packages/core                      shop        1m 36s
+    16:17  ● pnpm test packages/platform                  shop        2m 51s
+
+
+
+
+
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
+"
+`;
+
 exports[`one at 97 by 29 1`] = `
 "
 
 
     45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up                            0 min    10       20     ready in    up for    runs    cost
   › ●       16:16  kvqmna   c-16  ▄▁▅      ▏        ▏           43s    3m 46s       3   $0.03
@@ -145,7 +172,7 @@ exports[`three at 97 by 29 1`] = `
 
 
     46 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up                            0 min    10       20     ready in    up for    runs    cost
   › ●       16:16  kvqmna   c-16  ▄▁▅      ▏        ▏           43s    3m 46s       3   $0.03
@@ -177,7 +204,7 @@ exports[`seven at 97 by 29 1`] = `
 
 
     50 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Up, 5 of 7                    0 min    10       20     ready in    up for    runs    cost
   › ●       15:58  wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅          47s    22m 0s       1   $0.37
@@ -209,7 +236,7 @@ exports[`none at 97 by 29 1`] = `
 
 
     44 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
 
     Gone                          0 min  15     30     45  ready in    up for    runs    cost
   › Today   15:50  hgpgfv   c-16  ▄▂▁▁▁▁▄▂▁▁▁▁▁ ▏      ▏        44s    27m 0s      14   $0.23
@@ -236,12 +263,44 @@ exports[`none at 97 by 29 1`] = `
 "
 `;
 
+exports[`full at 97 by 29 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   about $0.62 a month   no watcher
+
+    Up                            0 min    10       20     ready in    up for    runs    cost
+  › ●       16:06  kvqmna   c-16  ▄▁▁▁▁▁▁▁▁▅▅▅      ▏           47s    14m 0s       2   $0.12
+
+    Gone  ───────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  hgpgfv   c-16  ▄▄▃▁▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
+            15:39  ssqxcb   c-16  ▄▃▁▁▁▁▁▁▁▁        ▏           48s   11m 28s       2   $0.10
+            15:07  ftqbcp   c-16  ▄▃▁▁▁▁▁▃▃▁▁▁▁▁▁▁▁ ▏           41s   19m 18s       6   $0.16
+            11:57  scrmvq   c-16  ▄▅▄▄▂▃▁▁▁▁▁▁▁▁▁▁▁▁▏           47s   20m 16s       7   $0.17
+            11:42  xgsczf   c-16  ▄▂▁▁▁▁▁▁▁▁        ▏           51s   11m 19s       1   $0.09
+            11:25  jnrjvc   c-16  ▄▃▄▂▁▁▁▁▁▁▁▁▁     ▏           37s    14m 9s       7   $0.12
+
+  › heatpipe-kvqmna is up
+    16:18  ● pnpm test packages/core                                       shop        1m 36s
+    16:17  ● pnpm test packages/platform                                   shop        2m 51s
+
+
+
+
+
+
+
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
+"
+`;
+
 exports[`one at 123 by 38 1`] = `
 "
 
 
     45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                        ▄ starting  ▄ running  ▁ idle
     Up                                     0 min   10      20      30      40        ready in    up for    runs    cost
   › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▅     ▏       ▏       ▏       ▏              43s    3m 46s       3   $0.03
@@ -282,7 +341,7 @@ exports[`three at 123 by 38 1`] = `
 
 
     46 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                        ▄ starting  ▄ running  ▁ idle
     Up                                     0 min   10      20      30      40        ready in    up for    runs    cost
   › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▅     ▏       ▏       ▏       ▏              43s    3m 46s       3   $0.03
@@ -323,7 +382,7 @@ exports[`seven at 123 by 38 1`] = `
 
 
     50 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                        ▄ starting  ▄ running  ▁ idle
     Up                                     0 min   5      10      15     20      25  ready in    up for    runs    cost
   › ●       15:58  heatpipe-wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅     ▏        47s    22m 0s       1   $0.37
@@ -364,7 +423,7 @@ exports[`none at 123 by 38 1`] = `
 
 
     44 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                        ▄ starting  ▄ running  ▁ idle
     Gone                                   0 min   10      20      30      40        ready in    up for    runs    cost
   › Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁   ▏       ▏              44s    27m 0s      14   $0.23
@@ -400,12 +459,53 @@ exports[`none at 123 by 38 1`] = `
 "
 `;
 
+exports[`full at 123 by 38 1`] = `
+"
+
+
+    45 machines in 7 days   typically up for 20 min, ready in 45 s
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
+                                                       ▄ starting  ▄ running  ▁ idle
+    Up                                     0 min   10      20      30      40        ready in    up for    runs    cost
+  › ●       16:06  heatpipe-kvqmna   c-16  ▄▁▁▁▁▁▁▁▅▅▅     ▏       ▏       ▏              47s    14m 0s       2   $0.12
+
+    Gone  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁   ▏       ▏              44s    27m 0s      14   $0.23
+            15:39  heatpipe-ssqxcb   c-16  ▄▂▁▁▁▁▁▁▁       ▏       ▏       ▏              48s   11m 28s       2   $0.10
+            15:07  heatpipe-ftqbcp   c-16  ▄▂▁▁▁▁▃▃▁▁▁▁▁▁▁ ▏       ▏       ▏              41s   19m 18s       6   $0.16
+            11:57  heatpipe-scrmvq   c-16  ▄▅▃▄▂▂▁▁▁▁▁▁▁▁▁▁▏       ▏       ▏              47s   20m 16s       7   $0.17
+            11:42  heatpipe-xgsczf   c-16  ▄▂▁▁▁▁▁▁▁       ▏       ▏       ▏              51s   11m 19s       1   $0.09
+            11:25  heatpipe-jnrjvc   c-16  ▄▃▄▁▁▁▁▁▁▁▁     ▏       ▏       ▏              37s    14m 9s       7   $0.12
+            10:25  heatpipe-hzcgkc   c-16  ▄▃▃▁▁▁▁▁▁▅▅▄▅▂▁▂▁▁▁▂▁▁▁▃▄▂▁▁▃▃▂▃▃▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
+    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▇▆▁▁▃▄▃▅▅▄▂▁▁▁▁▁▁▁▁    ▏       ▏              49s   24m 50s      10   $0.21
+            22:41  heatpipe-rpxmgj   c-16  ▄▂▁▁▁▁▁▂▂▁▁▁▁▁▁▁▏       ▏       ▏              39s   20m 17s       3   $0.17
+            22:15  heatpipe-smdhsm   c-16  ▄▂▄▂▁▁▁▁▁▁▁     ▏       ▏       ▏              37s   13m 46s       3   $0.11
+            15:42  heatpipe-zrbqfr   c-16  ▄▅▆▅▂▁▁▁▁▁▁▁    ▏       ▏       ▏              52s   15m 28s       5   $0.13
+            15:27  heatpipe-kndsvc   c-16  ▄▅▂▁▁▁▁▁▁▁      ▏       ▏       ▏              39s   12m 21s       2   $0.10
+
+  › heatpipe-kvqmna is up                                          152 cold starts in 30 days
+    16:18  ● pnpm test packages/core      shop        1m 36s
+    16:17  ● pnpm test packages/platform  shop        2m 51s           44 s from the saved image
+                                                                     ▆▅█▆
+                                                                     ████
+                                                                     ████
+                                                                     █████
+                                                                     █████
+                                                                     █████                 2 min 57 s from plain Ubuntu
+                                                                     █████                                ██▃ ▃▃▃ ▃ ▃
+                                                                     █████                                ███ ███ █ █
+                                                                   30 s    1 min    90 s    2 min             3 min
+
+    ↑↓ choose a machine   d delete it   tab next screen   q quit
+"
+`;
+
 exports[`one at 180 by 50 1`] = `
 "
 
 
     45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                                                                                 ▄ starting  ▄ running  ▁ idle
     Up                                     0 min    5         10       15        20       25        30       35        40       45        50  ready in    up for    runs    cost
   › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▁▅▅  ▏         ▏        ▏         ▏        ▏         ▏        ▏         ▏        ▏         ▏        43s    3m 46s       3   $0.03
@@ -458,7 +558,7 @@ exports[`three at 180 by 50 1`] = `
 
 
     46 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                                                                                 ▄ starting  ▄ running  ▁ idle
     Up                                     0 min    5         10       15        20       25        30       35        40       45        50  ready in    up for    runs    cost
   › ●       16:16  heatpipe-kvqmna   c-16  ▄▁▁▁▁▅▅  ▏         ▏        ▏         ▏        ▏         ▏        ▏         ▏        ▏         ▏        43s    3m 46s       3   $0.03
@@ -511,7 +611,7 @@ exports[`seven at 180 by 50 1`] = `
 
 
     50 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                                                                                 ▄ starting  ▄ running  ▁ idle
     Up                                     0 min    5         10       15        20       25        30       35        40       45        50  ready in    up for    runs    cost
   › ●       15:58  heatpipe-wmfrtb   c-32  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅     ▏         ▏        ▏         ▏        ▏         ▏        47s    22m 0s       1   $0.37
@@ -564,7 +664,7 @@ exports[`none at 180 by 50 1`] = `
 
 
     44 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                                                                                 ▄ starting  ▄ running  ▁ idle
     Gone                                   0 min    5         10       15        20       25        30       35        40       45        50  ready in    up for    runs    cost
   › Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▄▄▄▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▃▅▅▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁      ▏        ▏         ▏        ▏         ▏        44s    27m 0s      14   $0.23
@@ -612,112 +712,12 @@ exports[`none at 180 by 50 1`] = `
 "
 `;
 
-exports[`full at 80 by 24 1`] = `
-"
-
-
-    45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
-
-    Up                                    ready in    up for    runs    cost
-  › ●       16:06  kvqmna   c-16               47s    14m 0s       2   $0.12
-
-    Gone  ──────────────────────────────────────────────────────────────────
-    Today   15:50  hgpgfv   c-16               44s    27m 0s      14   $0.23
-            15:39  ssqxcb   c-16               48s   11m 28s       2   $0.10
-            15:07  ftqbcp   c-16               41s   19m 18s       6   $0.16
-
-  › heatpipe-kvqmna is up
-    16:18  ● pnpm test packages/core                      shop        1m 36s
-    16:17  ● pnpm test packages/platform                  shop        2m 51s
-
-
-
-
-
-    ↑↓ choose a machine   d delete it   tab next screen   q quit
-"
-`;
-
-exports[`full at 97 by 29 1`] = `
-"
-
-
-    45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
-
-    Up                            0 min    10       20     ready in    up for    runs    cost
-  › ●       16:06  kvqmna   c-16  ▄▁▁▁▁▁▁▁▁▅▅▅      ▏           47s    14m 0s       2   $0.12
-
-    Gone  ───────────────────────────────────────────────────────────────────────────────────
-    Today   15:50  hgpgfv   c-16  ▄▄▃▁▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁▁▁      44s    27m 0s      14   $0.23
-            15:39  ssqxcb   c-16  ▄▃▁▁▁▁▁▁▁▁        ▏           48s   11m 28s       2   $0.10
-            15:07  ftqbcp   c-16  ▄▃▁▁▁▁▁▃▃▁▁▁▁▁▁▁▁ ▏           41s   19m 18s       6   $0.16
-            11:57  scrmvq   c-16  ▄▅▄▄▂▃▁▁▁▁▁▁▁▁▁▁▁▁▏           47s   20m 16s       7   $0.17
-            11:42  xgsczf   c-16  ▄▂▁▁▁▁▁▁▁▁        ▏           51s   11m 19s       1   $0.09
-            11:25  jnrjvc   c-16  ▄▃▄▂▁▁▁▁▁▁▁▁▁     ▏           37s    14m 9s       7   $0.12
-
-  › heatpipe-kvqmna is up
-    16:18  ● pnpm test packages/core                                       shop        1m 36s
-    16:17  ● pnpm test packages/platform                                   shop        2m 51s
-
-
-
-
-
-
-
-    ↑↓ choose a machine   d delete it   tab next screen   q quit
-"
-`;
-
-exports[`full at 123 by 38 1`] = `
-"
-
-
-    45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
-                                                       ▄ starting  ▄ running  ▁ idle
-    Up                                     0 min   10      20      30      40        ready in    up for    runs    cost
-  › ●       16:06  heatpipe-kvqmna   c-16  ▄▁▁▁▁▁▁▁▅▅▅     ▏       ▏       ▏              47s    14m 0s       2   $0.12
-
-    Gone  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-    Today   15:50  heatpipe-hgpgfv   c-16  ▄▄▂▁▁▁▁▁▁▁▃▅▂▂▁▁▁▁▁▁▁   ▏       ▏              44s    27m 0s      14   $0.23
-            15:39  heatpipe-ssqxcb   c-16  ▄▂▁▁▁▁▁▁▁       ▏       ▏       ▏              48s   11m 28s       2   $0.10
-            15:07  heatpipe-ftqbcp   c-16  ▄▂▁▁▁▁▃▃▁▁▁▁▁▁▁ ▏       ▏       ▏              41s   19m 18s       6   $0.16
-            11:57  heatpipe-scrmvq   c-16  ▄▅▃▄▂▂▁▁▁▁▁▁▁▁▁▁▏       ▏       ▏              47s   20m 16s       7   $0.17
-            11:42  heatpipe-xgsczf   c-16  ▄▂▁▁▁▁▁▁▁       ▏       ▏       ▏              51s   11m 19s       1   $0.09
-            11:25  heatpipe-jnrjvc   c-16  ▄▃▄▁▁▁▁▁▁▁▁     ▏       ▏       ▏              37s    14m 9s       7   $0.12
-            10:25  heatpipe-hzcgkc   c-16  ▄▃▃▁▁▁▁▁▁▅▅▄▅▂▁▂▁▁▁▂▁▁▁▃▄▂▁▁▃▃▂▃▃▁▁▁▁▁▁▁▁      48s   51m 39s      23   $0.43
-    Mon 11  23:12  heatpipe-nmwzqm   c-16  ▄▇▆▁▁▃▄▃▅▅▄▂▁▁▁▁▁▁▁▁    ▏       ▏              49s   24m 50s      10   $0.21
-            22:41  heatpipe-rpxmgj   c-16  ▄▂▁▁▁▁▁▂▂▁▁▁▁▁▁▁▏       ▏       ▏              39s   20m 17s       3   $0.17
-            22:15  heatpipe-smdhsm   c-16  ▄▂▄▂▁▁▁▁▁▁▁     ▏       ▏       ▏              37s   13m 46s       3   $0.11
-            15:42  heatpipe-zrbqfr   c-16  ▄▅▆▅▂▁▁▁▁▁▁▁    ▏       ▏       ▏              52s   15m 28s       5   $0.13
-            15:27  heatpipe-kndsvc   c-16  ▄▅▂▁▁▁▁▁▁▁      ▏       ▏       ▏              39s   12m 21s       2   $0.10
-
-  › heatpipe-kvqmna is up                                          152 cold starts in 30 days
-    16:18  ● pnpm test packages/core      shop        1m 36s
-    16:17  ● pnpm test packages/platform  shop        2m 51s           44 s from the saved image
-                                                                     ▆▅█▆
-                                                                     ████
-                                                                     ████
-                                                                     █████
-                                                                     █████
-                                                                     █████                 2 min 57 s from plain Ubuntu
-                                                                     █████                                ██▃ ▃▃▃ ▃ ▃
-                                                                     █████                                ███ ███ █ █
-                                                                   30 s    1 min    90 s    2 min             3 min
-
-    ↑↓ choose a machine   d delete it   tab next screen   q quit
-"
-`;
-
 exports[`full at 180 by 50 1`] = `
 "
 
 
     45 machines in 7 days   typically up for 20 min, ready in 45 s
-    saved image: 10.3 GB, 2 days old   no watcher
+    saved image: 10.3 GB, 2 days old   $0.06 per GB a month (about $0.62 a month)   no watcher
                                                                                                                 ▄ starting  ▄ running  ▁ idle
     Up                                     0 min    5         10       15        20       25        30       35        40       45        50  ready in    up for    runs    cost
   › ●       16:06  heatpipe-kvqmna   c-16  ▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▅▅▅▅▅▅ ▏         ▏        ▏         ▏        ▏         ▏        ▏         ▏        47s    14m 0s       2   $0.12

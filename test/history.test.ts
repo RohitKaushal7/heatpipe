@@ -20,7 +20,7 @@ type Options = { size?: readonly [number, number]; view?: Partial<View>; past?: 
 function draw(o: Options = {}): { s: TestSheet; spots: Spot[]; v: View } {
   const s = testSheet(...(o.size ?? WIDE));
   const v: View = { ...firstView(NOW - MINUTE), screen: "history", ...o.view };
-  const h = historyView(o.past ?? PAST, v, ADVICE, NOW);
+  const h = historyView(o.past ?? PAST, v, ADVICE, NOW, 8);
   return { s, v, spots: drawHistory(s, v, h, NOW) };
 }
 const rowOf = (s: TestSheet, text: string | RegExp) => {
@@ -144,11 +144,62 @@ test("the cost has the saved images in it, by themselves and in the sum", () => 
     return { all, image: part("image"), parts: ["image", "starting", "idle", "running"].map(part) };
   };
   const without = sums([]);
-  const got = sums([{ madeAt: NOW - 30 * DAY, goneAt: null, bytes: 100e9 }]);
+  const got = sums([{ account: null, madeAt: NOW - 30 * DAY, goneAt: null, bytes: 100e9 }]);
   expect(without.image).toBe(0);
   expect(got.image).toBeCloseTo((100 * 0.06 * (6 + (16 + 20 / 60) / 24)) / 30, 2);
   expect(got.all).toBeCloseTo(without.all + got.image, 1);
   expect(got.parts.reduce((a, b) => a + b, 0)).toBeCloseTo(got.all, 1);
+});
+
+test("each day has its cost above it, and together they are the sum beside them", () => {
+  for (const size of SIZES.slice(2)) {
+    const { s, spots } = draw({ size });
+    const line = s.lines()[rowOf(s, "Cost")]!;
+    const its = daysOf(spots).map((d) =>
+      Number(
+        line
+          .slice(d.x, d.x + d.w)
+          .trim()
+          .replace("$", "") || 0,
+      ),
+    );
+    const sum = Number(/Cost +\$([\d.]+)/.exec(line)![1]);
+    expect(its.filter((n) => n > 0).length).toBeGreaterThan(3);
+    expect(Math.abs(its.reduce((a, b) => a + b, 0) - sum)).toBeLessThan(0.04); // (each is rounded)
+  }
+  // Where days are narrow it is only the one that cost most, and the chosen one.
+  const costsOf = (view: Partial<View>) => {
+    const { s } = draw({ view: { range: 30, ...view } });
+    return s
+      .lines()
+      [rowOf(s, "Cost")]!.slice(30)
+      .match(/\$[\d.]+/g);
+  };
+  expect(costsOf({})).toHaveLength(1);
+  expect(costsOf({ day: dayStarts(NOW, 30)[29]! })).toHaveLength(2);
+});
+
+test("beside the cost is for how long machines were starting, idle and running, and together that is how long they were up", () => {
+  const MACHINE = { ...PAST.machines[0]!, madeAt: NOW - 3 * HOUR, readyAt: NOW - 3 * HOUR + 6 * MINUTE, goneAt: NOW - HOUR }; // biome-ignore format: a line
+  const run = {
+    ...PAST.runs[0]!,
+    machine: MACHINE.name,
+    at: NOW - 2.5 * HOUR,
+    endedAt: NOW - 2.5 * HOUR + 24 * MINUTE,
+  };
+  const past = { ...EMPTY, machines: [MACHINE], runs: [run] };
+  const text = draw({ past }).s.toString();
+  expect(text).toMatch(/Cost +\$1\.00 +2\.0h/);
+  expect(text).toMatch(/starting +\$0\.05 +6m/);
+  expect(text).toMatch(/idle +\$0\.75 +1\.5h/);
+  expect(text).toMatch(/running +\$0\.20 +24m/);
+});
+
+test("the load that the laptop was spared is said as on Now: of one core, and of all the laptop's", () => {
+  const run = { ...PAST.runs[0]!, at: NOW - HOUR, endedAt: NOW - HOUR + 10 * MINUTE, cpuMs: 2 * HOUR };
+  const past = { ...EMPTY, runs: [run] };
+  expect(draw({ past }).s.lines()[3]).toContain("1 run, load spared 2.0h (15m on the laptop's 8 cores), 0 cold starts");
+  for (const size of SIZES) expect(draw({ size }).s.lines()[3]).toMatch(/load spared \S+h \(\S+h/);
 });
 
 test("the hours begin where work begins", () => {
